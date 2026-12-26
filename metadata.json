@@ -1,0 +1,6 @@
+{
+  "name": "GFinance",
+  "description": "Comprehensive money management with expense tracking, budget alerts, AI financial advisory, multi-currency syncing, and habit insights.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
