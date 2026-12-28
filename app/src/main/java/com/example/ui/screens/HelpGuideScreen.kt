@@ -1,0 +1,1965 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.ui.components.GracedFooter
+import com.example.ui.theme.*
+
+/**
+ * Help topic definitions covering all core app capabilities.
+ */
+enum class HelpCategory(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val accentColor: Color,
+    val tag: String
+) {
+    GET_STARTED(
+        title = "Get Started",
+        subtitle = "App overview, onboarding, setup, and navigation philosophy",
+        icon = Icons.Default.RocketLaunch,
+        accentColor = ForestGreenPrimary,
+        tag = "get_started"
+    ),
+    DASHBOARD(
+        title = "Dashboard",
+        subtitle = "Net balance, unified wealth meter, cash flow, and quick controls",
+        icon = Icons.Default.Dashboard,
+        accentColor = NavyAccent,
+        tag = "dashboard"
+    ),
+    BUDGET(
+        title = "Budget",
+        subtitle = "Visual Evaluator, Income Evaluator, Frameworks & Budget Limits",
+        icon = Icons.Default.PieChart,
+        accentColor = GracedGold,
+        tag = "budget"
+    ),
+    MILESTONES(
+        title = "Milestones",
+        subtitle = "Financial target tracker, goal progress, and habit streaks",
+        icon = Icons.Default.Flag,
+        accentColor = MintAccent,
+        tag = "milestones"
+    ),
+    JOURNAL(
+        title = "Journal",
+        subtitle = "Financial reflections, emotional spending logs, and bill reminders",
+        icon = Icons.Default.Book,
+        accentColor = WarningAmber,
+        tag = "journal"
+    ),
+    AI_ADVISORY(
+        title = "Ai Advisory",
+        subtitle = "Intelligent leak detection, budget audits, and tailored recommendations",
+        icon = Icons.Default.AutoAwesome,
+        accentColor = ForestGreenLight,
+        tag = "ai_advisory"
+    ),
+    SETTINGS(
+        title = "Settings",
+        subtitle = "Multi-currency, app lock & privacy, language options, and reminders",
+        icon = Icons.Default.Settings,
+        accentColor = SlateGrey700,
+        tag = "settings"
+    ),
+    HOW_TO(
+        title = "How to",
+        subtitle = "Step-by-step master guides for entering entries and performing every action",
+        icon = Icons.Default.Help,
+        accentColor = CrimsonExpense,
+        tag = "how_to"
+    )
+}
+
+data class SearchSuggestion(
+    val title: String,
+    val category: HelpCategory,
+    val snippet: String,
+    val targetSection: String? = null
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HelpGuideScreen(
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    initialCategory: HelpCategory? = null
+) {
+    var selectedCategory by remember { mutableStateOf<HelpCategory?>(initialCategory) }
+    var searchQuery by remember { mutableStateOf("") }
+    var isSearchActive by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+
+    // Hardware/Gesture back handler: return to main topic directory if inside detail, or exit help screen
+    BackHandler {
+        if (selectedCategory != null) {
+            selectedCategory = null
+        } else {
+            onBack()
+        }
+    }
+
+    // Comprehensive knowledge index for fast search & auto-suggestions
+    val knowledgeBase = remember {
+        listOf(
+            SearchSuggestion(
+                title = "How to Enter a New Entry (Expense/Income)",
+                category = HelpCategory.HOW_TO,
+                snippet = "Detailed 6-step procedure for feeding income, expense, or transfers via Keypad",
+                targetSection = "enter_entry"
+            ),
+            SearchSuggestion(
+                title = "How to Evaluate Your Finances",
+                category = HelpCategory.HOW_TO,
+                snippet = "Step-by-step workflow: Visual Evaluator, Income Evaluator, and Budget Limits",
+                targetSection = "evaluate_finances"
+            ),
+            SearchSuggestion(
+                title = "Visual Evaluator Overview",
+                category = HelpCategory.BUDGET,
+                snippet = "Default budget opening screen with visual distribution bar and interactive charts",
+                targetSection = "visual_evaluator"
+            ),
+            SearchSuggestion(
+                title = "Income Evaluator & Frameworks",
+                category = HelpCategory.BUDGET,
+                snippet = "Distribute base revenue using 50/30/20, 70/20/10, or custom pillar models",
+                targetSection = "income_evaluator"
+            ),
+            SearchSuggestion(
+                title = "Budget Limits & Category Caps",
+                category = HelpCategory.BUDGET,
+                snippet = "Set spending caps with safe green (<80%), warning amber (80-100%), and exceeded red alerts",
+                targetSection = "budget_limits"
+            ),
+            SearchSuggestion(
+                title = "Dashboard Net Worth & Liquidity",
+                category = HelpCategory.DASHBOARD,
+                snippet = "Cash, Bank, Mobile Money, and Savings balances aggregated in real time",
+                targetSection = "net_balance"
+            ),
+            SearchSuggestion(
+                title = "Unified Wealth Meter",
+                category = HelpCategory.DASHBOARD,
+                snippet = "Composite financial health score tracking your savings rate and budget discipline",
+                targetSection = "wealth_meter"
+            ),
+            SearchSuggestion(
+                title = "Customize Dashboard Layout",
+                category = HelpCategory.DASHBOARD,
+                snippet = "Use the Tune icon to toggle cards, sync indicator, and visual distribution bar",
+                targetSection = "customize_dashboard"
+            ),
+            SearchSuggestion(
+                title = "Milestone Goal Tracker",
+                category = HelpCategory.MILESTONES,
+                snippet = "Create short, medium, and long-term targets (Emergency Fund, Investment, House)",
+                targetSection = "goal_tracker"
+            ),
+            SearchSuggestion(
+                title = "Financial Habit Streaks",
+                category = HelpCategory.MILESTONES,
+                snippet = "Build daily money disciplines (e.g. logging daily coffee, no impulse buys)",
+                targetSection = "habits"
+            ),
+            SearchSuggestion(
+                title = "Journal Reflections & Emotional Spending",
+                category = HelpCategory.JOURNAL,
+                snippet = "Log emotional triggers, mindful reflections, financial wins, and lessons learned",
+                targetSection = "reflections"
+            ),
+            SearchSuggestion(
+                title = "Bill & Due-Date Reminders",
+                category = HelpCategory.JOURNAL,
+                snippet = "Never miss a debt installment, utility bill, or subscription renewal",
+                targetSection = "reminders"
+            ),
+            SearchSuggestion(
+                title = "AI Advisory Insights Engine",
+                category = HelpCategory.AI_ADVISORY,
+                snippet = "Algorithmic audit of spending leaks, savings opportunities, and pillar adjustments",
+                targetSection = "ai_insights"
+            ),
+            SearchSuggestion(
+                title = "Multi-Currency & Conversion Rates",
+                category = HelpCategory.SETTINGS,
+                snippet = "Configure base currency ($ USD, € EUR, £ GBP, KES, UGX, etc.) and exchange rates",
+                targetSection = "currency_setup"
+            ),
+            SearchSuggestion(
+                title = "App Architecture & First Steps",
+                category = HelpCategory.GET_STARTED,
+                snippet = "Quick onboarding guide: currency setup, first account balance, and navigation",
+                targetSection = "onboarding"
+            ),
+            SearchSuggestion(
+                title = "Language Settings: Option 2 Swahili (Kiswahili)",
+                category = HelpCategory.SETTINGS,
+                snippet = "Switch app language to Swahili, French, Spanish, Arabic, or explore Swahili financial terms",
+                targetSection = "language_settings"
+            ),
+            SearchSuggestion(
+                title = "How to Change Language to Swahili",
+                category = HelpCategory.HOW_TO,
+                snippet = "4-step quick guide to switch language to Swahili (Kiswahili) or other languages",
+                targetSection = "change_language"
+            )
+        )
+    }
+
+    // Dynamic suggestions matching user input
+    val suggestions by remember(searchQuery) {
+        derivedStateOf {
+            if (searchQuery.trim().length >= 2) {
+                val queryLower = searchQuery.trim().lowercase()
+                knowledgeBase.filter { item ->
+                    item.title.lowercase().contains(queryLower) ||
+                    item.snippet.lowercase().contains(queryLower) ||
+                    item.category.title.lowercase().contains(queryLower)
+                }.take(6)
+            } else {
+                emptyList()
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = if (selectedCategory != null) selectedCategory!!.title else "Help & Knowledge Centre",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (selectedCategory != null) "Unified Wealth & Lifestyle Mastery Guide" else "Answers, Explanations & Master Guides",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SlateGrey500
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = {
+                            if (selectedCategory != null) {
+                                selectedCategory = null
+                            } else {
+                                onBack()
+                            }
+                        },
+                        modifier = Modifier.testTag("help_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowBack,
+                            contentDescription = "Back",
+                            tint = ForestGreenPrimary
+                        )
+                    }
+                },
+                actions = {
+                    if (selectedCategory != null) {
+                        IconButton(
+                            onClick = { selectedCategory = null },
+                            modifier = Modifier.testTag("help_all_topics_action")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.GridView,
+                                contentDescription = "All Topics",
+                                tint = ForestGreenPrimary
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+        modifier = modifier.fillMaxSize()
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            // Interactive Search & Suggestions Header
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 2.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = {
+                                Text(
+                                    text = "Search features, how to, evaluator...",
+                                    fontSize = 13.sp,
+                                    color = SlateGrey400
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = "Search",
+                                    tint = ForestGreenPrimary
+                                )
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = {
+                                            searchQuery = ""
+                                            focusManager.clearFocus()
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Clear,
+                                            contentDescription = "Clear Search",
+                                            tint = SlateGrey500
+                                        )
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = ForestGreenPrimary,
+                                unfocusedBorderColor = SlateGrey300,
+                                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                unfocusedContainerColor = SlateGrey50
+                            ),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = {
+                                focusManager.clearFocus()
+                            }),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("help_search_input")
+                        )
+
+                        // Search Action Button
+                        Button(
+                            onClick = {
+                                focusManager.clearFocus()
+                                if (suggestions.isNotEmpty()) {
+                                    selectedCategory = suggestions.first().category
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForestGreenPrimary,
+                                contentColor = PureWhite
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.testTag("help_search_button")
+                        ) {
+                            Text("Search", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    // Live Suggestions Dropdown List as user types
+                    AnimatedVisibility(
+                        visible = suggestions.isNotEmpty(),
+                        enter = fadeIn(),
+                        exit = fadeOut()
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                            border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.3f))
+                        ) {
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Lightbulb,
+                                        contentDescription = null,
+                                        tint = GracedGold,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "SUGGESTIONS WHILE TYPING",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ForestGreenPrimary
+                                    )
+                                }
+
+                                suggestions.forEach { suggestion ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                selectedCategory = suggestion.category
+                                                searchQuery = ""
+                                                focusManager.clearFocus()
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            color = suggestion.category.accentColor.copy(alpha = 0.15f),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = suggestion.category.title,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = suggestion.category.accentColor,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = suggestion.title,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = suggestion.snippet,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = SlateGrey500,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Default.ChevronRight,
+                                            contentDescription = null,
+                                            tint = SlateGrey400,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Topic Navigation Pills (Horizontal Row)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(horizontal = 2.dp)
+                    ) {
+                        item {
+                            FilterChip(
+                                selected = selectedCategory == null,
+                                onClick = {
+                                    selectedCategory = null
+                                    searchQuery = ""
+                                },
+                                label = { Text("All Topics", fontSize = 12.sp) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.GridView, contentDescription = null, modifier = Modifier.size(14.dp))
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ForestGreenPrimary,
+                                    selectedLabelColor = PureWhite,
+                                    selectedLeadingIconColor = PureWhite
+                                )
+                            )
+                        }
+
+                        items(HelpCategory.values()) { category ->
+                            val isSelected = selectedCategory == category
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    selectedCategory = category
+                                    searchQuery = ""
+                                },
+                                label = { Text(category.title, fontSize = 12.sp) },
+                                leadingIcon = {
+                                    Icon(category.icon, contentDescription = null, modifier = Modifier.size(14.dp))
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = category.accentColor,
+                                    selectedLabelColor = PureWhite,
+                                    selectedLeadingIconColor = PureWhite
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Main Content Area: Directory or Selected Detail Topic
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (selectedCategory == null) {
+                    HelpTopicsDirectory(
+                        searchQuery = searchQuery,
+                        onSelectCategory = { selectedCategory = it }
+                    )
+                } else {
+                    HelpTopicDetailView(
+                        category = selectedCategory!!,
+                        onSelectAnotherCategory = { selectedCategory = it }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Grid/List of all 8 core topics with visual preview cards.
+ */
+@Composable
+fun HelpTopicsDirectory(
+    searchQuery: String,
+    onSelectCategory: (HelpCategory) -> Unit
+) {
+    val filteredCategories = remember(searchQuery) {
+        if (searchQuery.isBlank()) {
+            HelpCategory.values().toList()
+        } else {
+            val q = searchQuery.lowercase().trim()
+            HelpCategory.values().filter {
+                it.title.lowercase().contains(q) || it.subtitle.lowercase().contains(q)
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("help_topics_directory"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Hero Guide Banner with Assistive Graphic
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = SlateGrey900
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = CircleShape,
+                            color = ForestGreenLight.copy(alpha = 0.2f),
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.School,
+                                    contentDescription = null,
+                                    tint = ForestGreenLight,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "GFinance Master Guide",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = PureWhite
+                            )
+                            Text(
+                                text = "Everything you need to master your wealth & lifestyle",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SlateGrey300
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Assistive Visual Banner Graphic
+                    AssistiveAppFlowDiagram()
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "8 Comprehensive Topics Available",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MintAccent,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = PureWhite.copy(alpha = 0.1f)
+                        ) {
+                            Text(
+                                text = "Tap any topic below",
+                                fontSize = 11.sp,
+                                color = PureWhite,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section Title
+        item {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(vertical = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Topic,
+                    contentDescription = null,
+                    tint = ForestGreenPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "SELECT A TOPIC TO LEARN",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ForestGreenPrimary
+                )
+            }
+        }
+
+        // Topics Cards
+        items(filteredCategories) { category ->
+            TopicDirectoryCard(
+                category = category,
+                onClick = { onSelectCategory(category) }
+            )
+        }
+
+        // Graced Footer
+        item {
+            GracedFooter()
+        }
+    }
+}
+
+@Composable
+fun TopicDirectoryCard(
+    category: HelpCategory,
+    onClick: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .testTag("help_card_${category.tag}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = category.accentColor.copy(alpha = 0.12f),
+                modifier = Modifier.size(50.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = category.icon,
+                        contentDescription = null,
+                        tint = category.accentColor,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = category.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (category == HelpCategory.HOW_TO) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = CrimsonExpense.copy(alpha = 0.15f)
+                        ) {
+                            Text(
+                                text = "Action Guide",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CrimsonExpense,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = category.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SlateGrey500,
+                    lineHeight = 16.sp
+                )
+            }
+
+            Icon(
+                imageVector = Icons.Default.ArrowForwardIos,
+                contentDescription = null,
+                tint = SlateGrey400,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Detailed view for an individual Help Topic with Assistive Pictures/Diagrams,
+ * functional walkthroughs, and step-by-step guides.
+ */
+@Composable
+fun HelpTopicDetailView(
+    category: HelpCategory,
+    onSelectAnotherCategory: (HelpCategory) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("help_detail_${category.tag}"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Topic Header Card
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = category.accentColor
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = PureWhite.copy(alpha = 0.25f),
+                        modifier = Modifier.size(52.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = category.icon,
+                                contentDescription = null,
+                                tint = PureWhite,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(14.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = category.title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = PureWhite
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = category.subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PureWhite.copy(alpha = 0.9f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Render topic-specific assistive diagram & comprehensive explanations
+        when (category) {
+            HelpCategory.GET_STARTED -> item { GetStartedTopicContent() }
+            HelpCategory.DASHBOARD -> item { DashboardTopicContent() }
+            HelpCategory.BUDGET -> item { BudgetTopicContent() }
+            HelpCategory.MILESTONES -> item { MilestonesTopicContent() }
+            HelpCategory.JOURNAL -> item { JournalTopicContent() }
+            HelpCategory.AI_ADVISORY -> item { AiAdvisoryTopicContent() }
+            HelpCategory.SETTINGS -> item { SettingsTopicContent() }
+            HelpCategory.HOW_TO -> item { HowToTopicContent() }
+        }
+
+        // Next/Related Topics suggestions
+        item {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "EXPLORE OTHER TOPICS",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = SlateGrey600
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val otherCategories = HelpCategory.values().filter { it != category }.take(3)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        otherCategories.forEach { other ->
+                            OutlinedButton(
+                                onClick = { onSelectAnotherCategory(other) },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = other.title,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Graced Footer
+        item {
+            GracedFooter()
+        }
+    }
+}
+
+/* ==============================================================================
+ * 1. GET STARTED CONTENT & ASSISTIVE DIAGRAMS
+ * ============================================================================== */
+@Composable
+fun GetStartedTopicContent() {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Assistive Visual: Onboarding Roadmap Diagram
+        AssistiveSectionCard(
+            title = "Assistive Visual: App Architecture Roadmap",
+            icon = Icons.Default.Map
+        ) {
+            AssistiveRoadmapDiagram()
+        }
+
+        HelpSectionItem(
+            stepNumber = "1",
+            title = "What is GFinance?",
+            content = "GFinance is a Unified Wealth & Lifestyle Mastery application engineered to bridge the gap between daily transactions, strategic income allocation frameworks (like 50/30/20), milestone goals, mindfulness journaling, and algorithmic AI advisory."
+        )
+
+        HelpSectionItem(
+            stepNumber = "2",
+            title = "First Steps to Complete",
+            content = "1. Navigate to Settings -> Multi-currency: Set your primary base currency (e.g. USD $, EUR €, KES, UGX).\n" +
+                      "2. Navigate to Dashboard -> Accounts tab: Review or customize Cash, Bank, Mobile Money, and Savings accounts.\n" +
+                      "3. Navigate to Budget -> Income Evaluator: Select an allocation framework (e.g. 50% Needs, 30% Wants, 20% Savings).\n" +
+                      "4. Tap the '+' Floating Action Button (FAB) at any time to record your first income or expense."
+        )
+
+        HelpSectionItem(
+            stepNumber = "3",
+            title = "Navigation Bar Guide",
+            content = "• Dashboard: Overview of total net balance, liquidity cards, unified wealth meter, cash flow chart, and quick actions.\n" +
+                      "• Records: Comprehensive transactions ledger with date filtering and search.\n" +
+                      "• Budgets: Three top tabs (Visual Evaluator, Income Evaluator, Budget Limits) for full financial evaluation.\n" +
+                      "• Milestones: Goal savings targets, linked accounts, progress percentages, and habit streaks.\n" +
+                      "• Journal: Financial diary, emotional spending logs, reflection tags, and bill reminders.\n" +
+                      "• AI Advisory: Automated financial audit engine analyzing your leaks and suggesting optimizations.\n" +
+                      "• Settings: Multi-currency converter, theme options, security, and daily entry reminders."
+        )
+    }
+}
+
+/* ==============================================================================
+ * 2. DASHBOARD CONTENT & ASSISTIVE DIAGRAMS
+ * ============================================================================== */
+@Composable
+fun DashboardTopicContent() {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Assistive Visual: Dashboard Interface Anatomy
+        AssistiveSectionCard(
+            title = "Assistive Visual: Dashboard Anatomy & Key Callouts",
+            icon = Icons.Default.ViewQuilt
+        ) {
+            AssistiveDashboardMockup()
+        }
+
+        HelpSectionItem(
+            stepNumber = "1",
+            title = "Net Liquidity & Multi-Account Cards",
+            content = "Displays your total consolidated wealth across all liquid channels:\n" +
+                      "• Cash on Hand: Physical cash balances.\n" +
+                      "• Bank Accounts: Checking, payroll, and current accounts.\n" +
+                      "• Mobile Money: M-Pesa, Airtel Money, or digital wallets.\n" +
+                      "• Savings & Investments: High-yield savings, emergency reserves.\n" +
+                      "• Credit & Liabilities: Outstanding credit card or borrowed obligations."
+        )
+
+        HelpSectionItem(
+            stepNumber = "2",
+            title = "Unified Wealth Meter & Financial Health Score",
+            content = "The gauge in the middle evaluates your monthly health score from 0 to 100 based on:\n" +
+                      "• Savings Ratio: Total savings relative to total income.\n" +
+                      "• Budget Discipline: Adherence to budget limits without exceeding warning thresholds.\n" +
+                      "• Cash Flow Trend: Positive net cash flow increases the index to 'Optimal' or 'Mastery'."
+        )
+
+        HelpSectionItem(
+            stepNumber = "3",
+            title = "Quick Actions & Customizable Widgets",
+            content = "• Add Entry (+): Opens the comprehensive classified entry dialog to record income, expense, or transfer.\n" +
+                      "• Fast Evaluation: Quickly navigates to the Visual Evaluator.\n" +
+                      "• Tune Icon (Top Right): Customize which cards appear on your dashboard (show/hide cloud sync status, wealth meter, visual distribution bar, or quick actions)."
+        )
+    }
+}
+
+/* ==============================================================================
+ * 3. BUDGET CONTENT & ASSISTIVE DIAGRAMS
+ * ============================================================================== */
+@Composable
+fun BudgetTopicContent() {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Assistive Visual: Three Top Tabs Comparison
+        AssistiveSectionCard(
+            title = "Assistive Visual: The Three Budget Tabs",
+            icon = Icons.Default.CompareArrows
+        ) {
+            AssistiveBudgetTabsComparison()
+        }
+
+        HelpSectionItem(
+            stepNumber = "1",
+            title = "Tab 1: Visual Evaluator (Default Screen)",
+            content = "When you tap the Budget tab, it defaults to the Visual Evaluator.\n" +
+                      "• Visual Financial Distribution Bar: Real-time proportion bar illustrating where money flowed (Housing, Food, Transport, Savings, Leisure).\n" +
+                      "• Key Metrics: Total spent, remaining surplus, average daily burn rate, and projected end-of-month balance.\n" +
+                      "• Interactive Breakdown: Tap on any category to view individual transaction contributions."
+        )
+
+        HelpSectionItem(
+            stepNumber = "2",
+            title = "Tab 2: Income Evaluator",
+            content = "The core engine for strategic wealth planning. Swipe right or tap the top tab:\n" +
+                      "• Base Revenue: Evaluates your revenue dynamically from recorded income entries, or lets you choose manual presets ($1,000, $2,000, $5,000, $10,000, etc.).\n" +
+                      "• Allocation Frameworks: Pick proven strategies:\n" +
+                      "   - 50/30/20 Rule: 50% Needs, 30% Wants, 20% Savings.\n" +
+                      "   - 70/20/10 Rule: 70% Living, 20% Savings/Investments, 10% Debt/Giving.\n" +
+                      "   - 80/20 Rule: 80% Living, 20% Savings.\n" +
+                      "   - Custom Pillar Rules: Build your own bespoke financial allocation pillars.\n" +
+                      "• Sync to Budget Groups: Automatically push strategic pillar amounts directly into your category budget limits."
+        )
+
+        HelpSectionItem(
+            stepNumber = "3",
+            title = "Tab 3: Budget Limits",
+            content = "Set hard and soft spending ceilings on each expense category:\n" +
+                      "• Safe Zone (Green <80%): You are well within your planned expenditure.\n" +
+                      "• Warning Zone (Amber 80%–100%): You are approaching the limit; cautionary alerts appear.\n" +
+                      "• Exceeded Zone (Red >100%): Budget breached; dynamic notifications prompt corrective action."
+        )
+
+        HelpSectionItem(
+            stepNumber = "4",
+            title = "How to Evaluate Your Finances in 4 Steps",
+            content = "1. Open Visual Evaluator: Inspect the Distribution Bar to see which categories consume the largest share.\n" +
+                      "2. Switch to Income Evaluator: Align your income with a recognized framework (e.g. 50/30/20) and check if your actual spending fits inside the Needs/Wants buckets.\n" +
+                      "3. Check Budget Limits: Note any amber or red categories, and adjust habits before month end.\n" +
+                      "4. Review AI Advisory: View algorithmically detected anomalies and leakages."
+        )
+    }
+}
+
+/* ==============================================================================
+ * 4. MILESTONES CONTENT & ASSISTIVE DIAGRAMS
+ * ============================================================================== */
+@Composable
+fun MilestonesTopicContent() {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        AssistiveSectionCard(
+            title = "Assistive Visual: Milestone Goal & Habit Tracker",
+            icon = Icons.Default.Flag
+        ) {
+            AssistiveMilestoneGraphic()
+        }
+
+        HelpSectionItem(
+            stepNumber = "1",
+            title = "Financial Goals & Target Tracking",
+            content = "Set measurable financial goals:\n" +
+                      "• Short Term: Emergency Fund ($1,000), Vacation, Laptop.\n" +
+                      "• Medium Term: Car Down Payment, Wedding, Debt Snowball payoff.\n" +
+                      "• Long Term: House Mortgage Down Payment, Retirement corpus.\n" +
+                      "Each goal tracks target amount, current saved amount, target date, and computes daily saving requirements."
+        )
+
+        HelpSectionItem(
+            stepNumber = "2",
+            title = "Financial Habit Disciplines",
+            content = "Wealth is built through daily consistency:\n" +
+                      "• Track micro-habits like 'Log every expense daily', 'No impulse takeout today', 'Transfer $10 to savings'.\n" +
+                      "• Maintain streaks to cultivate financial mindfulness."
+        )
+    }
+}
+
+/* ==============================================================================
+ * 5. JOURNAL CONTENT & ASSISTIVE DIAGRAMS
+ * ============================================================================== */
+@Composable
+fun JournalTopicContent() {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        AssistiveSectionCard(
+            title = "Assistive Visual: Financial Journal & Reminders",
+            icon = Icons.Default.Book
+        ) {
+            AssistiveJournalGraphic()
+        }
+
+        HelpSectionItem(
+            stepNumber = "1",
+            title = "Mindful Financial Diary",
+            content = "Log the emotional context behind your financial moves:\n" +
+                      "• Emotional Triggers: Identify stress spending, celebration purchases, or peer-pressure expenses.\n" +
+                      "• Tags & Wins: Tag entries with #SmartChoice, #ImpulseResisted, #LessonLearned.\n" +
+                      "• Reflection Notes: Write weekly or monthly takeaways on what worked well."
+        )
+
+        HelpSectionItem(
+            stepNumber = "2",
+            title = "Bill & Due-Date Reminders",
+            content = "Prevent late fees and preserve credit scores:\n" +
+                      "• Add reminders for rent, utilities, credit card statements, and loan installments.\n" +
+                      "• Visual badges show 'Due Soon' and 'Overdue' statuses."
+        )
+    }
+}
+
+/* ==============================================================================
+ * 6. AI ADVISORY CONTENT & ASSISTIVE DIAGRAMS
+ * ============================================================================== */
+@Composable
+fun AiAdvisoryTopicContent() {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        AssistiveSectionCard(
+            title = "Assistive Visual: AI Audit Engine",
+            icon = Icons.Default.AutoAwesome
+        ) {
+            AssistiveAiAdvisoryGraphic()
+        }
+
+        HelpSectionItem(
+            stepNumber = "1",
+            title = "How AI Advisory Analyzes Your Finances",
+            content = "The engine compares your recorded transactions against your selected Income Evaluator framework and Budget Limits:\n" +
+                      "• Spending Leak Detection: Identifies recurring small expenses that balloon over the month.\n" +
+                      "• Framework Drift: Flags when 'Wants' exceed your 30% guideline.\n" +
+                      "• Surplus Allocation: Suggests how to route surplus income toward your top Milestone goals."
+        )
+
+        HelpSectionItem(
+            stepNumber = "2",
+            title = "Actionable Recommendations",
+            content = "Each advisory card provides:\n" +
+                      "• Severity Level: Optimization (Green), Caution (Amber), Alert (Red).\n" +
+                      "• Estimated Savings: Quantified monthly impact.\n" +
+                      "• Action Buttons: Direct links to adjust budget caps or transfer funds."
+        )
+    }
+}
+
+/* ==============================================================================
+ * 7. SETTINGS CONTENT & ASSISTIVE DIAGRAMS
+ * ============================================================================== */
+@Composable
+fun SettingsTopicContent() {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        AssistiveSectionCard(
+            title = "Assistive Visual: Cloud Sync & Data Security",
+            icon = Icons.Default.CloudSync
+        ) {
+            AssistiveSettingsGraphic()
+        }
+
+        HelpSectionItem(
+            stepNumber = "1",
+            title = "App Mode & Personalization",
+            content = "Tailor your user experience:\n" +
+                      "• Learner Mode: Includes comprehensive financial definitions, tips, and step guides.\n" +
+                      "• Pro Mode: Compact, high-density professional dashboard for fast bookkeeping."
+        )
+
+        HelpSectionItem(
+            stepNumber = "2",
+            title = "Multi-Currency & Conversion",
+            content = "• Change base display currency ($ USD, € EUR, £ GBP, KES, UGX, INR, CAD, etc.).\n" +
+                      "• Manage custom exchange rates for foreign currency spending."
+        )
+
+        HelpSectionItem(
+            stepNumber = "3",
+            title = "Daily Entry Reminders",
+            content = "• Configure scheduled alerts to never forget to record daily transactions.\n" +
+                      "• Smart quiet mode automatically pauses reminders once entries have been made."
+        )
+
+        HelpSectionItem(
+            stepNumber = "4",
+            title = "Language Settings & Option 2: Swahili (Kiswahili)",
+            content = "Tailor the app language to your preference:\n" +
+                      "• Option 1: English (Default system language).\n" +
+                      "• Option 2: Swahili (Kiswahili) - fully localized for East Africa.\n" +
+                      "• Followed by French, Spanish, Arabic, German, Portuguese, Hindi, and Chinese.\n" +
+                      "• Includes a comprehensive financial glossary translating key terms like Mapato, Matumizi, Bajeti, Malengo & Shajara."
+        )
+    }
+}
+
+/* ==============================================================================
+ * 8. HOW TO CONTENT & DETAILED STEP-BY-STEP ACTION GUIDES
+ * ============================================================================== */
+@Composable
+fun HowToTopicContent() {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        // Master Banner
+        AssistiveSectionCard(
+            title = "Assistive Visual: Step-by-Step Entry Flow",
+            icon = Icons.Default.PlaylistAddCheck
+        ) {
+            AssistiveHowToEntryFlowDiagram()
+        }
+
+        // Action 1: How to enter a new entry / feed expense or income
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.3f))
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = CircleShape,
+                        color = ForestGreenPrimary,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Add, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "HOW TO ENTER A NEW ENTRY (EXPENSE OR INCOME)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = ForestGreenPrimary
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Follow these precise steps whenever you spend or receive money:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SlateGrey600
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                HowToStepRow(step = "Step 1", title = "Tap the '+' FAB Button", description = "Locate the emerald circular '+' button at the bottom-right corner of the screen, or tap 'Quick Add' on the Dashboard.")
+                HowToStepRow(step = "Step 2", title = "Select Entry Type", description = "Toggle between 'Expense' (Red), 'Income' (Blue), or 'Transfer' (Navy) at the top of the dialog.")
+                HowToStepRow(step = "Step 3", title = "Enter Amount & Title", description = "Use the built-in clean financial keypad to punch in the exact amount (e.g. 45.00). Type a brief title (e.g. 'Grocery Shopping' or 'Freelance Payment').")
+                HowToStepRow(step = "Step 4", title = "Choose Category & Account", description = "Pick an appropriate category (e.g. Food & Dining, Utilities, Housing, Salary). Select the account debited or credited (Cash, Bank, Mobile Money).")
+                HowToStepRow(step = "Step 5", title = "Optional Notes, Date & Tags", description = "Add optional notes, assign to a subcategory, or choose a custom transaction date if logging a past receipt.")
+                HowToStepRow(step = "Step 6", title = "Tap 'Save Entry'", description = "Hit the emerald 'Save Entry' button. The app immediately updates your Net Balance, Visual Evaluator, Budget Limits, and Cash Flow trends!")
+            }
+        }
+
+        // Action 2: How to evaluate your finances
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            border = BorderStroke(1.dp, GracedGold.copy(alpha = 0.3f))
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = CircleShape,
+                        color = GracedGold,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.QueryStats, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "HOW TO EVALUATE YOUR FINANCES",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = GracedGold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                HowToStepRow(step = "Step 1", title = "Open the Budget Tab", description = "Tap 'Budgets' on the bottom navigation bar. It opens straight into the Visual Evaluator by default.")
+                HowToStepRow(step = "Step 2", title = "Inspect Visual Distribution Bar", description = "Look at the colorful distribution bar: are essential Needs taking more than 50%? Are Wants expanding excessively?")
+                HowToStepRow(step = "Step 3", title = "Swipe Left to Income Evaluator", description = "Review your revenue allocation. Compare actual monthly spending against the 50/30/20 or 70/20/10 strategic targets. Use manual presets if your income fluctuates.")
+                HowToStepRow(step = "Step 4", title = "Swipe to Budget Limits", description = "Check if any category progress bar turned Amber (warning) or Red (exceeded). Rebalance your discretionary budget accordingly.")
+                HowToStepRow(step = "Step 5", title = "Consult AI Advisory", description = "Open AI Advisory to see algorithmic recommendations for reducing overhead and increasing monthly savings.")
+            }
+        }
+
+        // Action 3: How to set and edit budget limits
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "HOW TO SET AND EDIT BUDGET LIMITS",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = NavyPrimary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                HowToStepRow(step = "1", title = "Go to Budget -> Budget Limits", description = "Swipe to the 3rd tab 'Budget Limits'.")
+                HowToStepRow(step = "2", title = "Tap 'Set Category Limit'", description = "Choose the category (e.g. Dining Out) and enter your monthly ceiling.")
+                HowToStepRow(step = "3", title = "Monitor Progress", description = "The bar will stay green until 80%, turns amber at 80%-100%, and warns with red if exceeded.")
+            }
+        }
+
+        // Action 4: How to create a Milestone
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "HOW TO CREATE A MILESTONE GOAL",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MintAccent
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                HowToStepRow(step = "1", title = "Navigate to Milestones", description = "Select Milestones from the bottom navigation bar.")
+                HowToStepRow(step = "2", title = "Tap 'Add Milestone'", description = "Set title, target amount (e.g. $5,000 for Emergency Fund), deadline date, and category icon.")
+                HowToStepRow(step = "3", title = "Fund the Goal", description = "Tap 'Deposit' on the goal card to allocate savings directly from your accounts.")
+            }
+        }
+
+        // Action: How to Set Daily Reminders
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "HOW TO SET DAILY ENTRY REMINDERS",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = SlateGrey700
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                HowToStepRow(step = "1", title = "Go to Settings", description = "Tap Settings on the bottom navigation bar.")
+                HowToStepRow(step = "2", title = "Select Daily Entry Reminders", description = "Turn on reminders and choose your desired evening or morning notification time.")
+                HowToStepRow(step = "3", title = "Choose Frequency & Preferences", description = "Select daily, weekdays, or smart quiet mode when entries are already logged.")
+            }
+        }
+
+        // Action 5: How to Change Language (Option 2: Swahili)
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.3f))
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = CircleShape,
+                        color = ForestGreenPrimary,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("5", color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "HOW TO CHANGE LANGUAGE (OPTION 2: SWAHILI)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = SlateGrey700
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                HowToStepRow(step = "1", title = "Open Settings", description = "Tap 'Settings' on the bottom navigation bar.")
+                HowToStepRow(step = "2", title = "Select Language Settings", description = "Tap 'Language Settings' (Option 2: Swahili & other languages).")
+                HowToStepRow(step = "3", title = "Choose Swahili (Option 2)", description = "Tap on 'Swahili (Kiswahili)' or any other desired language. It activates instantly with toast feedback.")
+                HowToStepRow(step = "4", title = "Explore Financial Terms", description = "View the 'Financial Terms & Glossary' tab to see translations for Mapato, Matumizi, Bajeti and Shajara.")
+            }
+        }
+    }
+}
+
+/* ==============================================================================
+ * ASSISTIVE VISUAL COMPOSABLES (HIGH QUALITY PICTURES & DIAGRAMS IN COMPOSE)
+ * ============================================================================== */
+
+@Composable
+fun AssistiveSectionCard(
+    title: String,
+    icon: ImageVector,
+    content: @Composable () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.2f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(bottom = 10.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = ForestGreenPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = title.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ForestGreenPrimary
+                )
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+fun AssistiveAppFlowDiagram() {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = SlateGrey800,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DiagramNode(icon = Icons.Default.AddCircle, label = "Record Entry", color = MintAccent)
+                DiagramArrow()
+                DiagramNode(icon = Icons.Default.PieChart, label = "Visual Eval", color = GracedGold)
+                DiagramArrow()
+                DiagramNode(icon = Icons.Default.Flag, label = "Milestone", color = NavyAccent)
+                DiagramArrow()
+                DiagramNode(icon = Icons.Default.AutoAwesome, label = "AI Insights", color = ForestGreenLight)
+            }
+        }
+    }
+}
+
+@Composable
+fun DiagramNode(icon: ImageVector, label: String, color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(
+            shape = CircleShape,
+            color = color.copy(alpha = 0.2f),
+            modifier = Modifier.size(36.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(imageVector = icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(text = label, fontSize = 9.sp, color = PureWhite, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+fun DiagramArrow() {
+    Icon(
+        imageVector = Icons.Default.ArrowForward,
+        contentDescription = null,
+        tint = SlateGrey500,
+        modifier = Modifier.size(14.dp)
+    )
+}
+
+@Composable
+fun AssistiveRoadmapDiagram() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SlateGrey50, RoundedCornerShape(10.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        RoadmapStepCard(step = "1", title = "Base Setup", desc = "Choose currency & customize initial account balances", color = ForestGreenPrimary)
+        RoadmapStepCard(step = "2", title = "Income Framework", desc = "Adopt 50/30/20 or custom pillar allocation model", color = NavyPrimary)
+        RoadmapStepCard(step = "3", title = "Feed Entries", desc = "Log daily expenses & incomes using the quick FAB keypad", color = GracedGold)
+        RoadmapStepCard(step = "4", title = "Evaluate & Optimize", desc = "Inspect Visual Evaluator & let AI Advisory detect leaks", color = ForestGreenLight)
+    }
+}
+
+@Composable
+fun RoadmapStepCard(step: String, title: String, desc: String, color: Color) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(PureWhite, RoundedCornerShape(8.dp))
+            .border(1.dp, color.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+            .padding(8.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = color,
+            modifier = Modifier.size(24.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(text = step, color = PureWhite, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column {
+            Text(text = title, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SlateGrey900)
+            Text(text = desc, fontSize = 10.sp, color = SlateGrey500)
+        }
+    }
+}
+
+@Composable
+fun AssistiveDashboardMockup() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SlateGrey900, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Mock Top Banner
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("GFINANCE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Surface(color = ForestGreenPrimary, shape = CircleShape, modifier = Modifier.size(8.dp)) {}
+                Surface(color = WarningAmber, shape = CircleShape, modifier = Modifier.size(8.dp)) {}
+            }
+        }
+
+        // Mock Net Balance Card
+        Surface(
+            color = SlateGrey800,
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("[1] CONSOLIDATED NET BALANCE", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MintAccent)
+                    Text("$24,850.00", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+                }
+                Surface(color = ForestGreenLight.copy(alpha = 0.2f), shape = RoundedCornerShape(4.dp)) {
+                    Text("+14.2% MoM", fontSize = 9.sp, color = ForestGreenLight, modifier = Modifier.padding(4.dp))
+                }
+            }
+        }
+
+        // Mock Wealth Meter & Accounts
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(
+                color = SlateGrey800,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("[2] WEALTH METER", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = GracedGold)
+                    Text("88/100", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+                    Text("Optimal Health", fontSize = 8.sp, color = MintAccent)
+                }
+            }
+
+            Surface(
+                color = SlateGrey800,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("[3] QUICK ACTIONS", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = NavyAccent)
+                    Text("+ Add Entry", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MintAccent)
+                    Text("Fast Evaluator", fontSize = 8.sp, color = SlateGrey300)
+                }
+            }
+        }
+
+        Text(
+            text = "Annotated Callouts: [1] Liquidity Cards  [2] Health Index  [3] Quick Controls",
+            fontSize = 9.sp,
+            color = SlateGrey400,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+fun AssistiveBudgetTabsComparison() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SlateGrey50, RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Mock Tab Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(PureWhite, RoundedCornerShape(8.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            TabBadge(title = "Income Evaluator", isSelected = false, color = ForestGreenPrimary)
+            TabBadge(title = "Visual Evaluator (Default)", isSelected = true, color = NavyPrimary)
+            TabBadge(title = "Budget Limits", isSelected = false, color = WarningAmber)
+        }
+
+        // Tab Comparison Details
+        ComparisonRow(
+            tabName = "Visual Evaluator",
+            role = "DEFAULT OPENING VIEW",
+            feature = "Interactive Distribution Bar, spend analytics, surplus calculation, category proportions",
+            color = NavyPrimary
+        )
+        ComparisonRow(
+            tabName = "Income Evaluator",
+            role = "STRATEGY & FRAMEWORKS",
+            feature = "Revenue base, manual presets ($2k/$5k), 50/30/20 & custom pillar allocation",
+            color = ForestGreenPrimary
+        )
+        ComparisonRow(
+            tabName = "Budget Limits",
+            role = "CEILINGS & ALERTS",
+            feature = "Category caps with green safe, amber warning, and red exceeded status indicators",
+            color = CrimsonExpense
+        )
+    }
+}
+
+@Composable
+fun TabBadge(title: String, isSelected: Boolean, color: Color) {
+    Surface(
+        color = if (isSelected) color else Color.Transparent,
+        shape = RoundedCornerShape(6.dp)
+    ) {
+        Text(
+            text = title,
+            fontSize = 9.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+            color = if (isSelected) PureWhite else SlateGrey600,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+fun ComparisonRow(tabName: String, role: String, feature: String, color: Color) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(PureWhite, RoundedCornerShape(8.dp))
+            .border(1.dp, color.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+            .padding(8.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Surface(color = color.copy(alpha = 0.15f), shape = RoundedCornerShape(4.dp)) {
+            Text(
+                text = tabName,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = color,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Column {
+            Text(text = role, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = SlateGrey500)
+            Text(text = feature, fontSize = 10.sp, color = SlateGrey800)
+        }
+    }
+}
+
+@Composable
+fun AssistiveMilestoneGraphic() {
+    Surface(
+        color = SlateGrey900,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Shield, contentDescription = null, tint = MintAccent, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Emergency Fund Milestone", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+                }
+                Text("68% Completed", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MintAccent)
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { 0.68f },
+                color = MintAccent,
+                trackColor = SlateGrey700,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(CircleShape)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Saved: $6,800.00", fontSize = 10.sp, color = PureWhite)
+                Text("Target: $10,000.00", fontSize = 10.sp, color = SlateGrey400)
+            }
+        }
+    }
+}
+
+@Composable
+fun AssistiveJournalGraphic() {
+    Surface(
+        color = SlateGrey50,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, SlateGrey300),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Reflection & Due Date Reminders", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SlateGrey900)
+                Surface(color = WarningAmber.copy(alpha = 0.2f), shape = RoundedCornerShape(4.dp)) {
+                    Text("Due in 3 Days", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = GracedGold, modifier = Modifier.padding(4.dp))
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                "\"Reviewed monthly dining expenditure. Cooked at home 4 times this week, saved $85 towards emergency fund!\"",
+                fontSize = 11.sp,
+                color = SlateGrey700
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(color = PaleGreenContainer, shape = RoundedCornerShape(4.dp)) {
+                    Text("#SmartHabit", fontSize = 9.sp, color = ForestGreenPrimary, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+                }
+                Surface(color = NavyLightContainer, shape = RoundedCornerShape(4.dp)) {
+                    Text("#MilestoneBoost", fontSize = 9.sp, color = NavyPrimary, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AssistiveAiAdvisoryGraphic() {
+    Surface(
+        color = PaleGreenContainer,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, ForestGreenLight.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("AI Advisory Audit Engine", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ForestGreenPrimary)
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                "Detected: Subscription overhead is 14% higher than your 50/30/20 target. Canceling 2 dormant streaming services could save ~$38/month.",
+                fontSize = 11.sp,
+                color = SlateGrey800
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Potential Impact: +$456/year", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ForestGreenPrimary)
+                Surface(color = ForestGreenPrimary, shape = RoundedCornerShape(6.dp)) {
+                    Text("Apply to Budget", fontSize = 9.sp, color = PureWhite, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AssistiveSettingsGraphic() {
+    Surface(
+        color = NavyDarkContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(shape = CircleShape, color = PureWhite.copy(alpha = 0.15f), modifier = Modifier.size(36.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = MintAccent, modifier = Modifier.size(20.dp))
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Daily Entry Reminders", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+                Text("Scheduled alerts • Multi-currency • App lock & privacy", fontSize = 9.sp, color = SlateGrey300)
+            }
+            Surface(color = ForestGreenLight.copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
+                Text("Active", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MintAccent, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun AssistiveHowToEntryFlowDiagram() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SlateGrey900, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("6-STEP ENTRY CREATION PIPELINE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = GracedGold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FlowStepBadge(step = "1", label = "Tap FAB", color = ForestGreenLight)
+            DiagramArrow()
+            FlowStepBadge(step = "2", label = "Type", color = NavyAccent)
+            DiagramArrow()
+            FlowStepBadge(step = "3", label = "Keypad", color = WarningAmber)
+            DiagramArrow()
+            FlowStepBadge(step = "4", label = "Category", color = MintAccent)
+            DiagramArrow()
+            FlowStepBadge(step = "5", label = "Save", color = ForestGreenPrimary)
+        }
+    }
+}
+
+@Composable
+fun FlowStepBadge(step: String, label: String, color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(shape = CircleShape, color = color, modifier = Modifier.size(26.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(text = step, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+            }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(text = label, fontSize = 8.sp, color = PureWhite)
+    }
+}
+
+@Composable
+fun HelpSectionItem(
+    stepNumber: String,
+    title: String,
+    content: String
+) {
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = CircleShape,
+                    color = ForestGreenPrimary.copy(alpha = 0.15f),
+                    modifier = Modifier.size(24.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stepNumber,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ForestGreenPrimary
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = content,
+                style = MaterialTheme.typography.bodySmall,
+                color = SlateGrey700,
+                lineHeight = 18.sp
+            )
+        }
+    }
+}
+
+@Composable
+fun HowToStepRow(
+    step: String,
+    title: String,
+    description: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = ForestGreenPrimary.copy(alpha = 0.15f),
+            modifier = Modifier.widthIn(min = 52.dp)
+        ) {
+            Text(
+                text = step,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = ForestGreenPrimary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = SlateGrey900
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = description,
+                fontSize = 11.sp,
+                color = SlateGrey600,
+                lineHeight = 16.sp
+            )
+        }
+    }
+}

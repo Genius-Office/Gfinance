@@ -1,0 +1,1054 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+@Database(
+    entities = [
+        TransactionEntity::class,
+        BudgetEntity::class,
+        GoalEntity::class,
+        GoalSubTaskEntity::class,
+        GoalTrendEntity::class,
+        HabitEntity::class,
+        JournalNoteEntity::class,
+        UserFeedbackEntity::class,
+        AccountEntity::class,
+        CustomCategoryEntity::class,
+        AllocationBucketEntity::class,
+        AllocationGroupEntity::class,
+        AllocationSubdivisionEntity::class,
+        TransferRateGuideEntity::class,
+        NextExpenseEntity::class
+    ],
+    version = 13,
+    exportSchema = false
+)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun transactionDao(): TransactionDao
+    abstract fun budgetDao(): BudgetDao
+    abstract fun goalDao(): GoalDao
+    abstract fun goalSubTaskDao(): GoalSubTaskDao
+    abstract fun goalTrendDao(): GoalTrendDao
+    abstract fun habitDao(): HabitDao
+    abstract fun journalNoteDao(): JournalNoteDao
+    abstract fun nextExpenseDao(): NextExpenseDao
+    abstract fun userFeedbackDao(): UserFeedbackDao
+    abstract fun accountDao(): AccountDao
+    abstract fun customCategoryDao(): CustomCategoryDao
+    abstract fun allocationBucketDao(): AllocationBucketDao
+    abstract fun allocationGroupDao(): AllocationGroupDao
+    abstract fun allocationSubdivisionDao(): AllocationSubdivisionDao
+    abstract fun transferRateGuideDao(): TransferRateGuideDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: AppDatabase? = null
+
+        private val databaseScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+        private fun ensureAllTablesExist(db: SupportSQLiteDatabase) {
+            fun tableExists(tableName: String): Boolean {
+                return try {
+                    val cursor = db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='$tableName'")
+                    cursor.use { it.moveToFirst() }
+                } catch (_: Exception) {
+                    false
+                }
+            }
+
+            fun getTableColumns(tableName: String): Set<String> {
+                val cols = mutableSetOf<String>()
+                try {
+                    db.query("PRAGMA table_info(`$tableName`)").use { cursor ->
+                        val nameIndex = cursor.getColumnIndex("name")
+                        while (cursor.moveToNext()) {
+                            if (nameIndex != -1) cols.add(cursor.getString(nameIndex).lowercase())
+                        }
+                    }
+                } catch (_: Exception) {}
+                return cols
+            }
+
+            if (!tableExists("transactions")) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `transactions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `type` TEXT NOT NULL, `category` TEXT NOT NULL, `subcategory` TEXT NOT NULL, `dateMillis` INTEGER NOT NULL, `notes` TEXT NOT NULL, `rawSharedText` TEXT, `isAutoParsed` INTEGER NOT NULL, `fromAccountId` INTEGER, `toAccountId` INTEGER, `transferRateOrFee` REAL NOT NULL, `accountId` INTEGER, `categoryId` INTEGER, `status` TEXT NOT NULL, `sourceId` TEXT, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_dateMillis` ON `transactions` (`dateMillis`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_fromAccountId` ON `transactions` (`fromAccountId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_toAccountId` ON `transactions` (`toAccountId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_accountId` ON `transactions` (`accountId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_categoryId` ON `transactions` (`categoryId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_category` ON `transactions` (`category`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_type` ON `transactions` (`type`)")
+            } else {
+                val existingCols = getTableColumns("transactions")
+                val requiredCols = setOf("accountid", "categoryid", "status", "sourceid", "createdat", "updatedat", "transferrateorfee", "isautoparsed", "fromaccountid", "toaccountid", "rawsharedtext", "subcategory")
+                if (!existingCols.containsAll(requiredCols)) {
+                    // Recreate transactions table to match Room schema exactly without unwanted default constraints
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `transactions_temp_upgrade` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `type` TEXT NOT NULL, `category` TEXT NOT NULL, `subcategory` TEXT NOT NULL, `dateMillis` INTEGER NOT NULL, `notes` TEXT NOT NULL, `rawSharedText` TEXT, `isAutoParsed` INTEGER NOT NULL, `fromAccountId` INTEGER, `toAccountId` INTEGER, `transferRateOrFee` REAL NOT NULL, `accountId` INTEGER, `categoryId` INTEGER, `status` TEXT NOT NULL, `sourceId` TEXT, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)")
+
+                    val idCol = if (existingCols.contains("id")) "`id`" else "0"
+                    val titleCol = if (existingCols.contains("title")) "`title`" else "''"
+                    val amountCol = if (existingCols.contains("amount")) "`amount`" else "0.0"
+                    val currencyCol = if (existingCols.contains("currency")) "`currency`" else "'USD'"
+                    val typeCol = if (existingCols.contains("type")) "`type`" else "'EXPENSE'"
+                    val categoryCol = if (existingCols.contains("category")) "`category`" else "'Other'"
+                    val subcategoryCol = if (existingCols.contains("subcategory")) "COALESCE(`subcategory`, '')" else "''"
+                    val dateMillisCol = if (existingCols.contains("datemillis")) "`dateMillis`" else "0"
+                    val notesCol = if (existingCols.contains("notes")) "COALESCE(`notes`, '')" else "''"
+                    val rawSharedTextCol = if (existingCols.contains("rawsharedtext")) "`rawSharedText`" else "NULL"
+                    val isAutoParsedCol = if (existingCols.contains("isautoparsed")) "COALESCE(`isAutoParsed`, 0)" else "0"
+                    val fromAccountIdCol = if (existingCols.contains("fromaccountid")) "`fromAccountId`" else "NULL"
+                    val toAccountIdCol = if (existingCols.contains("toaccountid")) "`toAccountId`" else "NULL"
+                    val transferRateOrFeeCol = if (existingCols.contains("transferrateorfee")) "COALESCE(`transferRateOrFee`, 0.0)" else "0.0"
+                    val accountIdCol = if (existingCols.contains("accountid")) "`accountId`" else if (existingCols.contains("fromaccountid")) "`fromAccountId`" else "NULL"
+                    val categoryIdCol = if (existingCols.contains("categoryid")) "`categoryId`" else "NULL"
+                    val statusCol = if (existingCols.contains("status")) "COALESCE(`status`, 'COMPLETED')" else "'COMPLETED'"
+                    val sourceIdCol = if (existingCols.contains("sourceid")) "`sourceId`" else "NULL"
+                    val createdAtCol = if (existingCols.contains("createdat")) "COALESCE(`createdAt`, `dateMillis`)" else if (existingCols.contains("datemillis")) "`dateMillis`" else "0"
+                    val updatedAtCol = if (existingCols.contains("updatedat")) "COALESCE(`updatedAt`, `dateMillis`)" else if (existingCols.contains("datemillis")) "`dateMillis`" else "0"
+
+                    try {
+                        db.execSQL("""
+                            INSERT INTO `transactions_temp_upgrade` (
+                                `id`, `title`, `amount`, `currency`, `type`, `category`, `subcategory`,
+                                `dateMillis`, `notes`, `rawSharedText`, `isAutoParsed`, `fromAccountId`,
+                                `toAccountId`, `transferRateOrFee`, `accountId`, `categoryId`, `status`,
+                                `sourceId`, `createdAt`, `updatedAt`
+                            )
+                            SELECT $idCol, $titleCol, $amountCol, $currencyCol, $typeCol, $categoryCol, $subcategoryCol,
+                                   $dateMillisCol, $notesCol, $rawSharedTextCol, $isAutoParsedCol, $fromAccountIdCol,
+                                   $toAccountIdCol, $transferRateOrFeeCol, $accountIdCol, $categoryIdCol, $statusCol,
+                                   $sourceIdCol, $createdAtCol, $updatedAtCol
+                            FROM `transactions`
+                        """.trimIndent())
+                        db.execSQL("DROP TABLE `transactions`")
+                        db.execSQL("ALTER TABLE `transactions_temp_upgrade` RENAME TO `transactions`")
+                    } catch (_: Exception) {}
+                }
+                // Ensure all expected indices exist
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_dateMillis` ON `transactions` (`dateMillis`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_fromAccountId` ON `transactions` (`fromAccountId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_toAccountId` ON `transactions` (`toAccountId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_accountId` ON `transactions` (`accountId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_categoryId` ON `transactions` (`categoryId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_category` ON `transactions` (`category`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_type` ON `transactions` (`type`)")
+            }
+
+            if (!tableExists("accounts")) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `accounts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `group` TEXT NOT NULL, `currency` TEXT NOT NULL, `initialBalance` REAL NOT NULL, `currentBalance` REAL NOT NULL, `colorHex` TEXT NOT NULL, `isHidden` INTEGER NOT NULL, `isExcludedFromWealth` INTEGER NOT NULL, `groupId` INTEGER, `currencyId` TEXT NOT NULL, `openingBalance` REAL NOT NULL, `isActive` INTEGER NOT NULL, `icon` TEXT NOT NULL, `description` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `sourceId` TEXT)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_name` ON `accounts` (`name`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_group` ON `accounts` (`group`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_groupId` ON `accounts` (`groupId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_currency` ON `accounts` (`currency`)")
+            } else {
+                val existingCols = getTableColumns("accounts")
+                val requiredCols = setOf("groupid", "currencyid", "openingbalance", "isactive", "icon", "description", "createdat", "updatedat", "sourceid", "ishidden", "isexcludedfromwealth")
+                if (!existingCols.containsAll(requiredCols)) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `accounts_temp_upgrade` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `group` TEXT NOT NULL, `currency` TEXT NOT NULL, `initialBalance` REAL NOT NULL, `currentBalance` REAL NOT NULL, `colorHex` TEXT NOT NULL, `isHidden` INTEGER NOT NULL, `isExcludedFromWealth` INTEGER NOT NULL, `groupId` INTEGER, `currencyId` TEXT NOT NULL, `openingBalance` REAL NOT NULL, `isActive` INTEGER NOT NULL, `icon` TEXT NOT NULL, `description` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `sourceId` TEXT)")
+
+                    val idCol = if (existingCols.contains("id")) "`id`" else "0"
+                    val nameCol = if (existingCols.contains("name")) "`name`" else "''"
+                    val typeCol = if (existingCols.contains("type")) "`type`" else "'CHECKING'"
+                    val groupCol = if (existingCols.contains("group")) "`group`" else "'Banks'"
+                    val currencyCol = if (existingCols.contains("currency")) "`currency`" else "'TZS'"
+                    val initialBalanceCol = if (existingCols.contains("initialbalance")) "`initialBalance`" else "0.0"
+                    val currentBalanceCol = if (existingCols.contains("currentbalance")) "`currentBalance`" else "0.0"
+                    val colorHexCol = if (existingCols.contains("colorhex")) "`colorHex`" else "'#1E3A8A'"
+                    val isHiddenCol = if (existingCols.contains("ishidden")) "COALESCE(`isHidden`, 0)" else "0"
+                    val isExcludedFromWealthCol = if (existingCols.contains("isexcludedfromwealth")) "COALESCE(`isExcludedFromWealth`, 0)" else "0"
+                    val groupIdCol = if (existingCols.contains("groupid")) "`groupId`" else "NULL"
+                    val currencyIdCol = if (existingCols.contains("currencyid")) "`currencyId`" else if (existingCols.contains("currency")) "`currency`" else "'TZS'"
+                    val openingBalanceCol = if (existingCols.contains("openingbalance")) "`openingBalance`" else if (existingCols.contains("initialbalance")) "`initialBalance`" else "0.0"
+                    val isActiveCol = if (existingCols.contains("isactive")) "`isActive`" else if (existingCols.contains("ishidden")) "CASE WHEN `isHidden` = 1 THEN 0 ELSE 1 END" else "1"
+                    val iconCol = if (existingCols.contains("icon")) "`icon`" else "''"
+                    val descriptionCol = if (existingCols.contains("description")) "`description`" else "''"
+                    val createdAtCol = if (existingCols.contains("createdat")) "`createdAt`" else "0"
+                    val updatedAtCol = if (existingCols.contains("updatedat")) "`updatedAt`" else "0"
+                    val sourceIdCol = if (existingCols.contains("sourceid")) "`sourceId`" else "NULL"
+
+                    try {
+                        db.execSQL("""
+                            INSERT INTO `accounts_temp_upgrade` (
+                                `id`, `name`, `type`, `group`, `currency`, `initialBalance`, `currentBalance`,
+                                `colorHex`, `isHidden`, `isExcludedFromWealth`, `groupId`, `currencyId`,
+                                `openingBalance`, `isActive`, `icon`, `description`, `createdAt`, `updatedAt`, `sourceId`
+                            )
+                            SELECT $idCol, $nameCol, $typeCol, $groupCol, $currencyCol, $initialBalanceCol, $currentBalanceCol,
+                                   $colorHexCol, $isHiddenCol, $isExcludedFromWealthCol, $groupIdCol, $currencyIdCol,
+                                   $openingBalanceCol, $isActiveCol, $iconCol, $descriptionCol, $createdAtCol, $updatedAtCol, $sourceIdCol
+                            FROM `accounts`
+                        """.trimIndent())
+                        db.execSQL("DROP TABLE `accounts`")
+                        db.execSQL("ALTER TABLE `accounts_temp_upgrade` RENAME TO `accounts`")
+                    } catch (_: Exception) {}
+                }
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_name` ON `accounts` (`name`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_group` ON `accounts` (`group`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_groupId` ON `accounts` (`groupId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_currency` ON `accounts` (`currency`)")
+            }
+
+            db.execSQL("CREATE TABLE IF NOT EXISTS `budgets` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `category` TEXT NOT NULL, `subcategory` TEXT NOT NULL, `monthlyLimit` REAL NOT NULL, `monthYearKey` TEXT NOT NULL, `alertThresholdPercent` INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `goals` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `targetAmount` REAL NOT NULL, `currentAmount` REAL NOT NULL, `targetDateMillis` INTEGER NOT NULL, `type` TEXT NOT NULL, `period` TEXT NOT NULL, `notes` TEXT NOT NULL, `isAchieved` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL, `linkedAccountId` INTEGER)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `habits` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `category` TEXT NOT NULL, `targetDaysPerWeek` INTEGER NOT NULL, `currentStreak` INTEGER NOT NULL, `bestStreak` INTEGER NOT NULL, `historyDates` TEXT NOT NULL, `lastCompletedDate` TEXT, `description` TEXT NOT NULL, `colorHex` TEXT NOT NULL, `timeOfDay` TEXT NOT NULL, `frequency` TEXT NOT NULL, `repsLabel` TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `journal_notes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `content` TEXT NOT NULL, `tag` TEXT NOT NULL, `dueDateMillis` INTEGER, `reminderAmount` REAL, `isCompleted` INTEGER NOT NULL, `linkedGoalId` INTEGER, `activityType` TEXT NOT NULL, `timestampMillis` INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `user_feedback` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `feedbackType` TEXT NOT NULL, `rating` INTEGER NOT NULL, `message` TEXT NOT NULL, `timestampMillis` INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `custom_categories` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `subcategoriesCsv` TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `allocation_buckets` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `mode` TEXT NOT NULL, `value` REAL NOT NULL, `notes` TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `allocation_groups` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `targetPercentage` REAL NOT NULL, `colorHex` TEXT NOT NULL, `notes` TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `allocation_subdivisions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `groupId` INTEGER NOT NULL, `name` TEXT NOT NULL, `percentageOfGroup` REAL NOT NULL, `flatAmount` REAL NOT NULL, `notes` TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `transfer_rate_guides` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `rawContent` TEXT NOT NULL, `aiSummary` TEXT NOT NULL, `defaultFee` REAL NOT NULL, `percentageRate` REAL NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `goal_subtasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goalId` INTEGER NOT NULL, `title` TEXT NOT NULL, `isCompleted` INTEGER NOT NULL, `targetAmount` REAL NOT NULL, `createdAtMillis` INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `goal_trends` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goalId` INTEGER NOT NULL, `amountChange` REAL NOT NULL, `resultingAmount` REAL NOT NULL, `note` TEXT NOT NULL, `timestampMillis` INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `next_expenses` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `category` TEXT NOT NULL, `subcategory` TEXT NOT NULL, `expenseGroup` TEXT NOT NULL, `recurrenceType` TEXT NOT NULL, `customIntervalDays` INTEGER NOT NULL, `nextDueDateMillis` INTEGER NOT NULL, `lastPaymentDateMillis` INTEGER, `lastPaymentAmount` REAL, `isAddedToReminders` INTEGER NOT NULL, `linkedReminderId` INTEGER, `notes` TEXT NOT NULL, `isPaid` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL)")
+
+            fun columnExists(tableName: String, columnName: String): Boolean {
+                return try {
+                    val cursor = db.query("PRAGMA table_info(`$tableName`)")
+                    cursor.use {
+                        val nameIndex = it.getColumnIndex("name")
+                        while (it.moveToNext()) {
+                            if (nameIndex != -1 && it.getString(nameIndex).equals(columnName, ignoreCase = true)) {
+                                return true
+                            }
+                        }
+                    }
+                    false
+                } catch (_: Exception) {
+                    false
+                }
+            }
+
+            fun addColumnIfNotExists(tableName: String, columnName: String, columnDefinition: String) {
+                if (!columnExists(tableName, columnName)) {
+                    try {
+                        db.execSQL("ALTER TABLE `$tableName` ADD COLUMN `$columnName` $columnDefinition")
+                    } catch (_: Exception) {}
+                }
+            }
+
+            addColumnIfNotExists("budgets", "subcategory", "TEXT NOT NULL DEFAULT ''")
+            addColumnIfNotExists("journal_notes", "activityType", "TEXT NOT NULL DEFAULT 'EXPENSE'")
+            addColumnIfNotExists("journal_notes", "linkedGoalId", "INTEGER DEFAULT NULL")
+            addColumnIfNotExists("goals", "createdAtMillis", "INTEGER NOT NULL DEFAULT 0")
+            addColumnIfNotExists("goals", "linkedAccountId", "INTEGER DEFAULT NULL")
+            addColumnIfNotExists("habits", "description", "TEXT NOT NULL DEFAULT ''")
+            addColumnIfNotExists("habits", "colorHex", "TEXT NOT NULL DEFAULT '#1E78FF'")
+            addColumnIfNotExists("habits", "timeOfDay", "TEXT NOT NULL DEFAULT 'ANYTIME'")
+            addColumnIfNotExists("habits", "frequency", "TEXT NOT NULL DEFAULT 'EVERYDAY'")
+            addColumnIfNotExists("habits", "repsLabel", "TEXT NOT NULL DEFAULT '1 REP'")
+            addColumnIfNotExists("next_expenses", "expenseGroup", "TEXT NOT NULL DEFAULT 'Family'")
+        }
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_11_13 = object : Migration(11, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_10_12 = object : Migration(10, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_10_13 = object : Migration(10, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_9_12 = object : Migration(9, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_9_13 = object : Migration(9, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_8_12 = object : Migration(8, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_8_13 = object : Migration(8, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_1_12 = object : Migration(1, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_1_13 = object : Migration(1, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_9_11 = object : Migration(9, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_8_11 = object : Migration(8, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_1_11 = object : Migration(1, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_8_10 = object : Migration(8, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_1_10 = object : Migration(1, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_1_8 = object : Migration(1, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_6_8 = object : Migration(6, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_1_5 = object : Migration(1, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_2_5 = object : Migration(2, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_3_5 = object : Migration(3, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_1_6 = object : Migration(1, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_1_7 = object : Migration(1, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_2_7 = object : Migration(2, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_3_7 = object : Migration(3, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_4_7 = object : Migration(4, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_5_7 = object : Migration(5, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+
+        fun getDatabase(context: Context, scope: CoroutineScope? = null): AppDatabase {
+            return INSTANCE ?: synchronized(this) {
+                try {
+                    buildDatabase(context)
+                } catch (e: Exception) {
+                    // Safety recovery against corrupt or unmigratable legacy database files
+                    try {
+                        context.applicationContext.deleteDatabase("gen_stop_centre.db")
+                    } catch (_: Exception) {}
+                    buildDatabase(context)
+                }
+            }
+        }
+
+        private fun buildDatabase(context: Context): AppDatabase {
+            val instance = Room.databaseBuilder(
+                context.applicationContext,
+                AppDatabase::class.java,
+                "gen_stop_centre.db"
+            )
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_1_5,
+                    MIGRATION_2_5,
+                    MIGRATION_3_5,
+                    MIGRATION_1_6,
+                    MIGRATION_1_7,
+                    MIGRATION_2_7,
+                    MIGRATION_3_7,
+                    MIGRATION_4_7,
+                    MIGRATION_5_7,
+                    MIGRATION_7_8,
+                    MIGRATION_8_9,
+                    MIGRATION_9_10,
+                    MIGRATION_8_10,
+                    MIGRATION_1_10,
+                    MIGRATION_1_8,
+                    MIGRATION_6_8,
+                    MIGRATION_10_11,
+                    MIGRATION_9_11,
+                    MIGRATION_8_11,
+                    MIGRATION_1_11,
+                    MIGRATION_11_12,
+                    MIGRATION_10_12,
+                    MIGRATION_9_12,
+                    MIGRATION_8_12,
+                    MIGRATION_1_12,
+                    MIGRATION_12_13,
+                    MIGRATION_11_13,
+                    MIGRATION_10_13,
+                    MIGRATION_9_13,
+                    MIGRATION_8_13,
+                    MIGRATION_1_13
+                )
+                .fallbackToDestructiveMigration(true)
+                .fallbackToDestructiveMigrationOnDowngrade(true)
+                .addCallback(DatabaseCallback())
+                .build()
+            INSTANCE = instance
+            return instance
+        }
+
+        private class DatabaseCallback : RoomDatabase.Callback() {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                super.onCreate(db)
+                INSTANCE?.let { database ->
+                    databaseScope.launch {
+                        try {
+                            populateInitialData(database)
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    }
+                }
+            }
+
+            override fun onDestructiveMigration(db: SupportSQLiteDatabase) {
+                super.onDestructiveMigration(db)
+                INSTANCE?.let { database ->
+                    databaseScope.launch {
+                        try {
+                            populateInitialData(database)
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    }
+                }
+            }
+
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                super.onOpen(db)
+                INSTANCE?.let { database ->
+                    databaseScope.launch {
+                        try {
+                            if (database.allocationGroupDao().getCount() == 0) {
+                                populateDefaultAllocationGroups(database)
+                            }
+                            if (database.accountDao().getCount() == 0) {
+                                database.accountDao().insertAccounts(PageSampleData.getDefaultAccounts())
+                                database.transactionDao().insertTransactions(PageSampleData.getSampleTransactions())
+                            }
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    }
+                }
+            }
+        }
+
+        private suspend fun populateInitialData(database: AppDatabase) {
+            val now = System.currentTimeMillis()
+            val dayMillis = 86_400_000L
+
+            // 1. Initial Transactions with Categories & Subcategories
+            val transactions = listOf(
+                TransactionEntity(
+                    title = "Primary Salary Deposit",
+                    amount = 4500.0,
+                    currency = "USD",
+                    type = "INCOME",
+                    category = "Primary Salary",
+                    subcategory = "Base Salary",
+                    dateMillis = now - (2 * dayMillis),
+                    notes = "Direct deposit from employer"
+                ),
+                TransactionEntity(
+                    title = "Q3 Performance Bonus",
+                    amount = 1200.0,
+                    currency = "USD",
+                    type = "INCOME",
+                    category = "Bonuses",
+                    subcategory = "Performance Incentive",
+                    dateMillis = now - (4 * dayMillis),
+                    notes = "Quarterly target bonus"
+                ),
+                TransactionEntity(
+                    title = "Freelance Consulting Project",
+                    amount = 850.0,
+                    currency = "USD",
+                    type = "INCOME",
+                    category = "Side Hustle",
+                    subcategory = "Freelance Work",
+                    dateMillis = now - (7 * dayMillis),
+                    notes = "Client milestone payment"
+                ),
+                TransactionEntity(
+                    title = "Apartment Rent & Housing",
+                    amount = 1450.0,
+                    currency = "USD",
+                    type = "EXPENSE",
+                    category = "Home Utilities",
+                    subcategory = "Rent & Housing",
+                    dateMillis = now - (1 * dayMillis),
+                    notes = "Monthly lease payment"
+                ),
+                TransactionEntity(
+                    title = "Whole Foods Organic Market",
+                    amount = 135.50,
+                    currency = "USD",
+                    type = "EXPENSE",
+                    category = "Food & Beverages",
+                    subcategory = "Groceries",
+                    dateMillis = now - (3 * dayMillis),
+                    notes = "Weekly grocery staples"
+                ),
+                TransactionEntity(
+                    title = "Blue Bottle Specialty Coffee",
+                    amount = 18.75,
+                    currency = "USD",
+                    type = "EXPENSE",
+                    category = "Food & Beverages",
+                    subcategory = "Coffee & Snacks",
+                    dateMillis = now - (5 * dayMillis),
+                    notes = "Auto-parsed receipt text",
+                    isAutoParsed = true
+                ),
+                TransactionEntity(
+                    title = "Electricity & High-speed Wifi",
+                    amount = 110.0,
+                    currency = "USD",
+                    type = "EXPENSE",
+                    category = "Home Utilities",
+                    subcategory = "Electricity & Gas",
+                    dateMillis = now - (6 * dayMillis),
+                    notes = "Power and internet bill"
+                ),
+                TransactionEntity(
+                    title = "Equinox Gym & Personal Care",
+                    amount = 85.0,
+                    currency = "USD",
+                    type = "EXPENSE",
+                    category = "Personal Care",
+                    subcategory = "Health & Fitness",
+                    dateMillis = now - (8 * dayMillis),
+                    notes = "Wellness & training membership"
+                ),
+                TransactionEntity(
+                    title = "Metro Transit Pass & Uber",
+                    amount = 64.20,
+                    currency = "USD",
+                    type = "EXPENSE",
+                    category = "Transportation",
+                    subcategory = "Public Transit",
+                    dateMillis = now - (2 * dayMillis),
+                    notes = "Commuting trips"
+                ),
+                TransactionEntity(
+                    title = "Index Fund S&P500 Auto-DCA",
+                    amount = 500.0,
+                    currency = "USD",
+                    type = "INVESTMENT",
+                    category = "Investments",
+                    subcategory = "Index Funds & ETFs",
+                    dateMillis = now - (5 * dayMillis),
+                    notes = "Automated dollar-cost averaging"
+                ),
+                TransactionEntity(
+                    title = "Emergency Vault Savings Transfer",
+                    amount = 350.0,
+                    currency = "USD",
+                    type = "SAVINGS_TRANSFER",
+                    category = "Goals & Milestones",
+                    subcategory = "Emergency Reserve",
+                    dateMillis = now - (9 * dayMillis),
+                    notes = "Compounding safety vault"
+                )
+            )
+            database.transactionDao().insertTransactions(transactions)
+
+            // 2. Initial Budgets
+            val budgets = listOf(
+                BudgetEntity(
+                    category = "Food & Beverages",
+                    subcategory = "",
+                    monthlyLimit = 600.0,
+                    monthYearKey = "2026-09",
+                    alertThresholdPercent = 80
+                ),
+                BudgetEntity(
+                    category = "Home Utilities",
+                    subcategory = "",
+                    monthlyLimit = 1500.0,
+                    monthYearKey = "2026-09",
+                    alertThresholdPercent = 90
+                ),
+                BudgetEntity(
+                    category = "Transportation",
+                    subcategory = "",
+                    monthlyLimit = 250.0,
+                    monthYearKey = "2026-09",
+                    alertThresholdPercent = 75
+                ),
+                BudgetEntity(
+                    category = "Personal Care",
+                    subcategory = "",
+                    monthlyLimit = 200.0,
+                    monthYearKey = "2026-09",
+                    alertThresholdPercent = 80
+                ),
+                BudgetEntity(
+                    category = "Entertainment & Leisure",
+                    subcategory = "",
+                    monthlyLimit = 300.0,
+                    monthYearKey = "2026-09",
+                    alertThresholdPercent = 80
+                )
+            )
+            budgets.forEach { database.budgetDao().insertBudget(it) }
+
+            // 3. Initial Goals & Financial Plans
+            val goals = listOf(
+                GoalEntity(
+                    id = 1,
+                    title = "6-Month Emergency Safety Fund",
+                    targetAmount = 15000.0,
+                    currentAmount = 9800.0,
+                    targetDateMillis = now + (180 * dayMillis),
+                    type = "SAVINGS",
+                    period = "YEARLY",
+                    notes = "High yield savings vault with liquid access",
+                    createdAtMillis = now - (45 * dayMillis),
+                    linkedAccountId = 2L // NMB Savings Vault
+                ),
+                GoalEntity(
+                    id = 2,
+                    title = "Dividend & Growth Stock Portfolio",
+                    targetAmount = 25000.0,
+                    currentAmount = 14200.0,
+                    targetDateMillis = now + (365 * dayMillis),
+                    type = "INVESTMENT",
+                    period = "LONG_TERM",
+                    notes = "Monthly DCA compounding strategy",
+                    createdAtMillis = now - (60 * dayMillis),
+                    linkedAccountId = 4L // DSE Index Investment Portfolio
+                ),
+                GoalEntity(
+                    id = 3,
+                    title = "Annual Professional Certification & Travel",
+                    targetAmount = 3000.0,
+                    currentAmount = 1950.0,
+                    targetDateMillis = now + (90 * dayMillis),
+                    type = "LIFE_GOAL",
+                    period = "MONTHLY",
+                    notes = "Advance tech career & reset retreat",
+                    createdAtMillis = now - (20 * dayMillis),
+                    linkedAccountId = 1L // CRDB Main Checking
+                )
+            )
+            goals.forEach { database.goalDao().insertGoal(it) }
+
+            // Sub-tasks for goals
+            val subtasks = listOf(
+                GoalSubTaskEntity(goalId = 1, title = "Set up auto-sweep 50,000 every Friday", isCompleted = true, targetAmount = 50000.0, createdAtMillis = now - 40 * dayMillis),
+                GoalSubTaskEntity(goalId = 1, title = "Reach 10,000 TZS buffer milestone", isCompleted = false, targetAmount = 10000.0, createdAtMillis = now - 30 * dayMillis),
+                GoalSubTaskEntity(goalId = 1, title = "Review high-yield savings interest compounding", isCompleted = false, targetAmount = 0.0, createdAtMillis = now - 15 * dayMillis),
+                GoalSubTaskEntity(goalId = 2, title = "Research top dividend growth stocks", isCompleted = true, targetAmount = 0.0, createdAtMillis = now - 55 * dayMillis),
+                GoalSubTaskEntity(goalId = 2, title = "Automate 1st of month index buy order", isCompleted = true, targetAmount = 200000.0, createdAtMillis = now - 45 * dayMillis),
+                GoalSubTaskEntity(goalId = 2, title = "Quarterly portfolio rebalancing check", isCompleted = false, targetAmount = 0.0, createdAtMillis = now - 20 * dayMillis),
+                GoalSubTaskEntity(goalId = 3, title = "Complete Module 1 & 2 preparation tests", isCompleted = true, targetAmount = 0.0, createdAtMillis = now - 18 * dayMillis),
+                GoalSubTaskEntity(goalId = 3, title = "Purchase official exam certification voucher", isCompleted = false, targetAmount = 1200.0, createdAtMillis = now - 10 * dayMillis)
+            )
+            subtasks.forEach { database.goalSubTaskDao().insertSubTask(it) }
+
+            // Trend logs for goals
+            val initialTrends = listOf(
+                GoalTrendEntity(goalId = 1, amountChange = 5000.0, resultingAmount = 5000.0, note = "Goal established & initial reserve fund", timestampMillis = now - 45 * dayMillis),
+                GoalTrendEntity(goalId = 1, amountChange = 3000.0, resultingAmount = 8000.0, note = "Monthly savings deposit", timestampMillis = now - 25 * dayMillis),
+                GoalTrendEntity(goalId = 1, amountChange = 1800.0, resultingAmount = 9800.0, note = "Linked NMB Savings Vault deposit", timestampMillis = now - 5 * dayMillis),
+                GoalTrendEntity(goalId = 2, amountChange = 10000.0, resultingAmount = 10000.0, note = "Initial DCA investment tranche", timestampMillis = now - 60 * dayMillis),
+                GoalTrendEntity(goalId = 2, amountChange = 4200.0, resultingAmount = 14200.0, note = "Dividend reinvestment & monthly deposit", timestampMillis = now - 15 * dayMillis),
+                GoalTrendEntity(goalId = 3, amountChange = 1000.0, resultingAmount = 1000.0, note = "Goal established & initial deposit", timestampMillis = now - 20 * dayMillis),
+                GoalTrendEntity(goalId = 3, amountChange = 950.0, resultingAmount = 1950.0, note = "Course study deposit", timestampMillis = now - 7 * dayMillis)
+            )
+            initialTrends.forEach { database.goalTrendDao().insertTrend(it) }
+
+            // 4. Initial Habits
+            val habits = listOf(
+                HabitEntity(
+                    title = "Bible Study",
+                    category = "SPIRITUAL",
+                    targetDaysPerWeek = 7,
+                    currentStreak = 0,
+                    bestStreak = 5,
+                    historyDates = "2026-09-01,2026-09-02,2026-09-03,2026-09-04,2026-09-05,2026-09-06,2026-09-07,2026-09-08,2026-09-09,2026-09-10,2026-09-15,2026-09-16,2026-09-18,2026-09-25",
+                    lastCompletedDate = "2026-09-25",
+                    description = "Daily scripture reading, devotional contemplation, chapter verse analysis, and mindful prayer for purposeful living and spiritual strength.",
+                    colorHex = "#1E78FF",
+                    timeOfDay = "ANYTIME",
+                    frequency = "EVERYDAY",
+                    repsLabel = "2 REPS"
+                ),
+                HabitEntity(
+                    title = "Zero Unplanned Spending Day",
+                    category = "FINANCIAL",
+                    targetDaysPerWeek = 4,
+                    currentStreak = 3,
+                    bestStreak = 9,
+                    historyDates = "2026-09-20,2026-09-21,2026-09-22",
+                    lastCompletedDate = "2026-09-22",
+                    description = "Stay within budget with no impulse micro-purchases or non-essential discretionary card swipes.",
+                    colorHex = "#E53935",
+                    timeOfDay = "ALL DAY",
+                    frequency = "WEEKDAYS",
+                    repsLabel = "1 GOAL"
+                ),
+                HabitEntity(
+                    title = "Log All Transactions Daily",
+                    category = "FINANCIAL",
+                    targetDaysPerWeek = 7,
+                    currentStreak = 12,
+                    bestStreak = 24,
+                    historyDates = "2026-09-18,2026-09-19,2026-09-20,2026-09-21,2026-09-22,2026-09-26",
+                    lastCompletedDate = "2026-09-26",
+                    description = "Ensure every cash outlay, bank transfer, and mobile wallet expense is recorded with notes and proper categories.",
+                    colorHex = "#10B981",
+                    timeOfDay = "EVENING",
+                    frequency = "EVERYDAY",
+                    repsLabel = "1 ENTRY"
+                ),
+                HabitEntity(
+                    title = "Home-Prepared Nutrient Meals",
+                    category = "LIFESTYLE",
+                    targetDaysPerWeek = 5,
+                    currentStreak = 5,
+                    bestStreak = 14,
+                    historyDates = "2026-09-19,2026-09-20,2026-09-21,2026-09-22,2026-09-25",
+                    lastCompletedDate = "2026-09-25",
+                    description = "Cook balanced wholesome meals at home rather than ordering food delivery, preserving culinary health and wealth.",
+                    colorHex = "#F59E0B",
+                    timeOfDay = "AFTERNOON",
+                    frequency = "5x A WEEK",
+                    repsLabel = "2 MEALS"
+                ),
+                HabitEntity(
+                    title = "30-Min Focused Deep Work",
+                    category = "PRODUCTIVITY",
+                    targetDaysPerWeek = 6,
+                    currentStreak = 7,
+                    bestStreak = 18,
+                    historyDates = "2026-09-17,2026-09-18,2026-09-19,2026-09-20,2026-09-21,2026-09-26",
+                    lastCompletedDate = "2026-09-26",
+                    description = "Uninterrupted strategic work block free from social media and smartphone distractions.",
+                    colorHex = "#8B5CF6",
+                    timeOfDay = "MORNING",
+                    frequency = "WEEKDAYS",
+                    repsLabel = "30 MINS"
+                )
+            )
+            habits.forEach { database.habitDao().insertHabit(it) }
+
+            // 5. Initial Notes, Bookmarks & Reminders
+            val notes = listOf(
+                JournalNoteEntity(
+                    title = "Electric & Internet Fiber Bill",
+                    content = "Autopay scheduled on 28th. Verify kilowatt consumption drop.",
+                    tag = "REMINDER",
+                    dueDateMillis = now + (5 * dayMillis),
+                    reminderAmount = 94.50,
+                    isCompleted = false
+                ),
+                JournalNoteEntity(
+                    title = "Quarterly Tax Estimation & Savings Reserve",
+                    content = "Set aside 25% of all side freelance income immediately into reserve.",
+                    tag = "RULE",
+                    dueDateMillis = null,
+                    reminderAmount = null,
+                    isCompleted = false
+                ),
+                JournalNoteEntity(
+                    title = "Warren Buffett's Rule #1: Never Lose Capital",
+                    content = "Rule #1: Never lose money. Rule #2: Never forget rule #1. Invest in what you understand.",
+                    tag = "BOOKMARK",
+                    dueDateMillis = null,
+                    reminderAmount = null,
+                    isCompleted = false
+                ),
+                JournalNoteEntity(
+                    title = "Mid-Month Budget Reflection",
+                    content = "Food spending was slightly higher due to team dinner, but transportation came in 30% below budget.",
+                    tag = "NOTE",
+                    dueDateMillis = null,
+                    reminderAmount = null,
+                    isCompleted = false
+                )
+            )
+            notes.forEach { database.journalNoteDao().insertNote(it) }
+
+            // 6. Initial User Feedback
+            val feedback = UserFeedbackEntity(
+                feedbackType = "SATISFACTION",
+                rating = 5,
+                message = "The automatic text parsing and budget distribution feature saves so much time!"
+            )
+            database.userFeedbackDao().insertFeedback(feedback)
+
+            // 7. Initial Accounts
+            val accounts = listOf(
+                AccountEntity(
+                    name = "CRDB Main Checking",
+                    type = "CHECKING",
+                    group = "Banks",
+                    currency = "TZS",
+                    initialBalance = 3450000.0,
+                    currentBalance = 3450000.0,
+                    colorHex = "#1E3A8A"
+                ),
+                AccountEntity(
+                    name = "NMB Savings Vault",
+                    type = "SAVINGS",
+                    group = "Savings",
+                    currency = "TZS",
+                    initialBalance = 12800000.0,
+                    currentBalance = 12800000.0,
+                    colorHex = "#047857"
+                ),
+                AccountEntity(
+                    name = "M-Pesa / Tigo Pesa Wallet",
+                    type = "CASH",
+                    group = "Mobile Money",
+                    currency = "TZS",
+                    initialBalance = 750000.0,
+                    currentBalance = 750000.0,
+                    colorHex = "#D97706"
+                ),
+                AccountEntity(
+                    name = "DSE Index Investment Portfolio",
+                    type = "INVESTMENT",
+                    group = "Investments",
+                    currency = "TZS",
+                    initialBalance = 8500000.0,
+                    currentBalance = 8500000.0,
+                    colorHex = "#3B82F6"
+                ),
+                AccountEntity(
+                    name = "Physical Cash Wallet",
+                    type = "CASH",
+                    group = "Cash",
+                    currency = "TZS",
+                    initialBalance = 320000.0,
+                    currentBalance = 320000.0,
+                    colorHex = "#475569"
+                )
+            )
+            database.accountDao().insertAccounts(accounts)
+
+            // 8. Initial Allocation Framework Buckets
+            val buckets = listOf(
+                AllocationBucketEntity(
+                    name = "Living Needs & Essentials",
+                    mode = "PERCENTAGE",
+                    value = 50.0,
+                    notes = "Rent, groceries, utilities, transit"
+                ),
+                AllocationBucketEntity(
+                    name = "Personal & Lifestyle Wants",
+                    mode = "PERCENTAGE",
+                    value = 30.0,
+                    notes = "Dining, leisure, apparel, self-care"
+                ),
+                AllocationBucketEntity(
+                    name = "Wealth & Savings Acceleration",
+                    mode = "PERCENTAGE",
+                    value = 20.0,
+                    notes = "Investments, emergency vault, goals"
+                )
+            )
+            database.allocationBucketDao().insertBuckets(buckets)
+
+            // 8b. Initial Allocation Groups & Subdivisions
+            populateDefaultAllocationGroups(database)
+
+            // 9. Initial Transfer Rate Guides
+            val guides = listOf(
+                TransferRateGuideEntity(
+                    title = "Inter-Bank ACH & Domestic Wire Schedule",
+                    rawContent = "Standard ACH Transfer: FREE ($0.00)\nSame-Day ACH: $1.00 flat\nDomestic Fedwire Transfer: $15.00 flat fee\nOvernight Settlement: $10.00 flat fee",
+                    aiSummary = "Standard ACH is fee-free. Domestic wires require a \$15 flat settlement fee.",
+                    defaultFee = 15.0,
+                    percentageRate = 0.0
+                ),
+                TransferRateGuideEntity(
+                    title = "International SWIFT & Cross-Border Forex",
+                    rawContent = "International Outgoing SWIFT: $25.00 flat fee\nForeign Currency Conversion Markup: 1.50% of transferred principal\nIntermediary Correspondent Bank Fee: $10.00 - $20.00",
+                    aiSummary = "Cross-border transfers incur \$25 base fee + 1.5% currency exchange spread.",
+                    defaultFee = 25.0,
+                    percentageRate = 1.5
+                ),
+                TransferRateGuideEntity(
+                    title = "Crypto Network Gas & Stablecoins Guide",
+                    rawContent = "Ethereum ERC-20 Network Gas: $3.50 base\nPolygon / Arbitrum L2 Settlement: $0.10 flat\nOn-Ramp / Off-Ramp Service Fee: 0.50% of volume",
+                    aiSummary = "L2 transfers are negligible (\$0.10), while mainnet transfers estimate at \$3.50.",
+                    defaultFee = 3.50,
+                    percentageRate = 0.5
+                )
+            )
+            guides.forEach { database.transferRateGuideDao().insertGuide(it) }
+
+            // 10. Initial Next Expenses (Upcoming Expenses)
+            val cal = java.util.Calendar.getInstance()
+            cal.set(2026, java.util.Calendar.SEPTEMBER, 28, 9, 0, 0)
+            val internetDue = cal.timeInMillis
+            cal.set(2026, java.util.Calendar.SEPTEMBER, 30, 10, 0, 0)
+            val rentDue = cal.timeInMillis
+            cal.set(2026, java.util.Calendar.SEPTEMBER, 25, 14, 0, 0)
+            val waterDue = cal.timeInMillis
+            cal.set(2026, java.util.Calendar.AUGUST, 28, 9, 0, 0)
+            val lastInternetPay = cal.timeInMillis
+            cal.set(2026, java.util.Calendar.AUGUST, 30, 10, 0, 0)
+            val lastRentPay = cal.timeInMillis
+            cal.set(2026, java.util.Calendar.AUGUST, 25, 14, 0, 0)
+            val lastWaterPay = cal.timeInMillis
+
+            val initialNextExpenses = listOf(
+                NextExpenseEntity(
+                    title = "Internet Payment",
+                    amount = 50000.0,
+                    currency = "TZS",
+                    category = "Home Utilities",
+                    subcategory = "Internet & Mobile",
+                    expenseGroup = "Career",
+                    recurrenceType = "MONTHLY",
+                    customIntervalDays = 30,
+                    nextDueDateMillis = internetDue,
+                    lastPaymentDateMillis = lastInternetPay,
+                    lastPaymentAmount = 50000.0,
+                    isAddedToReminders = false,
+                    notes = "High-speed fiber optical package autopay due monthly",
+                    isPaid = false
+                ),
+                NextExpenseEntity(
+                    title = "Rent",
+                    amount = 800000.0,
+                    currency = "TZS",
+                    category = "Home Utilities",
+                    subcategory = "Rent & Housing",
+                    expenseGroup = "Family",
+                    recurrenceType = "MONTHLY",
+                    customIntervalDays = 30,
+                    nextDueDateMillis = rentDue,
+                    lastPaymentDateMillis = lastRentPay,
+                    lastPaymentAmount = 800000.0,
+                    isAddedToReminders = false,
+                    notes = "Apartment monthly lease payable directly via CRDB Bank",
+                    isPaid = false
+                ),
+                NextExpenseEntity(
+                    title = "Water Bill",
+                    amount = 15000.0,
+                    currency = "TZS",
+                    category = "Home Utilities",
+                    subcategory = "Water & Trash",
+                    expenseGroup = "Family",
+                    recurrenceType = "MONTHLY",
+                    customIntervalDays = 30,
+                    nextDueDateMillis = waterDue,
+                    lastPaymentDateMillis = lastWaterPay,
+                    lastPaymentAmount = 15000.0,
+                    isAddedToReminders = false,
+                    notes = "DAWASA municipal water meter billing invoice",
+                    isPaid = false
+                )
+            )
+            initialNextExpenses.forEach { database.nextExpenseDao().insertNextExpense(it) }
+        }
+
+        private suspend fun populateDefaultAllocationGroups(database: AppDatabase) {
+            val groupNeedsId = database.allocationGroupDao().insertGroup(
+                AllocationGroupEntity(
+                    name = "Living Needs & Essentials",
+                    targetPercentage = 50.0,
+                    colorHex = "#047857",
+                    notes = "Fixed essentials, housing, nutrition & transit"
+                )
+            )
+            val groupWantsId = database.allocationGroupDao().insertGroup(
+                AllocationGroupEntity(
+                    name = "Personal & Lifestyle Wants",
+                    targetPercentage = 30.0,
+                    colorHex = "#1E3A8A",
+                    notes = "Discretionary lifestyle, dining & recreation"
+                )
+            )
+
+            val subdivisions = listOf(
+                // Needs subdivisions
+                AllocationSubdivisionEntity(
+                    groupId = groupNeedsId,
+                    name = "Rent & Housing",
+                    percentageOfGroup = 50.0, // 25% of total income
+                    notes = "Primary residence lease & insurance"
+                ),
+                AllocationSubdivisionEntity(
+                    groupId = groupNeedsId,
+                    name = "Groceries & Supermarket",
+                    percentageOfGroup = 30.0, // 15% of total income
+                    notes = "Weekly fresh food & household essentials"
+                ),
+                AllocationSubdivisionEntity(
+                    groupId = groupNeedsId,
+                    name = "Utilities, Transit & Healthcare",
+                    percentageOfGroup = 20.0, // 10% of total income
+                    notes = "Electricity, internet, fuel & medicine"
+                ),
+                // Wants subdivisions
+                AllocationSubdivisionEntity(
+                    groupId = groupWantsId,
+                    name = "Dining Out & Coffee",
+                    percentageOfGroup = 40.0, // 12% of total income
+                    notes = "Social dining, specialty cafes & treats"
+                ),
+                AllocationSubdivisionEntity(
+                    groupId = groupWantsId,
+                    name = "Entertainment & Subscriptions",
+                    percentageOfGroup = 30.0, // 9% of total income
+                    notes = "Cinema, streaming platforms & events"
+                ),
+                AllocationSubdivisionEntity(
+                    groupId = groupWantsId,
+                    name = "Shopping & Personal Care",
+                    percentageOfGroup = 30.0, // 9% of total income
+                    notes = "Wardrobe, grooming & wellness"
+                )
+            )
+            database.allocationSubdivisionDao().insertSubdivisions(subdivisions)
+        }
+    }
+}

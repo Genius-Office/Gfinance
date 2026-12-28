@@ -1,0 +1,605 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.local.AccountEntity
+import com.example.data.local.GoalEntity
+import com.example.ui.theme.*
+import java.text.SimpleDateFormat
+import java.util.*
+
+// Visual palette matching the guide image
+private val GoalDarkCardBg = Color(0xFF07121B)
+private val GoalDarkBorder = Color(0xFF132B40)
+private val GoalMintAccent = Color(0xFF00E599)
+private val GoalDarkMintContainer = Color(0xFF042F28)
+private val GoalSlateMuted = Color(0xFF88A2B8)
+private val GoalSlateDivider = Color(0xFF1B384F)
+private val GoalTrackBg = Color(0xFF162D42)
+
+@Composable
+fun MilestoneGoalCard(
+    goal: GoalEntity,
+    accounts: List<AccountEntity>,
+    currencySymbol: String = "$",
+    onCardClick: () -> Unit,
+    onAddFunds: () -> Unit,
+    onMoreOptions: (() -> Unit)? = null,
+    onEditGoal: (() -> Unit)? = null,
+    onChangeDeadline: (() -> Unit)? = null,
+    onToggleAchieved: (() -> Unit)? = null,
+    onShareGoal: (() -> Unit)? = null,
+    onDeleteGoal: (() -> Unit)? = null,
+    onLinkAccount: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    var showDropdownMenu by remember { mutableStateOf(false) }
+
+    val pct = if (goal.targetAmount > 0) {
+        ((goal.currentAmount / goal.targetAmount) * 100).toInt().coerceIn(0, 999)
+    } else 0
+
+    val remainingAmount = (goal.targetAmount - goal.currentAmount).coerceAtLeast(0.0)
+
+    val linkedAccount = remember(accounts, goal.linkedAccountId) {
+        accounts.find { it.id == goal.linkedAccountId }
+    }
+
+    val dateFormattedStr = remember(goal.targetDateMillis) {
+        SimpleDateFormat("MMM d, yyyy", Locale.US).format(Date(goal.targetDateMillis))
+    }
+
+    val now = System.currentTimeMillis()
+    val daysRemaining = ((goal.targetDateMillis - now) / (1000L * 60 * 60 * 24)).toInt()
+    val timeRemainingText = when {
+        daysRemaining < 0 -> "Overdue"
+        daysRemaining == 0 -> "Due today"
+        daysRemaining < 30 -> "$daysRemaining d left"
+        else -> "${daysRemaining / 30} mo left"
+    }
+
+    val (statusText, statusColor) = when {
+        goal.isAchieved || goal.currentAmount >= goal.targetAmount -> "Completed" to GoalMintAccent
+        daysRemaining < 0 -> "Behind" to ExpenseRed
+        daysRemaining in 0..14 && pct < 80 -> "Attention" to WarningAmber
+        else -> "On Track" to GoalMintAccent
+    }
+
+    val targetFormatted = "$currencySymbol${String.format(Locale.US, "%,.2f", goal.targetAmount)}"
+    val currentFormatted = "$currencySymbol${String.format(Locale.US, "%,.2f", goal.currentAmount)}"
+    val remainingFormatted = "$currencySymbol${String.format(Locale.US, "%,.2f", remainingAmount)}"
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { onCardClick() }
+            .testTag("milestone_goal_card_${goal.id}"),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = GoalDarkCardBg),
+        border = BorderStroke(1.dp, GoalDarkBorder),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // ================= 1. TOP HEADER SECTION =================
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                // Left: Compact Icon (44dp) + Title + Metadata + Linked Account
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = GoalDarkMintContainer,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = when (goal.type.uppercase()) {
+                                    "INVESTMENT" -> Icons.Default.TrendingUp
+                                    "LIFE_GOAL" -> Icons.Default.Flag
+                                    "EMERGENCY" -> Icons.Default.Shield
+                                    "EDUCATION" -> Icons.Default.School
+                                    "TRAVEL" -> Icons.Default.Flight
+                                    "HOME" -> Icons.Default.Home
+                                    "VEHICLE" -> Icons.Default.DirectionsCar
+                                    else -> Icons.Default.Savings
+                                },
+                                contentDescription = null,
+                                tint = GoalMintAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = goal.title,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Spacer(modifier = Modifier.height(3.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "${goal.type.replace('_', ' ').uppercase()} • ${goal.period.uppercase()}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = GoalSlateMuted,
+                                letterSpacing = 0.5.sp
+                            )
+
+                            if (linkedAccount != null) {
+                                Text(
+                                    text = "•",
+                                    fontSize = 11.sp,
+                                    color = GoalSlateMuted
+                                )
+
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = GoalDarkMintContainer,
+                                    border = BorderStroke(0.6.dp, GoalMintAccent.copy(alpha = 0.4f)),
+                                    modifier = Modifier.clickable { onLinkAccount?.invoke() }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Link,
+                                            contentDescription = null,
+                                            tint = GoalMintAccent,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        Text(
+                                            text = linkedAccount.name,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = GoalMintAccent,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                // Right: Deadline & Overflow Menu + Percentage
+                Column(horizontalAlignment = Alignment.End) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.clickable { onChangeDeadline?.invoke() }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CalendarToday,
+                                contentDescription = null,
+                                tint = GoalSlateMuted,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = dateFormattedStr,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = GoalSlateMuted
+                            )
+                        }
+
+                        // 3-dot overflow menu
+                        Box {
+                            IconButton(
+                                onClick = {
+                                    if (onMoreOptions != null) {
+                                        onMoreOptions()
+                                    } else {
+                                        showDropdownMenu = true
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .testTag("goal_more_options_${goal.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More Options",
+                                    tint = GoalSlateMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+
+                            DropdownMenu(
+                                expanded = showDropdownMenu,
+                                onDismissRequest = { showDropdownMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Open Goal Tracker", fontWeight = FontWeight.Bold) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.TrackChanges,
+                                            contentDescription = null,
+                                            tint = GoalMintAccent
+                                        )
+                                    },
+                                    onClick = {
+                                        showDropdownMenu = false
+                                        onCardClick()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Update Progress / Deposit") },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.TrendingUp,
+                                            contentDescription = null,
+                                            tint = GoalMintAccent
+                                        )
+                                    },
+                                    onClick = {
+                                        showDropdownMenu = false
+                                        onAddFunds()
+                                    }
+                                )
+                                if (onEditGoal != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Edit Goal Details") },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = null,
+                                                tint = NavyPrimary
+                                            )
+                                        },
+                                        onClick = {
+                                            showDropdownMenu = false
+                                            onEditGoal()
+                                        }
+                                    )
+                                }
+                                if (onChangeDeadline != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Change Deadline", fontWeight = FontWeight.Bold) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.EditCalendar,
+                                                contentDescription = null,
+                                                tint = GoalMintAccent
+                                            )
+                                        },
+                                        onClick = {
+                                            showDropdownMenu = false
+                                            onChangeDeadline()
+                                        }
+                                    )
+                                }
+                                if (onLinkAccount != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (linkedAccount != null) "Change Linked Account" else "Link to Account") },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.Link,
+                                                contentDescription = null,
+                                                tint = GoalMintAccent
+                                            )
+                                        },
+                                        onClick = {
+                                            showDropdownMenu = false
+                                            onLinkAccount()
+                                        }
+                                    )
+                                }
+                                if (onToggleAchieved != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (goal.isAchieved) "Mark as In Progress" else "Mark as Achieved 🏆") },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.CheckCircle,
+                                                contentDescription = null,
+                                                tint = GoalMintAccent
+                                            )
+                                        },
+                                        onClick = {
+                                            showDropdownMenu = false
+                                            onToggleAchieved()
+                                        }
+                                    )
+                                }
+                                if (onShareGoal != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Share Milestone Progress") },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.Share,
+                                                contentDescription = null,
+                                                tint = GoalSlateMuted
+                                            )
+                                        },
+                                        onClick = {
+                                            showDropdownMenu = false
+                                            onShareGoal()
+                                        }
+                                    )
+                                }
+                                if (onDeleteGoal != null) {
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("Delete Goal", color = ExpenseRed) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.DeleteOutline,
+                                                contentDescription = null,
+                                                tint = ExpenseRed
+                                            )
+                                        },
+                                        onClick = {
+                                            showDropdownMenu = false
+                                            onDeleteGoal()
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "$pct%",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = GoalMintAccent
+                        )
+                        if (daysRemaining >= 0) {
+                            Text(
+                                text = "($timeRemainingText)",
+                                fontSize = 10.5.sp,
+                                color = GoalSlateMuted
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Divider between header and metrics
+            HorizontalDivider(color = GoalSlateDivider, thickness = 0.8.dp)
+
+            // ================= 2. FINANCIAL METRICS (TARGET vs SAVED) =================
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Left: TARGET
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.TrackChanges,
+                            contentDescription = null,
+                            tint = GoalSlateMuted,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "TARGET",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = GoalSlateMuted,
+                            letterSpacing = 0.5.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = targetFormatted,
+                        fontSize = 17.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Vertical Divider
+                Box(
+                    modifier = Modifier
+                        .height(28.dp)
+                        .width(1.dp)
+                        .background(GoalSlateDivider)
+                )
+
+                // Right: SAVED (Current Progress)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Savings,
+                            contentDescription = null,
+                            tint = GoalMintAccent,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "SAVED",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = GoalSlateMuted,
+                            letterSpacing = 0.5.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = currentFormatted,
+                        fontSize = 17.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = GoalMintAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // ================= 3. REMAINING & STATUS ROW =================
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Remaining: $remainingFormatted",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = GoalSlateMuted
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(statusColor, CircleShape)
+                    )
+                    Text(
+                        text = statusText,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = statusColor
+                    )
+                }
+            }
+
+            // ================= 4. SLIM PROGRESS BAR =================
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(GoalTrackBg)
+            ) {
+                val progressFraction = (pct / 100f).coerceIn(0f, 1f)
+                if (progressFraction > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(progressFraction)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(GoalMintAccent)
+                    )
+                }
+            }
+
+            // ================= 5. BOTTOM ROW: NOTE & "+ ADD FUNDS" =================
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Shield,
+                        contentDescription = null,
+                        tint = GoalSlateMuted,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = goal.notes.ifBlank { "Dedicated milestone vault" },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = GoalSlateMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = GoalDarkMintContainer,
+                    border = BorderStroke(1.dp, GoalMintAccent.copy(alpha = 0.8f)),
+                    modifier = Modifier
+                        .clickable { onAddFunds() }
+                        .testTag("goal_add_funds_btn_${goal.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            tint = GoalMintAccent,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Add Funds",
+                            color = GoalMintAccent,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

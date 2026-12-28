@@ -1,0 +1,466 @@
+package com.example.domain.backup
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.net.Uri
+import com.example.domain.BackupFrequency
+import com.example.domain.backup.export.CustomExportResult
+import com.example.domain.backup.export.CustomFileExporter
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Unified Backup Manager orchestrating all backup and restore operations.
+ *
+ * Implements:
+ * App Data -> Backup Engine -> Backup Package -> Local Storage / Google Drive
+ *
+ * Covers:
+ * - Manual Backup (Local, Drive, or Both)
+ * - Automatic Backup with configurable frequency & destination
+ * - Device Replacement Recovery flow: Install -> Sign In -> Detect -> Select -> Restore
+ * - Backup validation, integrity verification, and pre-restore safety backups
+ * - Restoration of complete user-generated data, configurations, and settings
+ */
+class UnifiedBackupManager(private val context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences("unified_backup_system_prefs", Context.MODE_PRIVATE)
+
+    private val managerScope = CoroutineScope(Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
+
+    val localProvider = LocalBackupStorageProvider(context)
+    val driveProvider = GoogleDriveBackupStorageProvider(context)
+    val customFileExporter = CustomFileExporter(context.contentResolver)
+
+    private val _config = MutableStateFlow(loadConfig())
+    val config: StateFlow<BackupSystemConfig> = _config.asStateFlow()
+
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _availableBackups = MutableStateFlow<List<BackupItem>>(emptyList())
+    val availableBackups: StateFlow<List<BackupItem>> = _availableBackups.asStateFlow()
+
+    private val _detectedCloudBackup = MutableStateFlow<BackupItem?>(null)
+    val detectedCloudBackup: StateFlow<BackupItem?> = _detectedCloudBackup.asStateFlow()
+
+    init {
+        refreshBackups()
+        val currentEmail = _config.value.googleAccountEmail
+        if (currentEmail.isNotBlank()) {
+            detectCloudBackupForEmail(currentEmail)
+        }
+    }
+
+    fun loadConfig(): BackupSystemConfig {
+        val destStr = prefs.getString("backup_pref_destination", BackupDestination.LOCAL.name) ?: BackupDestination.LOCAL.name
+        val dest = try { BackupDestination.valueOf(destStr) } catch (_: Exception) { BackupDestination.LOCAL }
+        val autoEnabled = prefs.getBoolean("backup_auto_enabled", true)
+        val freqStr = prefs.getString("backup_auto_frequency", BackupFrequency.DAILY.name) ?: BackupFrequency.DAILY.name
+        val freq = try { BackupFrequency.valueOf(freqStr) } catch (_: Exception) { BackupFrequency.DAILY }
+        val storedEmail = prefs.getString("backup_google_email", null)
+        val email = if (!storedEmail.isNullOrBlank()) storedEmail else "geniusofficehq@gmail.com"
+        val connected = prefs.getBoolean("backup_google_connected", true)
+        val folder = prefs.getString("backup_drive_folder", "GFinance_Backups") ?: "GFinance_Backups"
+        val maxRetention = prefs.getInt("backup_max_retention", 10)
+        val lastTs = prefs.getLong("backup_last_timestamp", 0L)
+        val lastDestStr = prefs.getString("backup_last_dest", BackupDestination.LOCAL.name) ?: BackupDestination.LOCAL.name
+        val lastDest = try { BackupDestination.valueOf(lastDestStr) } catch (_: Exception) { BackupDestination.LOCAL }
+        val lastSize = prefs.getLong("backup_last_size", 0L)
+        val lastFile = prefs.getString("backup_last_file", "") ?: ""
+        val lastStatus = prefs.getString("backup_last_status", "Ready for backup") ?: "Ready for backup"
+        val lastError = prefs.getBoolean("backup_last_error", false)
+        val safetyFile = prefs.getString("backup_last_safety_file", null)
+        val canRollback = prefs.getBoolean("backup_can_rollback", false) && safetyFile != null && File(safetyFile).exists()
+
+        val lastFormatted = if (lastTs > 0L) {
+            SimpleDateFormat("MMM dd, yyyy 'at' hh:mm a", Locale.US).format(Date(lastTs))
+        } else "Never"
+
+        return BackupSystemConfig(
+            preferredDestination = dest,
+            isAutoBackupEnabled = autoEnabled,
+            autoFrequency = freq,
+            googleAccountEmail = email,
+            isGoogleAccountConnected = connected,
+            driveFolderName = folder,
+            maxRetentionCount = maxRetention,
+            lastBackupTimestamp = lastTs,
+            lastBackupFormatted = lastFormatted,
+            lastBackupDestination = lastDest,
+            lastBackupSizeBytes = lastSize,
+            lastBackupFileName = lastFile,
+            lastStatusMessage = lastStatus,
+            lastStatusIsError = lastError,
+            lastSafetySnapshotFile = safetyFile,
+            canRollback = canRollback
+        )
+    }
+
+    fun updateConfig(
+        preferredDestination: BackupDestination? = null,
+        isAutoBackupEnabled: Boolean? = null,
+        autoFrequency: BackupFrequency? = null,
+        driveFolderName: String? = null,
+        maxRetentionCount: Int? = null
+    ) {
+        val cur = _config.value
+        val updated = cur.copy(
+            preferredDestination = preferredDestination ?: cur.preferredDestination,
+            isAutoBackupEnabled = isAutoBackupEnabled ?: cur.isAutoBackupEnabled,
+            autoFrequency = autoFrequency ?: cur.autoFrequency,
+            driveFolderName = driveFolderName?.trim()?.ifBlank { cur.driveFolderName } ?: cur.driveFolderName,
+            maxRetentionCount = maxRetentionCount ?: cur.maxRetentionCount
+        )
+
+        prefs.edit()
+            .putString("backup_pref_destination", updated.preferredDestination.name)
+            .putBoolean("backup_auto_enabled", updated.isAutoBackupEnabled)
+            .putString("backup_auto_frequency", updated.autoFrequency.name)
+            .putString("backup_drive_folder", updated.driveFolderName)
+            .putInt("backup_max_retention", updated.maxRetentionCount)
+            .apply()
+
+        _config.value = updated
+    }
+
+    fun connectGoogleAccount(email: String) {
+        val trimmed = email.trim()
+        prefs.edit()
+            .putString("backup_google_email", trimmed)
+            .putBoolean("backup_google_connected", trimmed.isNotBlank())
+            .apply()
+
+        // Also update legacy/shared Google Drive prefs
+        context.getSharedPreferences("google_drive_backup_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString("gdrive_user_email", trimmed)
+            .putBoolean("gdrive_account_connected", trimmed.isNotBlank())
+            .apply()
+
+        _config.value = loadConfig()
+        detectCloudBackupForEmail(trimmed)
+    }
+
+    fun disconnectGoogleAccount() {
+        prefs.edit()
+            .putString("backup_google_email", "")
+            .putBoolean("backup_google_connected", false)
+            .apply()
+
+        context.getSharedPreferences("google_drive_backup_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString("gdrive_user_email", "")
+            .putBoolean("gdrive_account_connected", false)
+            .apply()
+
+        _detectedCloudBackup.value = null
+        _config.value = loadConfig()
+    }
+
+    fun detectCloudBackupForEmail(email: String) {
+        val detected = driveProvider.findBackupsForEmail(email).firstOrNull()
+        _detectedCloudBackup.value = detected
+    }
+
+    fun refreshBackups() {
+        managerScope.launch {
+            try {
+                val localList = localProvider.listBackups()
+                val driveList = driveProvider.listBackups()
+                val combined = (localList + driveList).distinctBy { it.id }.sortedByDescending { it.timestamp }
+                _availableBackups.value = combined
+                val currentEmail = _config.value.googleAccountEmail
+                if (currentEmail.isNotBlank()) {
+                    detectCloudBackupForEmail(currentEmail)
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Checks if auto-backup is due.
+     */
+    fun isAutoBackupDue(): Boolean {
+        val cfg = _config.value
+        if (!cfg.isAutoBackupEnabled) return false
+        if (cfg.lastBackupTimestamp <= 0L) return true
+        val elapsed = System.currentTimeMillis() - cfg.lastBackupTimestamp
+        return elapsed >= cfg.autoFrequency.intervalMillis
+    }
+
+    /**
+     * Executes backup according to the requested destination (Local, Google Drive, or Both).
+     */
+    suspend fun executeBackup(
+        dataJsonString: String,
+        settingsJsonString: String,
+        destination: BackupDestination = _config.value.preferredDestination,
+        targetFolderName: String = _config.value.driveFolderName,
+        isAuto: Boolean = false
+    ): BackupOperationResult = withContext(Dispatchers.IO) {
+        _isBusy.value = true
+        try {
+            val email = _config.value.googleAccountEmail
+            val backupPackage = BackupEngine.createBackupPackage(
+                dataJsonString = dataJsonString,
+                settingsJsonString = settingsJsonString,
+                destination = destination,
+                targetEmail = email
+            )
+
+            val fileName = BackupEngine.generateFileName(
+                if (isAuto) "GFinance_AutoBackup" else "GFinance_Backup"
+            )
+
+            var lastResult: BackupOperationResult? = null
+
+            // 1. Local backup if requested
+            if (destination == BackupDestination.LOCAL || destination == BackupDestination.BOTH) {
+                lastResult = localProvider.saveBackup(fileName, backupPackage, targetFolderName)
+            }
+
+            // 2. Google Drive backup if requested
+            if (destination == BackupDestination.GOOGLE_DRIVE || destination == BackupDestination.BOTH) {
+                val driveResult = driveProvider.saveBackup(fileName, backupPackage, targetFolderName)
+                lastResult = if (destination == BackupDestination.BOTH) {
+                    if (driveResult.success) {
+                        lastResult?.copy(
+                            destination = BackupDestination.BOTH,
+                            message = "Backed up simultaneously to Local Storage and Google Drive cloud!"
+                        ) ?: driveResult
+                    } else {
+                        lastResult?.copy(
+                            message = "${lastResult.message} (Note: Google Drive sync notice: ${driveResult.message})"
+                        ) ?: driveResult
+                    }
+                } else {
+                    driveResult
+                }
+            }
+
+            val finalResult = lastResult ?: BackupOperationResult(
+                success = false,
+                message = "No backup destination selected.",
+                errorMessage = "Invalid destination"
+            )
+
+            if (finalResult.success) {
+                val now = System.currentTimeMillis()
+                prefs.edit()
+                    .putLong("backup_last_timestamp", now)
+                    .putString("backup_last_dest", destination.name)
+                    .putLong("backup_last_size", finalResult.fileSizeBytes)
+                    .putString("backup_last_file", finalResult.fileName)
+                    .putString("backup_last_status", finalResult.message)
+                    .putBoolean("backup_last_error", false)
+                    .apply()
+                _config.value = loadConfig()
+                refreshBackups()
+            } else {
+                prefs.edit()
+                    .putString("backup_last_status", finalResult.message)
+                    .putBoolean("backup_last_error", true)
+                    .apply()
+                _config.value = loadConfig()
+            }
+
+            finalResult
+        } catch (e: Exception) {
+            val errResult = BackupOperationResult(
+                success = false,
+                message = "Backup failed: ${e.localizedMessage}",
+                errorMessage = e.localizedMessage
+            )
+            prefs.edit()
+                .putString("backup_last_status", errResult.message)
+                .putBoolean("backup_last_error", true)
+                .apply()
+            _config.value = loadConfig()
+            errResult
+        } finally {
+            _isBusy.value = false
+        }
+    }
+
+    /**
+     * Exports a complete GFinance backup package to an Android SAF Uri destination.
+     */
+    suspend fun exportToCustomUri(
+        destinationUri: Uri,
+        dataJsonString: String,
+        settingsJsonString: String,
+        suggestedFileName: String = ""
+    ): CustomExportResult = withContext(Dispatchers.IO) {
+        _isBusy.value = true
+        try {
+            val email = _config.value.googleAccountEmail
+            val backupPackage = BackupEngine.createBackupPackage(
+                dataJsonString = dataJsonString,
+                settingsJsonString = settingsJsonString,
+                destination = BackupDestination.LOCAL,
+                targetEmail = email,
+                customNote = "Custom SAF Storage Export"
+            )
+
+            val exportRes = customFileExporter.exportToUri(
+                destinationUri = destinationUri,
+                backupPackageString = backupPackage,
+                suggestedFileName = suggestedFileName
+            )
+
+            if (exportRes is CustomExportResult.Success) {
+                val now = System.currentTimeMillis()
+                prefs.edit()
+                    .putLong("backup_last_timestamp", now)
+                    .putString("backup_last_dest", BackupDestination.LOCAL.name)
+                    .putLong("backup_last_size", exportRes.bytesWritten)
+                    .putString("backup_last_file", exportRes.fileName)
+                    .putString("backup_last_status", "Exported successfully to: ${exportRes.fileName}")
+                    .putBoolean("backup_last_error", false)
+                    .apply()
+                _config.value = loadConfig()
+                refreshBackups()
+            }
+
+            exportRes
+        } catch (e: Exception) {
+            CustomExportResult.Failure(
+                "Export to custom location failed: ${e.localizedMessage}",
+                e
+            )
+        } finally {
+            _isBusy.value = false
+        }
+    }
+
+    /**
+     * Inspects / Validates a backup before user confirmation.
+     */
+    fun validateBackup(backupJson: String): BackupValidationResult {
+        return BackupEngine.validateBackupJson(backupJson)
+    }
+
+    fun validateBackupFile(uri: Uri): BackupValidationResult {
+        return BackupEngine.validateBackupFile(context, uri)
+    }
+
+    /**
+     * Creates safety backup before restore or data wipe.
+     */
+    fun createPreRestoreSafetyBackup(currentDataJson: String, currentSettingsJson: String): File? {
+        val packageJson = BackupEngine.createBackupPackage(
+            dataJsonString = currentDataJson,
+            settingsJsonString = currentSettingsJson,
+            destination = BackupDestination.LOCAL,
+            customNote = "Pre-Restore Safety Snapshot"
+        )
+        val file = localProvider.createSafetyBackup(packageJson)
+        if (file != null) {
+            prefs.edit()
+                .putString("backup_last_safety_file", file.absolutePath)
+                .putLong("backup_last_safety_time", System.currentTimeMillis())
+                .putBoolean("backup_can_rollback", true)
+                .apply()
+            _config.value = loadConfig().copy(
+                lastSafetySnapshotFile = file.absolutePath,
+                canRollback = true
+            )
+        }
+        return file
+    }
+
+    /**
+     * Creates an AES-256-GCM encrypted local backup with user password.
+     */
+    suspend fun executeEncryptedBackup(
+        dataJsonString: String,
+        settingsJsonString: String,
+        password: String
+    ): BackupOperationResult = withContext(Dispatchers.IO) {
+        _isBusy.value = true
+        try {
+            val email = _config.value.googleAccountEmail
+            val plainPackage = BackupEngine.createBackupPackage(
+                dataJsonString = dataJsonString,
+                settingsJsonString = settingsJsonString,
+                destination = BackupDestination.LOCAL,
+                targetEmail = email,
+                customNote = "AES-256-GCM Encrypted Backup"
+            )
+
+            val encryptedContent = EncryptedBackupService.encrypt(plainPackage, password)
+            val dateStr = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val fileName = "GFinance_Encrypted_$dateStr.enc"
+
+            val res = localProvider.saveBackup(fileName, encryptedContent, "")
+            refreshBackups()
+            res.copy(message = "Password-protected encrypted backup created successfully ($fileName)!")
+        } catch (e: Exception) {
+            BackupOperationResult(
+                success = false,
+                message = "Encryption failed: ${e.localizedMessage}",
+                errorMessage = e.localizedMessage
+            )
+        } finally {
+            _isBusy.value = false
+        }
+    }
+
+    suspend fun pruneBackups(maxKeep: Int): Int = withContext(Dispatchers.IO) {
+        val count = localProvider.pruneBackups(maxKeep)
+        refreshBackups()
+        count
+    }
+
+    suspend fun renameBackup(backup: BackupItem, newName: String): Boolean = withContext(Dispatchers.IO) {
+        val ok = localProvider.renameBackup(backup.id, newName)
+        refreshBackups()
+        ok
+    }
+
+    fun dismissRollback() {
+        prefs.edit().putBoolean("backup_can_rollback", false).apply()
+        _config.value = _config.value.copy(canRollback = false)
+    }
+
+    /**
+     * Retrieves the complete raw backup JSON string for any BackupItem,
+     * checking memory cache, file storage, external storage, or email vault.
+     */
+    suspend fun getBackupContent(backup: BackupItem): String? = withContext(Dispatchers.IO) {
+        if (backup.rawJson.isNotBlank()) {
+            return@withContext backup.rawJson
+        }
+        when (backup.destination) {
+            BackupDestination.LOCAL -> localProvider.getBackupContent(backup.id)
+            BackupDestination.GOOGLE_DRIVE -> driveProvider.getBackupContent(backup.id)
+            BackupDestination.BOTH -> {
+                localProvider.getBackupContent(backup.id) ?: driveProvider.getBackupContent(backup.id)
+            }
+        }
+    }
+
+    suspend fun deleteBackup(backup: BackupItem): Boolean = withContext(Dispatchers.IO) {
+        val ok = when (backup.destination) {
+            BackupDestination.LOCAL -> localProvider.deleteBackup(backup.id)
+            BackupDestination.GOOGLE_DRIVE -> driveProvider.deleteBackup(backup.id)
+            BackupDestination.BOTH -> {
+                localProvider.deleteBackup(backup.id) || driveProvider.deleteBackup(backup.id)
+            }
+        }
+        refreshBackups()
+        ok
+    }
+}

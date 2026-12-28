@@ -1,0 +1,2711 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import android.app.DatePickerDialog
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import com.example.data.local.AccountEntity
+import com.example.data.local.TransactionEntity
+import com.example.domain.CategoryRegistry
+import com.example.domain.CurrencyService
+import com.example.ui.FinanceViewModel
+import com.example.ui.components.AutoEntryCorrectionDialog
+import com.example.ui.components.ComprehensiveEntryDialog
+import com.example.ui.components.GracedFooter
+import com.example.ui.components.RecordsPieChart
+import com.example.ui.theme.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+enum class TimePeriodFilter(val title: String) {
+    DAILY("Daily"),
+    WEEKLY("Weekly"),
+    MONTHLY("Monthly"),
+    CALENDAR("Calendar"),
+    CUSTOM("Customized")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TransactionsScreen(
+    viewModel: FinanceViewModel,
+    onOpenHelp: () -> Unit,
+    isActive: Boolean = true,
+    onBack: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val transactions by viewModel.transactions.collectAsState()
+    val accounts by viewModel.accounts.collectAsState()
+    val accountMap = remember(accounts) { accounts.associateBy { it.id } }
+    val baseCurrency by viewModel.baseCurrency.collectAsState()
+    val currencySymbol = CurrencyService.getSymbol(baseCurrency)
+
+    // Three Primary Top Tabs: 0 -> All Types, 1 -> Income, 2 -> Expenses, 3 -> Accounts
+    // Default selection is All Types -> Weekly (Requirement 2 & 23)
+    var selectedTopTab by remember { mutableIntStateOf(0) }
+    val tabHistory = remember { mutableStateListOf<Int>() }
+
+    var selectedPeriod by remember { mutableStateOf(TimePeriodFilter.WEEKLY) }
+    var selectedAccountIdForFilter by remember { mutableStateOf<Long?>(null) }
+
+    // Anchor Calendars for Timeline Modes
+    var currentDailyCal by remember { mutableStateOf(Calendar.getInstance()) }
+    var currentWeeklyCal by remember { mutableStateOf(Calendar.getInstance().apply { firstDayOfWeek = Calendar.MONDAY }) }
+    var currentMonthlyYear by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.YEAR)) }
+    var currentCalendarMonthCal by remember { mutableStateOf(Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1) }) }
+    var selectedCalendarDay by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.DAY_OF_MONTH)) }
+
+    // Year Crossing Indicator Toast state (Requirement 21)
+    var activeYear by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.YEAR)) }
+    var yearToastValue by remember { mutableIntStateOf(activeYear) }
+    var showYearToast by remember { mutableStateOf(false) }
+
+    fun checkYearCrossing(newYear: Int) {
+        if (newYear != activeYear) {
+            yearToastValue = newYear
+            showYearToast = true
+            activeYear = newYear
+        }
+    }
+
+    LaunchedEffect(showYearToast) {
+        if (showYearToast) {
+            delay(1000L)
+            showYearToast = false
+        }
+    }
+
+    // Swipe horizontal tracking
+    var totalSwipeDistance by remember { mutableFloatStateOf(0f) }
+
+    fun navigatePrev() {
+        when (selectedPeriod) {
+            TimePeriodFilter.DAILY -> {
+                val newCal = (currentDailyCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+                currentDailyCal = newCal
+                checkYearCrossing(newCal.get(Calendar.YEAR))
+            }
+            TimePeriodFilter.WEEKLY -> {
+                val newCal = (currentWeeklyCal.clone() as Calendar).apply { add(Calendar.WEEK_OF_YEAR, -1) }
+                currentWeeklyCal = newCal
+                checkYearCrossing(newCal.get(Calendar.YEAR))
+            }
+            TimePeriodFilter.MONTHLY -> {
+                val newYear = currentMonthlyYear - 1
+                currentMonthlyYear = newYear
+                checkYearCrossing(newYear)
+            }
+            TimePeriodFilter.CALENDAR -> {
+                val newCal = (currentCalendarMonthCal.clone() as Calendar).apply { add(Calendar.MONTH, -1) }
+                currentCalendarMonthCal = newCal
+                checkYearCrossing(newCal.get(Calendar.YEAR))
+            }
+            else -> {}
+        }
+    }
+
+    fun navigateNext() {
+        when (selectedPeriod) {
+            TimePeriodFilter.DAILY -> {
+                val newCal = (currentDailyCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
+                currentDailyCal = newCal
+                checkYearCrossing(newCal.get(Calendar.YEAR))
+            }
+            TimePeriodFilter.WEEKLY -> {
+                val newCal = (currentWeeklyCal.clone() as Calendar).apply { add(Calendar.WEEK_OF_YEAR, 1) }
+                currentWeeklyCal = newCal
+                checkYearCrossing(newCal.get(Calendar.YEAR))
+            }
+            TimePeriodFilter.MONTHLY -> {
+                val newYear = currentMonthlyYear + 1
+                currentMonthlyYear = newYear
+                checkYearCrossing(newYear)
+            }
+            TimePeriodFilter.CALENDAR -> {
+                val newCal = (currentCalendarMonthCal.clone() as Calendar).apply { add(Calendar.MONTH, 1) }
+                currentCalendarMonthCal = newCal
+                checkYearCrossing(newCal.get(Calendar.YEAR))
+            }
+            else -> {}
+        }
+    }
+
+    // Quick Entry Dialog from Weekly date tap / Calendar date tap (Requirements 14 & 15)
+    val widgetConfig by viewModel.widgetConfig.collectAsState()
+    var showQuickEntryDialog by remember { mutableStateOf(false) }
+    var quickEntryPresetDateMillis by remember { mutableStateOf<Long?>(null) }
+
+    // Subpage Navigation States (Full pages requested in PDF)
+    var showVisualBreakdownPage by remember { mutableStateOf(false) }
+    var selectedCategoryForAnalytics by remember { mutableStateOf<String?>(null) }
+    var selectedAccountForDetail by remember { mutableStateOf<AccountEntity?>(null) }
+    var showAccountStatsPage by remember { mutableStateOf(false) }
+    var accountForStats by remember { mutableStateOf<AccountEntity?>(null) }
+
+    // Search activation state (only appears once touched)
+    var isSearchActive by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val searchFocusRequester = remember { FocusRequester() }
+
+    var showCustomDateDialog by remember { mutableStateOf(false) }
+    var customStartDateMillis by remember { mutableStateOf(System.currentTimeMillis() - 30L * 86400000L) }
+    var customEndDateMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    // Category filter when tapped from pie chart
+    var selectedDrilldownCategory by remember { mutableStateOf<String?>(null) }
+    var filterOnlyAuto by remember { mutableStateOf(false) }
+
+    // Selected transaction for opening detail view
+    var selectedTransactionForDetail by remember { mutableStateOf<TransactionEntity?>(null) }
+
+    BackHandler(enabled = isActive) {
+        when {
+            selectedTransactionForDetail != null -> selectedTransactionForDetail = null
+            selectedCategoryForAnalytics != null -> selectedCategoryForAnalytics = null
+            showVisualBreakdownPage -> showVisualBreakdownPage = false
+            showAccountStatsPage -> {
+                showAccountStatsPage = false
+                accountForStats = null
+            }
+            selectedAccountForDetail != null -> selectedAccountForDetail = null
+            selectedDrilldownCategory != null -> selectedDrilldownCategory = null
+            searchQuery.isNotBlank() -> searchQuery = ""
+            isSearchActive -> isSearchActive = false
+            tabHistory.isNotEmpty() -> selectedTopTab = tabHistory.removeAt(tabHistory.size - 1)
+            else -> onBack()
+        }
+    }
+
+    // Dialogs
+    var showManualAddDialog by remember { mutableStateOf(false) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var importParseResult by remember { mutableStateOf<com.example.domain.ExcelDataService.ImportParseResult?>(null) }
+
+    val importFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val inputStream = context.contentResolver.openInputStream(uri)
+                if (inputStream != null) {
+                    val cursor = context.contentResolver.query(uri, null, null, null, null)
+                    val name = cursor?.use {
+                        if (it.moveToFirst()) {
+                            val nameIdx = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                            if (nameIdx >= 0) it.getString(nameIdx) else "expenses.xlsx"
+                        } else "expenses.xlsx"
+                    } ?: "expenses.xlsx"
+
+                    val result = com.example.domain.ExcelDataService.parseImportFile(
+                        inputStream = inputStream,
+                        fileName = name,
+                        defaultCurrency = baseCurrency,
+                        existingAccounts = accounts
+                    )
+                    showImportDialog = false
+                    importParseResult = result
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                Toast.makeText(context, "Error reading file: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var transactionToDelete by remember { mutableStateOf<TransactionEntity?>(null) }
+    var transactionToEdit by remember { mutableStateOf<TransactionEntity?>(null) }
+    var showClearAllConfirmation by remember { mutableStateOf(false) }
+    var showHeaderOptionsMenu by remember { mutableStateOf(false) }
+
+    val dateFormat = remember { SimpleDateFormat("MMM dd, yyyy", Locale.US) }
+
+    // Check Subpages before rendering main records UI
+    if (showAccountStatsPage) {
+        AccountStatsScreen(
+            account = accountForStats,
+            viewModel = viewModel,
+            onBack = { showAccountStatsPage = false },
+            modifier = modifier
+        )
+        return
+    }
+
+    if (selectedAccountForDetail != null) {
+        AccountDetailScreen(
+            account = selectedAccountForDetail!!,
+            viewModel = viewModel,
+            onBack = { selectedAccountForDetail = null },
+            onOpenStats = { acc ->
+                accountForStats = acc
+                showAccountStatsPage = true
+            },
+            modifier = modifier
+        )
+        return
+    }
+
+    if (selectedCategoryForAnalytics != null) {
+        CategoryAnalyticsScreen(
+            categoryName = selectedCategoryForAnalytics!!,
+            viewModel = viewModel,
+            onBack = { selectedCategoryForAnalytics = null },
+            modifier = modifier
+        )
+        return
+    }
+
+    // Date display titles for navigation
+    val dailyTitle = remember(currentDailyCal) {
+        SimpleDateFormat("EEEE, dd MMM yyyy", Locale.US).format(currentDailyCal.time)
+    }
+    val weeklyTitle = remember(currentWeeklyCal) {
+        val start = (currentWeeklyCal.clone() as Calendar).apply {
+            firstDayOfWeek = Calendar.MONDAY
+            set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+        }
+        val end = (start.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, 6)
+        }
+        val startDay = SimpleDateFormat("EEE", Locale.US).format(start.time)
+        val endDay = SimpleDateFormat("EEE", Locale.US).format(end.time)
+        val formatDayMonth: (Calendar) -> String = { cal ->
+            val day = String.format(Locale.US, "%02d", cal.get(Calendar.DAY_OF_MONTH))
+            val rawMonth = SimpleDateFormat("MMM", Locale.US).format(cal.time)
+            val month = if (rawMonth.equals("Sep", ignoreCase = true)) "Sept" else rawMonth
+            "$day $month"
+        }
+        val yearDf = SimpleDateFormat("yyyy", Locale.US)
+        if (start.get(Calendar.YEAR) == end.get(Calendar.YEAR)) {
+            "$startDay, ${formatDayMonth(start)} – $endDay, ${formatDayMonth(end)} ${yearDf.format(end.time)}"
+        } else {
+            "$startDay, ${formatDayMonth(start)} ${yearDf.format(start.time)} – $endDay, ${formatDayMonth(end)} ${yearDf.format(end.time)}"
+        }
+    }
+    val calendarMonthTitle = remember(currentCalendarMonthCal) {
+        SimpleDateFormat("MMMM yyyy", Locale.US).format(currentCalendarMonthCal.time)
+    }
+
+    // Time filter logic based on timeline state
+    val filteredByTime = transactions.filter { item ->
+        when (selectedPeriod) {
+            TimePeriodFilter.DAILY -> {
+                val targetYear = currentDailyCal.get(Calendar.YEAR)
+                val targetDayOfYear = currentDailyCal.get(Calendar.DAY_OF_YEAR)
+                val itemCal = Calendar.getInstance().apply { timeInMillis = item.dateMillis }
+                itemCal.get(Calendar.YEAR) == targetYear && itemCal.get(Calendar.DAY_OF_YEAR) == targetDayOfYear
+            }
+            TimePeriodFilter.WEEKLY -> {
+                val start = (currentWeeklyCal.clone() as Calendar).apply {
+                    set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val end = (start.clone() as Calendar).apply {
+                    add(Calendar.DAY_OF_YEAR, 6)
+                    set(Calendar.HOUR_OF_DAY, 23)
+                    set(Calendar.MINUTE, 59)
+                    set(Calendar.SECOND, 59)
+                    set(Calendar.MILLISECOND, 999)
+                }
+                item.dateMillis in start.timeInMillis..end.timeInMillis
+            }
+            TimePeriodFilter.MONTHLY -> {
+                val itemCal = Calendar.getInstance().apply { timeInMillis = item.dateMillis }
+                itemCal.get(Calendar.YEAR) == currentMonthlyYear
+            }
+            TimePeriodFilter.CALENDAR -> {
+                val targetYear = currentCalendarMonthCal.get(Calendar.YEAR)
+                val targetMonth = currentCalendarMonthCal.get(Calendar.MONTH)
+                val itemCal = Calendar.getInstance().apply { timeInMillis = item.dateMillis }
+                itemCal.get(Calendar.YEAR) == targetYear && itemCal.get(Calendar.MONTH) == targetMonth
+            }
+            TimePeriodFilter.CUSTOM -> {
+                item.dateMillis in customStartDateMillis..customEndDateMillis
+            }
+        }
+    }
+
+    // Tab filter logic: 0 -> All Types (both income and expenses), 1 -> Income, 2 -> Expenses, 3 -> Accounts
+    val filteredByTab = filteredByTime.filter { item ->
+        when (selectedTopTab) {
+            0 -> true // All Types: returns information for BOTH incomes and expenses!
+            1 -> item.type.equals("INCOME", ignoreCase = true)
+            2 -> item.type.equals("EXPENSE", ignoreCase = true) || (!item.type.equals("INCOME", ignoreCase = true) && !item.type.equals("TRANSFER", ignoreCase = true))
+            3 -> {
+                if (selectedAccountIdForFilter != null) {
+                    item.fromAccountId == selectedAccountIdForFilter || item.toAccountId == selectedAccountIdForFilter
+                } else {
+                    true
+                }
+            }
+            else -> true
+        }
+    }
+
+    // Further filtered by search query, category drilldown, and Auto Feed toggle
+    val displayTransactions = filteredByTab.filter { item ->
+        val matchesAuto = !filterOnlyAuto || item.isAutoParsed
+        val matchesCategory = selectedDrilldownCategory == null || item.category.equals(selectedDrilldownCategory, ignoreCase = true)
+        val matchesSearch = searchQuery.isBlank() ||
+                item.title.contains(searchQuery, ignoreCase = true) ||
+                item.category.contains(searchQuery, ignoreCase = true) ||
+                item.subcategory.contains(searchQuery, ignoreCase = true) ||
+                item.notes.contains(searchQuery, ignoreCase = true)
+        matchesAuto && matchesCategory && matchesSearch
+    }
+
+    if (showVisualBreakdownPage) {
+        val initialType = when (selectedTopTab) {
+            1 -> BreakdownViewType.INCOME
+            2 -> BreakdownViewType.EXPENSES
+            else -> BreakdownViewType.EXPENSES
+        }
+        VisualBreakdownScreen(
+            viewModel = viewModel,
+            onBack = { showVisualBreakdownPage = false },
+            onSelectCategory = { cat ->
+                selectedCategoryForAnalytics = cat
+            },
+            customTransactions = displayTransactions,
+            initialViewType = initialType,
+            modifier = modifier
+        )
+        return
+    }
+
+    // Summary calculations (without negative signs on expenses)
+    val totalIncome = remember(displayTransactions, baseCurrency) {
+        displayTransactions.filter { it.type.equals("INCOME", ignoreCase = true) }
+            .sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+    }
+    val totalExpenses = remember(displayTransactions, baseCurrency) {
+        displayTransactions.filter { 
+            !it.type.equals("INCOME", ignoreCase = true) && 
+            !it.type.equals("TRANSFER", ignoreCase = true) && 
+            it.type !in listOf("INVESTMENT", "SAVINGS_TRANSFER", "GOAL_CONTRIBUTION") 
+        }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+    }
+    val netTotal = totalIncome - totalExpenses
+
+    // Grouping by Date
+    val transactionsByDate = remember(displayTransactions) {
+        displayTransactions
+            .sortedByDescending { it.dateMillis }
+            .groupBy { tx ->
+                val cal = Calendar.getInstance().apply { timeInMillis = tx.dateMillis }
+                Triple(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
+            }
+    }
+
+    val isAccountsTab = selectedTopTab == 3
+
+    LaunchedEffect(isAccountsTab) {
+        viewModel.setAccountsTabActive(isAccountsTab)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.setAccountsTabActive(false)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(if (isAccountsTab) DarkNavyBackground else MaterialTheme.colorScheme.background)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize()
+        ) {
+            // ================= FIXED HEADER AREA (NOT AFFECTED BY SCROLLING) =================
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (isAccountsTab) DarkNavyBackground else MaterialTheme.colorScheme.background)
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // 1. Financial Records Title & Action Icons Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Financial Records",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isAccountsTab) Color.White else MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = if (isAccountsTab) {
+                                "${accounts.size} Accounts • Balances & Asset Tracking"
+                            } else "${displayTransactions.size} entries (${selectedPeriod.title})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isAccountsTab) SlateGrey400 else SlateGrey500
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = {
+                                isSearchActive = !isSearchActive
+                                if (!isSearchActive) searchQuery = ""
+                            },
+                            modifier = Modifier.testTag("search_icon_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isSearchActive) Icons.Default.SearchOff else Icons.Default.Search,
+                                contentDescription = "Search",
+                                tint = if (isAccountsTab) Color.White else if (isSearchActive) ForestGreenPrimary else SlateGrey700
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { showImportDialog = true },
+                            modifier = Modifier.testTag("import_csv_button")
+                        ) {
+                            Icon(Icons.Default.UploadFile, contentDescription = "Import CSV", tint = if (isAccountsTab) MintAccent else NavyPrimary)
+                        }
+
+                        IconButton(
+                            onClick = onOpenHelp,
+                            modifier = Modifier.testTag("top_help_button")
+                        ) {
+                            Icon(Icons.Default.HelpOutline, contentDescription = "Help & User Guide", tint = if (isAccountsTab) MintAccent else ForestGreenPrimary)
+                        }
+
+                        Box {
+                            IconButton(
+                                onClick = { showHeaderOptionsMenu = true },
+                                modifier = Modifier.testTag("transactions_header_menu")
+                            ) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = if (isAccountsTab) Color.White else SlateGrey700)
+                            }
+
+                            DropdownMenu(
+                                expanded = showHeaderOptionsMenu,
+                                onDismissRequest = { showHeaderOptionsMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Export Records (Excel/CSV)") },
+                                    leadingIcon = { Icon(Icons.Default.Download, contentDescription = null, tint = ForestGreenPrimary) },
+                                    onClick = {
+                                        showHeaderOptionsMenu = false
+                                        showExportDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Custom Date Horizon") },
+                                    leadingIcon = { Icon(Icons.Default.DateRange, contentDescription = null, tint = NavyPrimary) },
+                                    onClick = {
+                                        showHeaderOptionsMenu = false
+                                        showCustomDateDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Clear All Transactions", color = ExpenseRed) },
+                                    leadingIcon = { Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = ExpenseRed) },
+                                    onClick = {
+                                        showHeaderOptionsMenu = false
+                                        showClearAllConfirmation = true
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 2. Search Text Field (if active)
+                AnimatedVisibility(
+                    visible = isSearchActive,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search merchant, category, subcategory, or notes...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ForestGreenPrimary) },
+                        trailingIcon = {
+                            Row {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Clear")
+                                    }
+                                }
+                                IconButton(onClick = {
+                                    isSearchActive = false
+                                    searchQuery = ""
+                                }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Close Search")
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(searchFocusRequester)
+                            .testTag("active_search_text_field"),
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true
+                    )
+                }
+
+                // 3. TabRow (All Types, Income, Expenses, Accounts)
+                TabRow(
+                    selectedTabIndex = selectedTopTab,
+                    containerColor = if (isAccountsTab) DarkNavySurface else MaterialTheme.colorScheme.surface,
+                    contentColor = if (isAccountsTab) MintAccent else ForestGreenPrimary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .testTag("record_type_tabs")
+                ) {
+                    Tab(
+                        selected = selectedTopTab == 0,
+                        onClick = {
+                            if (selectedTopTab != 0) {
+                                tabHistory.add(selectedTopTab)
+                                selectedTopTab = 0
+                            }
+                            selectedDrilldownCategory = null
+                        },
+                        text = {
+                            Text(
+                                "All Types",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = if (selectedTopTab == 0) (if (isAccountsTab) MintAccent else ForestGreenPrimary) else Color(0xFFCBD5E1)
+                            )
+                        }
+                    )
+                    Tab(
+                        selected = selectedTopTab == 1,
+                        onClick = {
+                            if (selectedTopTab != 1) {
+                                tabHistory.add(selectedTopTab)
+                                selectedTopTab = 1
+                            }
+                            selectedDrilldownCategory = null
+                        },
+                        text = {
+                            Text(
+                                "Income",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = if (selectedTopTab == 1) ClassificationIncomeBlue else Color(0xFFCBD5E1)
+                            )
+                        }
+                    )
+                    Tab(
+                        selected = selectedTopTab == 2,
+                        onClick = {
+                            if (selectedTopTab != 2) {
+                                tabHistory.add(selectedTopTab)
+                                selectedTopTab = 2
+                            }
+                            selectedDrilldownCategory = null
+                        },
+                        text = {
+                            Text(
+                                "Expenses",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = if (selectedTopTab == 2) ClassificationExpenseRed else Color(0xFFCBD5E1)
+                            )
+                        }
+                    )
+                    Tab(
+                        selected = selectedTopTab == 3,
+                        onClick = {
+                            if (selectedTopTab != 3) {
+                                tabHistory.add(selectedTopTab)
+                                selectedTopTab = 3
+                            }
+                            selectedDrilldownCategory = null
+                        },
+                        text = {
+                            Text(
+                                "Accounts",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = if (selectedTopTab == 3) MintAccent else Color(0xFFCBD5E1)
+                            )
+                        }
+                    )
+                }
+
+                // Timeline filters & summary shown only for transaction tabs (All Types, Income, Expenses)
+                // When Accounts is selected, these are completely removed as requested
+                if (!isAccountsTab) {
+                    // 4. Second Row — Timeline Filter (Daily | Weekly | Monthly | Calendar)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                            .testTag("timeline_period_tabs"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(
+                            TimePeriodFilter.DAILY to "Daily",
+                            TimePeriodFilter.WEEKLY to "Weekly",
+                            TimePeriodFilter.MONTHLY to "Monthly",
+                            TimePeriodFilter.CALENDAR to "Calendar"
+                        ).forEach { (period, title) ->
+                            val isSelected = selectedPeriod == period
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(2.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (isSelected) ForestGreenPrimary else Color.Transparent)
+                                    .clickable {
+                                        selectedPeriod = period
+                                    }
+                                    .padding(vertical = 7.dp)
+                                    .testTag("filter_period_${period.name.lowercase()}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = title,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) Color.White else SlateGrey600
+                                )
+                            }
+                        }
+                    }
+
+                    // 5. Date Navigation Bar (< Date Title >)
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { navigatePrev() },
+                                modifier = Modifier.size(34.dp).testTag("date_nav_prev")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Previous",
+                                    tint = ForestGreenPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clickable {
+                                        when (selectedPeriod) {
+                                            TimePeriodFilter.DAILY -> {
+                                                val y = currentDailyCal.get(Calendar.YEAR)
+                                                val m = currentDailyCal.get(Calendar.MONTH)
+                                                val d = currentDailyCal.get(Calendar.DAY_OF_MONTH)
+                                                DatePickerDialog(context, { _, py, pm, pd ->
+                                                    val newC = Calendar.getInstance().apply { set(py, pm, pd) }
+                                                    currentDailyCal = newC
+                                                    checkYearCrossing(py)
+                                                }, y, m, d).show()
+                                            }
+                                            TimePeriodFilter.WEEKLY -> {
+                                                val y = currentWeeklyCal.get(Calendar.YEAR)
+                                                val m = currentWeeklyCal.get(Calendar.MONTH)
+                                                val d = currentWeeklyCal.get(Calendar.DAY_OF_MONTH)
+                                                DatePickerDialog(context, { _, py, pm, pd ->
+                                                    val newC = Calendar.getInstance().apply {
+                                                        firstDayOfWeek = Calendar.MONDAY
+                                                        set(py, pm, pd)
+                                                    }
+                                                    currentWeeklyCal = newC
+                                                    checkYearCrossing(py)
+                                                }, y, m, d).show()
+                                            }
+                                            TimePeriodFilter.CALENDAR -> {
+                                                val y = currentCalendarMonthCal.get(Calendar.YEAR)
+                                                val m = currentCalendarMonthCal.get(Calendar.MONTH)
+                                                DatePickerDialog(context, { _, py, pm, _ ->
+                                                    val newC = Calendar.getInstance().apply {
+                                                        set(Calendar.YEAR, py)
+                                                        set(Calendar.MONTH, pm)
+                                                        set(Calendar.DAY_OF_MONTH, 1)
+                                                    }
+                                                    currentCalendarMonthCal = newC
+                                                    checkYearCrossing(py)
+                                                }, y, m, 1).show()
+                                            }
+                                            TimePeriodFilter.MONTHLY -> {
+                                                val y = currentMonthlyYear
+                                                DatePickerDialog(context, { _, py, _, _ ->
+                                                    currentMonthlyYear = py
+                                                    checkYearCrossing(py)
+                                                }, y, 0, 1).show()
+                                            }
+                                            else -> {}
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                val periodTitleText = when (selectedPeriod) {
+                                    TimePeriodFilter.DAILY -> dailyTitle
+                                    TimePeriodFilter.WEEKLY -> weeklyTitle
+                                    TimePeriodFilter.MONTHLY -> "$currentMonthlyYear"
+                                    TimePeriodFilter.CALENDAR -> calendarMonthTitle
+                                    TimePeriodFilter.CUSTOM -> {
+                                        val df = SimpleDateFormat("dd MMM", Locale.US)
+                                        "${df.format(Date(customStartDateMillis))} – ${df.format(Date(customEndDateMillis))}"
+                                    }
+                                }
+                                Text(
+                                    text = periodTitleText,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.Default.ArrowDropDown,
+                                    contentDescription = null,
+                                    tint = SlateGrey400,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { navigateNext() },
+                                modifier = Modifier.size(34.dp).testTag("date_nav_next")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = "Next",
+                                    tint = ForestGreenPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // 6. Clean 3-Column Summary Bar (Income | Expenses | Total) matching Money Manager
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp, horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                                Text("Income", fontSize = 11.sp, color = SlateGrey400, fontWeight = FontWeight.Medium)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "$currencySymbol${String.format(Locale.US, "%,.0f", totalIncome)}",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ClassificationIncomeBlue
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                                Text("Expenses", fontSize = 11.sp, color = SlateGrey400, fontWeight = FontWeight.Medium)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "$currencySymbol${String.format(Locale.US, "%,.0f", totalExpenses)}",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ClassificationExpenseRed
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                                Text("Total", fontSize = 11.sp, color = SlateGrey400, fontWeight = FontWeight.Medium)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "$currencySymbol${String.format(Locale.US, "%,.0f", netTotal)}",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ================= SCROLLABLE TRANSACTIONS LIST / CONTENT =================
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .then(
+                        if (!isAccountsTab) {
+                            Modifier.pointerInput(selectedPeriod) {
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        if (totalSwipeDistance > 60f) {
+                                            navigatePrev()
+                                        } else if (totalSwipeDistance < -60f) {
+                                            navigateNext()
+                                        }
+                                        totalSwipeDistance = 0f
+                                    },
+                                    onDragCancel = { totalSwipeDistance = 0f },
+                                    onHorizontalDrag = { _, dragAmount -> totalSwipeDistance += dragAmount }
+                                )
+                            }
+                        } else Modifier
+                    )
+            ) {
+                when {
+                    isAccountsTab -> {
+                        AccountsTabContent(
+                            viewModel = viewModel,
+                            onSelectAccount = { selectedAccountForDetail = it },
+                            onOpenStats = {
+                                accountForStats = null
+                                showAccountStatsPage = true
+                            }
+                        )
+                    }
+                    selectedPeriod == TimePeriodFilter.MONTHLY -> {
+                        MonthlyBreakdownList(
+                            year = currentMonthlyYear,
+                            transactions = displayTransactions,
+                            baseCurrency = baseCurrency,
+                            currencySymbol = currencySymbol,
+                            onSelectMonth = { monthIdx ->
+                                currentWeeklyCal = Calendar.getInstance().apply {
+                                    firstDayOfWeek = Calendar.MONDAY
+                                    set(Calendar.YEAR, currentMonthlyYear)
+                                    set(Calendar.MONTH, monthIdx)
+                                    set(Calendar.DAY_OF_MONTH, 1)
+                                }
+                                selectedPeriod = TimePeriodFilter.WEEKLY
+                            }
+                        )
+                    }
+                    selectedPeriod == TimePeriodFilter.CALENDAR -> {
+                        CalendarViewContent(
+                            calendarMonthCal = currentCalendarMonthCal,
+                            selectedDay = selectedCalendarDay,
+                            onSelectDay = { selectedCalendarDay = it },
+                            monthTransactions = displayTransactions,
+                            baseCurrency = baseCurrency,
+                            currencySymbol = currencySymbol,
+                            accountMap = accountMap,
+                            onOpenDetail = { selectedTransactionForDetail = it },
+                            onEdit = { transactionToEdit = it },
+                            onAddForDate = { dateMillis ->
+                                quickEntryPresetDateMillis = dateMillis
+                                showQuickEntryDialog = true
+                            }
+                        )
+                    }
+                    else -> {
+                        // Standard Daily / Weekly Transactions List
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("transactions_list"),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            // Visual Breakdown & Subcategory Analytics Button Row
+                            item {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { showVisualBreakdownPage = true }
+                                        .testTag("visual_breakdown_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                Icons.Default.PieChart,
+                                                contentDescription = null,
+                                                tint = ForestGreenPrimary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column {
+                                                Text(
+                                                    text = "Visual Breakdown & Subcategory Analytics",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    text = "Open full page pie chart & multi-month category tracker",
+                                                    fontSize = 11.sp,
+                                                    color = SlateGrey500
+                                                )
+                                            }
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Default.ChevronRight,
+                                            contentDescription = "Open Breakdown",
+                                            tint = SlateGrey400,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Active Category Filter Indicator
+                            if (selectedDrilldownCategory != null) {
+                                item {
+                                    Surface(
+                                        color = NavyLightContainer,
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Filtered by category: $selectedDrilldownCategory",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = NavyPrimary
+                                            )
+                                            TextButton(onClick = { selectedDrilldownCategory = null }) {
+                                                Text("Clear Filter", fontSize = 11.sp, color = NavyPrimary)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (displayTransactions.isEmpty()) {
+                                item {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(36.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Icon(
+                                                Icons.Default.ReceiptLong,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(44.dp),
+                                                tint = SlateGrey400
+                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(
+                                                text = "No transactions found matching this selection",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = SlateGrey500
+                                            )
+                                            Spacer(modifier = Modifier.height(12.dp))
+                                            OutlinedButton(
+                                                onClick = {
+                                                    quickEntryPresetDateMillis = if (selectedPeriod == TimePeriodFilter.DAILY) {
+                                                        currentDailyCal.timeInMillis
+                                                    } else {
+                                                        currentWeeklyCal.timeInMillis
+                                                    }
+                                                    showQuickEntryDialog = true
+                                                },
+                                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MintAccent),
+                                                border = BorderStroke(1.dp, MintAccent)
+                                            ) {
+                                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Add Transaction", fontSize = 12.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                // Grouped by Date matching the Money Manager arrangement
+                                transactionsByDate.forEach { (_, dateGroupItems) ->
+                                    val firstItem = dateGroupItems.first()
+                                    val dayNumberStr = SimpleDateFormat("d", Locale.US).format(Date(firstItem.dateMillis))
+                                    val dayOfWeekStr = SimpleDateFormat("EEE", Locale.US).format(Date(firstItem.dateMillis))
+                                    val monthYearStr = SimpleDateFormat("MM.yyyy", Locale.US).format(Date(firstItem.dateMillis))
+
+                                    val dayIncome = dateGroupItems.filter { it.type.equals("INCOME", ignoreCase = true) }
+                                        .sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+                                    val dayExpense = dateGroupItems.filter {
+                                        !it.type.equals("INCOME", ignoreCase = true) &&
+                                        !it.type.equals("TRANSFER", ignoreCase = true) &&
+                                        it.type !in listOf("INVESTMENT", "SAVINGS_TRANSFER", "GOAL_CONTRIBUTION")
+                                    }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+
+                                    // Date Header Row
+                                    item(key = "header_${firstItem.dateMillis}_${dayNumberStr}") {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 14.dp, bottom = 6.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    text = dayNumberStr,
+                                                    fontSize = 20.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color.White
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Surface(
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    color = when (dayOfWeekStr.lowercase(Locale.US)) {
+                                                        "sun" -> Color(0xFFEF4444)
+                                                        "sat" -> Color(0xFF3B82F6)
+                                                        else -> SlateGrey700
+                                                    }
+                                                ) {
+                                                    Text(
+                                                        text = dayOfWeekStr,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = monthYearStr,
+                                                    fontSize = 11.sp,
+                                                    color = SlateGrey400
+                                                )
+                                            }
+
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                if (dayIncome > 0) {
+                                                    Text(
+                                                        text = "$currencySymbol${String.format(Locale.US, "%,.0f", dayIncome)}/=",
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = ClassificationIncomeBlue
+                                                    )
+                                                    Spacer(modifier = Modifier.width(12.dp))
+                                                }
+                                                if (dayExpense > 0 || dayIncome == 0.0) {
+                                                    Text(
+                                                        text = "$currencySymbol${String.format(Locale.US, "%,.0f", dayExpense)}/=",
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = ClassificationExpenseRed // No negative sign, pure red font!
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                IconButton(
+                                                    onClick = {
+                                                        quickEntryPresetDateMillis = firstItem.dateMillis
+                                                        showQuickEntryDialog = true
+                                                    },
+                                                    modifier = Modifier.size(26.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.AddCircleOutline,
+                                                        contentDescription = "Add for date",
+                                                        tint = MintAccent,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Transaction rows under this date - Uniform height
+                                    items(dateGroupItems, key = { it.id }) { item ->
+                                        TransactionRowItem(
+                                            item = item,
+                                            baseCurrency = baseCurrency,
+                                            currencySymbol = currencySymbol,
+                                            accountMap = accountMap,
+                                            onOpenDetail = { selectedTransactionForDetail = item },
+                                            onEdit = { transactionToEdit = item }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // #GRACED footer
+                            item {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                GracedFooter()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Selected Transaction Full Details Preview Dialog
+    if (selectedTransactionForDetail != null) {
+        val detailItem = selectedTransactionForDetail!!
+        TransactionDetailDialog(
+            transaction = detailItem,
+            baseCurrency = baseCurrency,
+            accountMap = accountMap,
+            onDismiss = { selectedTransactionForDetail = null },
+            onEdit = {
+                transactionToEdit = detailItem
+                selectedTransactionForDetail = null
+            },
+            onDelete = {
+                transactionToDelete = detailItem
+                selectedTransactionForDetail = null
+            }
+        )
+    }
+
+    // Customized Date Range Dialog (Calendar Picker for Start and End Dates)
+    if (showCustomDateDialog) {
+        val calendarPickerFormat = remember { SimpleDateFormat("EEE, MMM dd, yyyy", Locale.US) }
+        var tempStartMillis by remember { mutableLongStateOf(customStartDateMillis) }
+        var tempEndMillis by remember { mutableLongStateOf(customEndDateMillis) }
+
+        AlertDialog(
+            onDismissRequest = { showCustomDateDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.DateRange, contentDescription = null, tint = ForestGreenPrimary)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Customized Date Range", fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(
+                        text = "Choose the start and end dates from the calendar to filter records:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SlateGrey600
+                    )
+
+                    // Start Date Selector
+                    Column {
+                        Text(
+                            text = "Start Date",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SlateGrey700
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val current = Calendar.getInstance().apply { timeInMillis = tempStartMillis }
+                                    DatePickerDialog(
+                                        context,
+                                        { _, y, m, d ->
+                                            val c = Calendar.getInstance().apply {
+                                                set(Calendar.YEAR, y)
+                                                set(Calendar.MONTH, m)
+                                                set(Calendar.DAY_OF_MONTH, d)
+                                                set(Calendar.HOUR_OF_DAY, 0)
+                                                set(Calendar.MINUTE, 0)
+                                                set(Calendar.SECOND, 0)
+                                                set(Calendar.MILLISECOND, 0)
+                                            }
+                                            tempStartMillis = c.timeInMillis
+                                        },
+                                        current.get(Calendar.YEAR),
+                                        current.get(Calendar.MONTH),
+                                        current.get(Calendar.DAY_OF_MONTH)
+                                    ).show()
+                                },
+                            shape = RoundedCornerShape(10.dp),
+                            color = SlateGrey100.copy(alpha = 0.7f),
+                            border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.4f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = calendarPickerFormat.format(Date(tempStartMillis)),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Icon(Icons.Default.CalendarToday, contentDescription = "Pick Start Date", tint = ForestGreenPrimary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+
+                    // End Date Selector
+                    Column {
+                        Text(
+                            text = "End Date",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SlateGrey700
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val current = Calendar.getInstance().apply { timeInMillis = tempEndMillis }
+                                    DatePickerDialog(
+                                        context,
+                                        { _, y, m, d ->
+                                            val c = Calendar.getInstance().apply {
+                                                set(Calendar.YEAR, y)
+                                                set(Calendar.MONTH, m)
+                                                set(Calendar.DAY_OF_MONTH, d)
+                                                set(Calendar.HOUR_OF_DAY, 23)
+                                                set(Calendar.MINUTE, 59)
+                                                set(Calendar.SECOND, 59)
+                                                set(Calendar.MILLISECOND, 999)
+                                            }
+                                            tempEndMillis = c.timeInMillis
+                                        },
+                                        current.get(Calendar.YEAR),
+                                        current.get(Calendar.MONTH),
+                                        current.get(Calendar.DAY_OF_MONTH)
+                                    ).show()
+                                },
+                            shape = RoundedCornerShape(10.dp),
+                            color = SlateGrey100.copy(alpha = 0.7f),
+                            border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.4f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = calendarPickerFormat.format(Date(tempEndMillis)),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Icon(Icons.Default.CalendarToday, contentDescription = "Pick End Date", tint = ForestGreenPrimary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val finalStart = tempStartMillis.coerceAtMost(tempEndMillis)
+                        val finalEnd = tempEndMillis.coerceAtLeast(tempStartMillis)
+                        customStartDateMillis = finalStart
+                        customEndDateMillis = finalEnd
+                        selectedPeriod = TimePeriodFilter.CUSTOM
+                        showCustomDateDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                ) {
+                    Text("Apply Range")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomDateDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Delete confirmation dialog
+    if (transactionToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { transactionToDelete = null },
+            title = { Text("Delete Transaction?") },
+            text = { Text("Are you sure you want to delete '${transactionToDelete?.title}'?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        transactionToDelete?.let { viewModel.deleteTransaction(it) }
+                        transactionToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ExpenseRed)
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { transactionToDelete = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Edit transaction dialog
+    if (transactionToEdit != null) {
+        val editingItem = transactionToEdit!!
+        if (editingItem.isAutoParsed) {
+            AutoEntryCorrectionDialog(
+                transaction = editingItem,
+                accounts = accounts,
+                onDismiss = { transactionToEdit = null },
+                onSave = { updatedTitle, updatedAmount, updatedType, updatedCategory, updatedSubcat, fromAccId, toAccId, updatedNotes, updatedDesc ->
+                    viewModel.correctAndVerifyAutoEntry(
+                        transactionId = editingItem.id,
+                        newTitle = updatedTitle,
+                        newAmount = updatedAmount,
+                        newType = updatedType,
+                        newCategory = updatedCategory,
+                        newSubcategory = updatedSubcat,
+                        fromAccountId = fromAccId,
+                        toAccountId = toAccId,
+                        newNotes = updatedNotes,
+                        newDescription = updatedDesc,
+                        keepAutoBadge = true
+                    )
+                    transactionToEdit = null
+                }
+            )
+        } else {
+            var editTitle by remember(editingItem.id) { mutableStateOf(editingItem.title) }
+            var editAmountStr by remember(editingItem.id) { mutableStateOf(editingItem.amount.toString()) }
+            var editCategory by remember(editingItem.id) { mutableStateOf(editingItem.category) }
+            var editSubcategory by remember(editingItem.id) { mutableStateOf(editingItem.subcategory) }
+            var editNotes by remember(editingItem.id) { mutableStateOf(editingItem.notes) }
+
+            AlertDialog(
+                onDismissRequest = { transactionToEdit = null },
+                title = { Text("Edit Transaction", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = editTitle,
+                            onValueChange = { editTitle = it },
+                            label = { Text("Title / Description") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = editAmountStr,
+                            onValueChange = { editAmountStr = com.example.ui.components.formatAmountWithCommas(it) },
+                            label = { Text("Amount (${editingItem.currency})") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = editCategory,
+                            onValueChange = { editCategory = it },
+                            label = { Text("Category") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = editSubcategory,
+                            onValueChange = { editSubcategory = it },
+                            label = { Text("Subcategory") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = editNotes,
+                            onValueChange = { editNotes = it },
+                            label = { Text("Notes") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val parsedAmount = com.example.ui.components.parseFormattedAmount(editAmountStr).let { if (it > 0) it else editingItem.amount }
+                            val updated = editingItem.copy(
+                                title = editTitle.ifBlank { editingItem.title },
+                                amount = parsedAmount,
+                                category = editCategory.ifBlank { editingItem.category },
+                                subcategory = editSubcategory,
+                                notes = editNotes
+                            )
+                            viewModel.updateTransaction(updated)
+                            transactionToEdit = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                    ) {
+                        Text("Save Changes", color = PureWhite)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { transactionToEdit = null }) { Text("Cancel") }
+                }
+            )
+        }
+    }
+
+    // Clear all transactions confirmation dialog
+    if (showClearAllConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showClearAllConfirmation = false },
+            title = { Text("Clear All Records?", fontWeight = FontWeight.Bold, color = ExpenseRed) },
+            text = {
+                Text("Are you sure you want to delete ALL transaction records? This will delete all entries and reset your account balances to their initial figures.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.clearAllTransactions(resetBalancesToInitial = true)
+                        showClearAllConfirmation = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ExpenseRed)
+                ) {
+                    Text("Clear All", color = PureWhite, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearAllConfirmation = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Comprehensive Data Entry Dialog (Income/Expense/Transfer, Accounts, Rates, Subcategories, Save & Continue)
+    if (showManualAddDialog) {
+        val initialType = when (selectedTopTab) {
+            1 -> "INCOME"
+            2 -> "EXPENSE"
+            else -> "EXPENSE"
+        }
+        ComprehensiveEntryDialog(
+            viewModel = viewModel,
+            initialType = initialType,
+            onDismiss = { showManualAddDialog = false }
+        )
+    }
+
+    // Excel / CSV Import Dialog (supports picking Excel files or pasting spreadsheet data)
+    if (showImportDialog) {
+        var csvInput by remember {
+            mutableStateOf(
+                """Date,Title,Amount,Type,Category,Subcategory,Account
+2026-09-15,Starbucks Coffee,5.40,EXPENSE,Food & Beverages,Coffee & Snacks,Cash
+2026-09-16,Performance Bonus,1200.00,INCOME,Bonuses,Performance Incentive,CRDB Bank
+2026-09-17,Shell Gasoline,45.00,EXPENSE,Transportation,Fuel & Gas,M-Pesa
+2026-09-18,Index Fund Transfer,250.00,INVESTMENT,Investments,Index Funds & ETFs,Equity Portfolio"""
+            )
+        }
+
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.TableChart, contentDescription = null, tint = ForestGreenPrimary)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Add Excel Expenses to Personal Info", fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Extract entries from an Excel sheet or statement (.xlsx, .xls, .csv). Any missing categories, subcategories, or accounts will be created automatically in your personal info.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SlateGrey600
+                    )
+
+                    Button(
+                        onClick = { importFileLauncher.launch("*/*") },
+                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("select_excel_file_button")
+                    ) {
+                        Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Select Excel File (.xlsx, .xls, .csv)", fontWeight = FontWeight.Bold)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        HorizontalDivider(modifier = Modifier.weight(1f), color = SlateGrey300)
+                        Text(
+                            text = " OR PASTE SPREADSHEET TEXT ",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SlateGrey500
+                        )
+                        HorizontalDivider(modifier = Modifier.weight(1f), color = SlateGrey300)
+                    }
+
+                    OutlinedTextField(
+                        value = csvInput,
+                        onValueChange = { csvInput = it },
+                        label = { Text("CSV / Spreadsheet Data") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(130.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        textStyle = LocalTextStyle.current.copy(fontSize = 11.5.sp)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val bytes = csvInput.toByteArray(Charsets.UTF_8)
+                        val result = com.example.domain.ExcelDataService.parseImportFile(
+                            inputStream = java.io.ByteArrayInputStream(bytes),
+                            fileName = "Pasted_Spreadsheet.csv",
+                            defaultCurrency = baseCurrency,
+                            existingAccounts = accounts
+                        )
+                        showImportDialog = false
+                        importParseResult = result
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary)
+                ) {
+                    Text("Extract & Review Entries")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Modal: Excel / Sheet Import Preview & Confirmation
+    importParseResult?.let { parseResult ->
+        ImportPreviewDialog(
+            parseResult = parseResult,
+            accounts = accounts,
+            baseCurrency = baseCurrency,
+            onDismiss = { importParseResult = null },
+            onConfirmImport = { transactionsToImport ->
+                viewModel.importTransactionsWithAutoCreation(
+                    transactionsToImport = transactionsToImport,
+                    rowAccountNames = parseResult.itemAccountNames
+                ) { count, newAccs, newCats, newSubs ->
+                    val msg = buildString {
+                        append("Extracted and added $count entries to your personal info!")
+                        if (newAccs > 0) append(" ($newAccs new accounts)")
+                        if (newCats > 0) append(" ($newCats new categories)")
+                        if (newSubs > 0) append(" ($newSubs new subcategories)")
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }
+                importParseResult = null
+            }
+        )
+    }
+
+    // CSV & Statement Export Dialog
+    if (showExportDialog) {
+        val statement = viewModel.getFormattedStatement()
+        val csv = viewModel.getCsvContent()
+
+        AlertDialog(
+            onDismissRequest = { showExportDialog = false },
+            title = { Text("Export Financial Statements", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Share or export your statements as a comprehensive report (with #GRACED seal) or raw CSV data:",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+
+                    Button(
+                        onClick = {
+                            val sendIntent = Intent().apply {
+                                action = Intent.ACTION_SEND
+                                putExtra(Intent.EXTRA_TEXT, statement)
+                                putExtra(Intent.EXTRA_TITLE, "GFinance Financial Statement")
+                                type = "text/plain"
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "Share Statement"))
+                            showExportDialog = false
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Share Statement (#GRACED Format)")
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val sendIntent = Intent().apply {
+                                action = Intent.ACTION_SEND
+                                putExtra(Intent.EXTRA_TEXT, csv)
+                                putExtra(Intent.EXTRA_TITLE, "GFinance_Transactions.csv")
+                                type = "text/comma-separated-values"
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "Export CSV"))
+                            showExportDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Export CSV Raw File")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showExportDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
+    // Quick Entry Dialog from date header / calendar click
+    if (showQuickEntryDialog) {
+        QuickEntryDialog(
+            widgetConfig = widgetConfig,
+            accounts = accounts,
+            baseCurrency = baseCurrency,
+            onSave = { amount, type, title, category, subcategory, fromAccountId, toAccountId, note, description, dateMillis ->
+                val combinedNotes = when {
+                    note.isNotBlank() && description.isNotBlank() -> "$note • $description"
+                    note.isNotBlank() -> note
+                    else -> description
+                }
+                val fromAcc = accounts.find { it.id == fromAccountId } ?: accounts.firstOrNull()
+                val toAcc = accounts.find { it.id == toAccountId }
+                val finalTitle = title.ifBlank {
+                    if (type == "TRANSFER" && fromAcc != null && toAcc != null) {
+                        "Transfer: ${fromAcc.name} → ${toAcc.name}"
+                    } else {
+                        description.ifBlank { note.ifBlank { category } }
+                    }
+                }
+                viewModel.recordComprehensiveTransaction(
+                    title = finalTitle,
+                    amount = amount,
+                    currency = fromAcc?.currency ?: baseCurrency,
+                    type = type,
+                    category = category,
+                    subcategory = subcategory,
+                    dateMillis = dateMillis,
+                    notes = combinedNotes,
+                    fromAccountId = if (type == "EXPENSE" || type == "TRANSFER") fromAccountId else null,
+                    toAccountId = if (type == "INCOME") fromAccountId else if (type == "TRANSFER") toAccountId else null
+                )
+                showQuickEntryDialog = false
+                quickEntryPresetDateMillis = null
+            },
+            onDismiss = {
+                showQuickEntryDialog = false
+                quickEntryPresetDateMillis = null
+            },
+            initialDateMillis = quickEntryPresetDateMillis
+        )
+    }
+}
+
+@Composable
+fun TransactionDetailDialog(
+    transaction: TransactionEntity,
+    baseCurrency: String,
+    accountMap: Map<Long, AccountEntity>,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val isIncome = transaction.type.equals("INCOME", ignoreCase = true)
+    val isTransfer = transaction.type.equals("TRANSFER", ignoreCase = true) ||
+            transaction.type in listOf("INVESTMENT", "SAVINGS_TRANSFER", "GOAL_CONTRIBUTION")
+    val isExpense = !isIncome && !isTransfer
+    val currencySymbol = CurrencyService.getSymbol(baseCurrency)
+    val convertedAmount = CurrencyService.convert(transaction.amount, transaction.currency, baseCurrency)
+    val fullDateFormat = remember { SimpleDateFormat("EEEE, MMMM dd, yyyy • hh:mm a", Locale.US) }
+
+    val formattedAmount = if (convertedAmount % 1.0 == 0.0) {
+        "$currencySymbol${String.format(Locale.US, "%,.0f", convertedAmount)}/="
+    } else {
+        "$currencySymbol${String.format(Locale.US, "%,.2f", convertedAmount)}"
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = when {
+                        isIncome -> ClassificationIncomeBlue.copy(alpha = 0.15f)
+                        isExpense -> ClassificationExpenseRed.copy(alpha = 0.15f)
+                        else -> NavyPrimary.copy(alpha = 0.15f)
+                    },
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = transaction.type,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = when {
+                            isIncome -> ClassificationIncomeBlue
+                            isExpense -> ClassificationExpenseRed
+                            else -> NavyPrimary
+                        },
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+
+                if (transaction.isAutoParsed) {
+                    Surface(
+                        color = Color(0xFF00E676).copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.7f))
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                        ) {
+                            Icon(Icons.Default.Bolt, contentDescription = "Auto Sensor", tint = Color(0xFF00E676), modifier = Modifier.size(15.dp))
+                        }
+                    }
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (transaction.isAutoParsed) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ForestGreenPrimary.copy(alpha = 0.15f),
+                        border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(20.dp))
+                            Column {
+                                Text("Auto-Detected Entry", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ForestGreenPrimary)
+                                Text("Automatically recorded from SMS. Tap 'Edit' below to correct counterparty, change account, or adjust category.", fontSize = 11.sp, color = SlateGrey300)
+                            }
+                        }
+                    }
+                }
+                // Large Amount display in red for expenses without negative sign!
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = formattedAmount,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = when {
+                            isIncome -> ClassificationIncomeBlue
+                            isTransfer -> Color.White
+                            else -> ClassificationExpenseRed // No negative sign, pure red font!
+                        }
+                    )
+                    if (transaction.currency != baseCurrency) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Original: ${CurrencyService.getSymbol(transaction.currency)}${String.format(Locale.US, "%,.2f", transaction.amount)}",
+                            fontSize = 12.sp,
+                            color = SlateGrey400
+                        )
+                    }
+                }
+
+                DetailRow(label = "Title", value = transaction.title)
+
+                DetailRow(
+                    label = "Category",
+                    value = if (transaction.subcategory.isNotBlank()) {
+                        "${transaction.category} › ${transaction.subcategory}"
+                    } else transaction.category
+                )
+
+                val fromAcc = transaction.fromAccountId?.let { accountMap[it]?.name }
+                val toAcc = transaction.toAccountId?.let { accountMap[it]?.name }
+                if (fromAcc != null || toAcc != null) {
+                    DetailRow(
+                        label = "Account",
+                        value = when {
+                            fromAcc != null && toAcc != null -> "$fromAcc → $toAcc"
+                            fromAcc != null -> fromAcc
+                            else -> toAcc ?: "Standard Account"
+                        }
+                    )
+                }
+
+                if (transaction.transferRateOrFee > 0) {
+                    DetailRow(
+                        label = "Fee / Transfer Rate",
+                        value = "$currencySymbol${String.format(Locale.US, "%,.2f", transaction.transferRateOrFee)}"
+                    )
+                }
+
+                DetailRow(label = "Date & Time", value = fullDateFormat.format(Date(transaction.dateMillis)))
+
+                if (transaction.notes.isNotBlank()) {
+                    DetailRow(label = "Notes", value = transaction.notes)
+                }
+
+                if (!transaction.rawSharedText.isNullOrBlank()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+                            .padding(10.dp)
+                    ) {
+                        Text("Original Source Text:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SlateGrey400)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(transaction.rawSharedText, fontSize = 12.sp, color = SlateGrey200)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onDelete,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ExpenseRed)
+                ) {
+                    Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Delete", fontSize = 12.sp)
+                }
+                Button(
+                    onClick = onEdit,
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Edit", fontSize = 12.sp)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = SlateGrey400)
+            }
+        }
+    )
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(text = label, fontSize = 12.sp, color = SlateGrey400, modifier = Modifier.width(100.dp))
+        Text(
+            text = value,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+            modifier = Modifier.weight(1f),
+            textAlign = TextAlign.End
+        )
+    }
+}
+
+@Composable
+fun TransactionRowItem(
+    item: TransactionEntity,
+    baseCurrency: String,
+    currencySymbol: String,
+    accountMap: Map<Long, AccountEntity>,
+    onOpenDetail: () -> Unit,
+    onEdit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isIncome = item.type.equals("INCOME", ignoreCase = true)
+    val isTransfer = item.type.equals("TRANSFER", ignoreCase = true) ||
+            item.type in listOf("INVESTMENT", "SAVINGS_TRANSFER", "GOAL_CONTRIBUTION")
+    val convertedAmount = CurrencyService.convert(item.amount, item.currency, baseCurrency)
+    val formattedAmount = if (convertedAmount % 1.0 == 0.0) {
+        "$currencySymbol${String.format(Locale.US, "%,.0f", convertedAmount)}/="
+    } else {
+        "$currencySymbol${String.format(Locale.US, "%,.2f", convertedAmount)}"
+    }
+
+    val accountText = when {
+        item.fromAccountId != null && item.toAccountId != null -> "${accountMap[item.fromAccountId]?.name ?: "Account"} → ${accountMap[item.toAccountId]?.name ?: "Account"}"
+        item.toAccountId != null && item.type.equals("INCOME", ignoreCase = true) -> accountMap[item.toAccountId]?.name ?: "Account"
+        item.fromAccountId != null -> accountMap[item.fromAccountId]?.name ?: "Account"
+        item.toAccountId != null -> accountMap[item.toAccountId]?.name ?: "Account"
+        item.notes.isNotBlank() -> item.notes
+        else -> "Account"
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .clickable { onOpenDetail() }
+            .testTag("transaction_item_${item.id}"),
+        color = Color.Transparent
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val itemColor = ChartColorPalettes.getColorForTransaction(
+                category = item.category,
+                subcategory = item.subcategory,
+                isIncome = isIncome
+            )
+
+            // Category & Subcategory Color Accent Indicator
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(itemColor)
+            )
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            // Column 1: Category & Subcategory
+            Column(
+                modifier = Modifier.width(110.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = item.category,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SlateGrey300,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (item.subcategory.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .background(itemColor, CircleShape)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = if (item.subcategory.isNotBlank()) item.subcategory else item.type,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = 11.sp,
+                        color = SlateGrey500,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            // Column 2: Title & Account / Notes
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (item.isAutoParsed) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            color = Color(0xFF00E676).copy(alpha = 0.2f),
+                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(0.8.dp, Color(0xFF00E676).copy(alpha = 0.8f)),
+                            modifier = Modifier.clickable { onEdit() }
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Bolt,
+                                    contentDescription = "Auto Sensor",
+                                    tint = Color(0xFF00E676),
+                                    modifier = Modifier.size(11.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = accountText,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
+                    color = SlateGrey400,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // Column 3: Amount (No negative sign on expenses, just red font!)
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = formattedAmount,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = when {
+                        isIncome -> ClassificationIncomeBlue
+                        isTransfer -> Color.White
+                        else -> ClassificationExpenseRed // No negative sign, pure red font!
+                    },
+                    textAlign = TextAlign.End
+                )
+                if (item.currency != baseCurrency) {
+                    Text(
+                        text = "(${CurrencyService.getSymbol(item.currency)}${String.format(Locale.US, "%,.0f", item.amount)})",
+                        fontSize = 10.sp,
+                        color = SlateGrey500
+                    )
+                }
+            }
+        }
+    }
+    HorizontalDivider(
+        color = SlateGrey800.copy(alpha = 0.35f),
+        thickness = 0.5.dp
+    )
+}
+
+@Composable
+fun MonthlyBreakdownList(
+    year: Int,
+    transactions: List<TransactionEntity>,
+    baseCurrency: String,
+    currencySymbol: String,
+    onSelectMonth: (Int) -> Unit
+) {
+    val monthNames = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+    val monthsData = remember(year, transactions, baseCurrency) {
+        val nowCal = Calendar.getInstance()
+        val currentYear = nowCal.get(Calendar.YEAR)
+        val currentMonth = nowCal.get(Calendar.MONTH)
+
+        (0..11).map { monthIdx ->
+            val cal = Calendar.getInstance().apply {
+                set(Calendar.YEAR, year)
+                set(Calendar.MONTH, monthIdx)
+                set(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val startMillis = cal.timeInMillis
+            val maxDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+            cal.set(Calendar.DAY_OF_MONTH, maxDay)
+            cal.set(Calendar.HOUR_OF_DAY, 23)
+            cal.set(Calendar.MINUTE, 59)
+            cal.set(Calendar.SECOND, 59)
+            cal.set(Calendar.MILLISECOND, 999)
+            val endMillis = cal.timeInMillis
+
+            val monthTxs = transactions.filter { it.dateMillis in startMillis..endMillis }
+            val income = monthTxs.filter { it.type.equals("INCOME", ignoreCase = true) }
+                .sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+            val expense = monthTxs.filter {
+                !it.type.equals("INCOME", ignoreCase = true) &&
+                !it.type.equals("TRANSFER", ignoreCase = true) &&
+                it.type !in listOf("INVESTMENT", "SAVINGS_TRANSFER", "GOAL_CONTRIBUTION")
+            }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+            val net = income - expense
+
+            MonthSummaryItem(
+                monthIndex = monthIdx,
+                monthName = monthNames[monthIdx],
+                dateRange = "",
+                income = income,
+                expense = expense,
+                net = net,
+                count = monthTxs.size
+            )
+        }.filter { item ->
+            // Do not show future months that have no recorded data
+            val isFutureMonth = (year > currentYear) || (year == currentYear && item.monthIndex > currentMonth)
+            if (isFutureMonth) {
+                item.count > 0
+            } else {
+                true
+            }
+        }.reversed() // Most recent months first (Dec down to Jan)
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(monthsData, key = { it.monthIndex }) { item ->
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(0.5.dp, SlateGrey800.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectMonth(item.monthIndex) }
+                    .testTag("month_item_${item.monthIndex}")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = item.monthName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "$currencySymbol${String.format(Locale.US, "%,.0f", item.income)}/=",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ClassificationIncomeBlue
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Text(
+                                text = "$currencySymbol${String.format(Locale.US, "%,.0f", item.expense)}/=",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ClassificationExpenseRed // No negative sign, pure red font!
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Net: $currencySymbol${String.format(Locale.US, "%,.0f", item.net)}/=",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (item.net >= 0) MintAccent else ExpenseRed.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            Spacer(modifier = Modifier.height(16.dp))
+            GracedFooter()
+        }
+    }
+}
+
+data class MonthSummaryItem(
+    val monthIndex: Int,
+    val monthName: String,
+    val dateRange: String,
+    val income: Double,
+    val expense: Double,
+    val net: Double,
+    val count: Int
+)
+
+@Composable
+fun CalendarViewContent(
+    calendarMonthCal: Calendar,
+    selectedDay: Int,
+    onSelectDay: (Int) -> Unit,
+    monthTransactions: List<TransactionEntity>,
+    baseCurrency: String,
+    currencySymbol: String,
+    accountMap: Map<Long, AccountEntity>,
+    onOpenDetail: (TransactionEntity) -> Unit,
+    onEdit: (TransactionEntity) -> Unit,
+    onAddForDate: (Long) -> Unit
+) {
+    val year = calendarMonthCal.get(Calendar.YEAR)
+    val month = calendarMonthCal.get(Calendar.MONTH)
+    val maxDays = calendarMonthCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+    val firstDayOfWeek = (calendarMonthCal.clone() as Calendar).apply {
+        set(Calendar.DAY_OF_MONTH, 1)
+    }.get(Calendar.DAY_OF_WEEK) // 1 = Sunday, 2 = Monday, etc.
+
+    val emptyPrefixDays = firstDayOfWeek - 1 // 0 for Sunday, 1 for Monday, etc.
+
+    val dayTxsMap = remember(monthTransactions, year, month) {
+        monthTransactions.groupBy { tx ->
+            val c = Calendar.getInstance().apply { timeInMillis = tx.dateMillis }
+            c.get(Calendar.DAY_OF_MONTH)
+        }
+    }
+
+    val selectedDayTxs = dayTxsMap[selectedDay] ?: emptyList()
+    val selectedDayCal = remember(year, month, selectedDay) {
+        Calendar.getInstance().apply {
+            set(year, month, selectedDay, 12, 0, 0)
+        }
+    }
+    val selectedDayTitle = remember(selectedDayCal) {
+        SimpleDateFormat("EEEE, dd MMMM yyyy", Locale.US).format(selectedDayCal.time)
+    }
+
+    val selectedDayIncome = selectedDayTxs.filter { it.type.equals("INCOME", ignoreCase = true) }
+        .sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+    val selectedDayExpense = selectedDayTxs.filter {
+        !it.type.equals("INCOME", ignoreCase = true) &&
+        !it.type.equals("TRANSFER", ignoreCase = true) &&
+        it.type !in listOf("INVESTMENT", "SAVINGS_TRANSFER", "GOAL_CONTRIBUTION")
+    }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Calendar Grid Surface
+        item {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(0.5.dp, SlateGrey800.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(8.dp)) {
+                    // Days of week row
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceAround
+                    ) {
+                        listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT").forEachIndexed { idx, dayName ->
+                            Text(
+                                text = dayName,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = when (idx) {
+                                    0 -> Color(0xFFEF4444)
+                                    6 -> Color(0xFF3B82F6)
+                                    else -> SlateGrey400
+                                },
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = SlateGrey800.copy(alpha = 0.3f), thickness = 0.5.dp)
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // Grid days
+                    val totalCells = emptyPrefixDays + maxDays
+                    val totalRows = (totalCells + 6) / 7
+
+                    for (row in 0 until totalRows) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceAround
+                        ) {
+                            for (col in 0..6) {
+                                val cellIdx = row * 7 + col
+                                val dayNum = cellIdx - emptyPrefixDays + 1
+                                if (dayNum in 1..maxDays) {
+                                    val isSelected = dayNum == selectedDay
+                                    val hasTxs = dayTxsMap.containsKey(dayNum)
+                                    val dayTxs = dayTxsMap[dayNum] ?: emptyList()
+                                    val hasIncome = dayTxs.any { it.type.equals("INCOME", ignoreCase = true) }
+                                    val hasExpense = dayTxs.any { !it.type.equals("INCOME", ignoreCase = true) }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(42.dp)
+                                            .padding(2.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                if (isSelected) ForestGreenPrimary else Color.Transparent
+                                            )
+                                            .clickable { onSelectDay(dayNum) }
+                                            .testTag("calendar_day_$dayNum"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Text(
+                                                text = "$dayNum",
+                                                fontSize = 12.sp,
+                                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                                color = if (isSelected) Color.White else when (col) {
+                                                    0 -> Color(0xFFEF4444)
+                                                    6 -> Color(0xFF60A5FA)
+                                                    else -> Color.White
+                                                }
+                                            )
+                                            if (hasTxs) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                    modifier = Modifier.padding(top = 2.dp)
+                                                ) {
+                                                    if (hasIncome) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(4.dp)
+                                                                .background(ClassificationIncomeBlue, CircleShape)
+                                                        )
+                                                    }
+                                                    if (hasExpense) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(4.dp)
+                                                                .background(ClassificationExpenseRed, CircleShape)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f).height(42.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Selected Day Details Header
+        item {
+            Surface(
+                color = DarkNavySurface,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.3f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = selectedDayTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Row(modifier = Modifier.padding(top = 2.dp)) {
+                            Text(
+                                text = "Income: $currencySymbol${String.format(Locale.US, "%,.0f", selectedDayIncome)}/=",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ClassificationIncomeBlue
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Expense: $currencySymbol${String.format(Locale.US, "%,.0f", selectedDayExpense)}/=",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ClassificationExpenseRed
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { onAddForDate(selectedDayCal.timeInMillis) },
+                        modifier = Modifier.size(34.dp).testTag("calendar_add_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AddCircle,
+                            contentDescription = "Add for this day",
+                            tint = MintAccent,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Transactions list on selected day
+        if (selectedDayTxs.isEmpty()) {
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp).fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(Icons.Default.EventBusy, contentDescription = null, tint = SlateGrey500, modifier = Modifier.size(32.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "No records on this date",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SlateGrey400
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = { onAddForDate(selectedDayCal.timeInMillis) },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MintAccent),
+                            border = BorderStroke(1.dp, MintAccent)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Add Record for this Day", fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        } else {
+            items(selectedDayTxs, key = { it.id }) { item ->
+                TransactionRowItem(
+                    item = item,
+                    baseCurrency = baseCurrency,
+                    currencySymbol = currencySymbol,
+                    accountMap = accountMap,
+                    onOpenDetail = { onOpenDetail(item) },
+                    onEdit = { onEdit(item) }
+                )
+            }
+        }
+
+        item {
+            Spacer(modifier = Modifier.height(12.dp))
+            GracedFooter()
+        }
+    }
+}
+
+@Composable
+fun AccountsPeriodTransactionsContent(
+    accounts: List<AccountEntity>,
+    selectedAccountId: Long?,
+    transactions: List<TransactionEntity>,
+    baseCurrency: String,
+    currencySymbol: String,
+    accountMap: Map<Long, AccountEntity>,
+    onOpenDetail: (TransactionEntity) -> Unit,
+    onEdit: (TransactionEntity) -> Unit,
+    onSelectAccountForDetail: (AccountEntity) -> Unit,
+    onOpenStats: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val displayAccounts = if (selectedAccountId != null) {
+        accounts.filter { it.id == selectedAccountId }
+    } else {
+        accounts
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Quick button to open Net Worth & Stats
+        item {
+            Surface(
+                color = DarkNavySurface,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.3f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenStats() }
+                    .testTag("accounts_net_worth_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = MintAccent, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text("Total Net Worth & Balance Sheet", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
+                            Text("View assets, liabilities, and multi-account ratios", fontSize = 11.sp, color = SlateGrey400)
+                        }
+                    }
+                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = SlateGrey400)
+                }
+            }
+        }
+
+        displayAccounts.forEach { acc ->
+            val accTxs = transactions.filter { it.fromAccountId == acc.id || it.toAccountId == acc.id }
+            val accInflow = accTxs.filter { it.type.equals("INCOME", ignoreCase = true) || it.toAccountId == acc.id }
+                .sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+            val accOutflow = accTxs.filter {
+                !it.type.equals("INCOME", ignoreCase = true) &&
+                (it.fromAccountId == acc.id || it.toAccountId == null)
+            }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+
+            item(key = "acc_card_${acc.id}") {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(0.5.dp, SlateGrey800.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectAccountForDetail(acc) }
+                        .testTag("account_card_${acc.id}")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .background(Color(android.graphics.Color.parseColor(acc.colorHex.ifBlank { "#10B981" })), CircleShape)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(acc.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Surface(
+                                    color = SlateGrey800,
+                                    shape = RoundedCornerShape(4.dp)
+                                ) {
+                                    Text(
+                                        text = acc.type,
+                                        fontSize = 9.sp,
+                                        color = MintAccent,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "$currencySymbol${String.format(Locale.US, "%,.0f", acc.currentBalance)}/=",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp,
+                                color = if (acc.currentBalance >= 0) Color.White else ExpenseRed
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Period Inflow: $currencySymbol${String.format(Locale.US, "%,.0f", accInflow)}/=",
+                                fontSize = 11.sp,
+                                color = ClassificationIncomeBlue,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Period Outflow: $currencySymbol${String.format(Locale.US, "%,.0f", accOutflow)}/=",
+                                fontSize = 11.sp,
+                                color = ClassificationExpenseRed, // No negative sign, pure red font!
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (accTxs.isNotEmpty()) {
+                items(accTxs, key = { "acc_tx_${acc.id}_${it.id}" }) { tx ->
+                    TransactionRowItem(
+                        item = tx,
+                        baseCurrency = baseCurrency,
+                        currencySymbol = currencySymbol,
+                        accountMap = accountMap,
+                        onOpenDetail = { onOpenDetail(tx) },
+                        onEdit = { onEdit(tx) }
+                    )
+                }
+            }
+        }
+
+        item {
+            Spacer(modifier = Modifier.height(16.dp))
+            GracedFooter()
+        }
+    }
+}

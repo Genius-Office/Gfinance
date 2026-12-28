@@ -1,0 +1,951 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.data.local.AccountEntity
+import com.example.data.local.TransactionEntity
+import com.example.domain.CategoryRegistry
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AutoEntryCorrectionDialog(
+    transaction: TransactionEntity,
+    accounts: List<AccountEntity>,
+    onDismiss: () -> Unit,
+    onSave: (
+        title: String,
+        amount: Double,
+        type: String,
+        category: String,
+        subcategory: String,
+        fromAccountId: Long?,
+        toAccountId: Long?,
+        notes: String,
+        description: String
+    ) -> Unit
+) {
+    val context = LocalContext.current
+    var type by remember { mutableStateOf(transaction.type.uppercase()) }
+    var title by remember { mutableStateOf(transaction.title) }
+    var amountText by remember { mutableStateOf(transaction.amount.toString()) }
+    var category by remember { mutableStateOf(transaction.category) }
+    var subcategory by remember { mutableStateOf(transaction.subcategory) }
+    var notes by remember { mutableStateOf(transaction.notes) }
+    var description by remember { mutableStateOf(transaction.rawSharedText ?: "") }
+
+    // Account state: for Expense/Income we have a single primary account; for Transfer we have From and To.
+    var fromAccountId by remember {
+        mutableStateOf(transaction.fromAccountId ?: accounts.firstOrNull()?.id)
+    }
+    var toAccountId by remember {
+        mutableStateOf(
+            transaction.toAccountId ?: accounts.getOrNull(1)?.id ?: accounts.firstOrNull()?.id
+        )
+    }
+
+    // Modal state for pickers
+    var showCategoryPicker by remember { mutableStateOf(false) }
+    var showSubcategoryPicker by remember { mutableStateOf(false) }
+    var showFromAccountPicker by remember { mutableStateOf(false) }
+    var showToAccountPicker by remember { mutableStateOf(false) }
+    var showSingleAccountPicker by remember { mutableStateOf(false) }
+
+    // Colors matching screenshot
+    val darkCardBackground = Color(0xFF071422)
+    val fieldBackground = Color(0xFF0B1A2A)
+    val fieldBorderColor = Color(0xFF1E3A5F)
+    val mintAccent = Color(0xFF00E599)
+    val textWhite = Color.White
+    val textGrey = Color(0xFF94A3B8)
+    val textMuted = Color(0xFF64748B)
+    val expenseRed = Color(0xFFEF4444)
+
+    // Subcategory options derived from CategoryRegistry
+    val availableSubcategories = remember(category, type) {
+        if (type == "TRANSFER") {
+            listOf("Internal Transfer", "Bank to Mobile", "Mobile to Bank", "P2P Payment", "ATM Cash-Out", "Merchant Lipa")
+        } else {
+            CategoryRegistry.getDefaultSubcategories(category).ifEmpty {
+                CategoryRegistry.getOrderedSubcategories(category, context)
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .fillMaxHeight(0.92f)
+                .padding(vertical = 12.dp)
+                .testTag("correct_auto_entry_dialog"),
+            shape = RoundedCornerShape(24.dp),
+            color = darkCardBackground,
+            border = BorderStroke(1.5.dp, mintAccent)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(20.dp)
+            ) {
+                // 1. TOP HEADER: "Correct Auto Entry" + Pill Badge ⚡ AUTO + Close Button ✕
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Correct Auto Entry",
+                            color = textWhite,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFF86EFAC)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Bolt,
+                                    contentDescription = null,
+                                    tint = Color(0xFF064E3B),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "AUTO",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF064E3B)
+                                )
+                            }
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(32.dp).testTag("dialog_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = textGrey,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // 2. TOP CENTER TOGGLE (Expense | Transfer Center Circle | Income)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Outer Toggle Bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF0C2237))
+                            .border(BorderStroke(1.dp, Color(0xFF1E3A5F)), RoundedCornerShape(12.dp))
+                            .padding(2.dp)
+                    ) {
+                        // Expense Button
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable {
+                                    type = "EXPENSE"
+                                }
+                                .testTag("type_toggle_expense"),
+                            shape = RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 4.dp, bottomEnd = 4.dp),
+                            color = if (type == "EXPENSE") expenseRed else Color.Transparent
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AccountBalanceWallet,
+                                    contentDescription = null,
+                                    tint = if (type == "EXPENSE") textWhite else textGrey,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Expense",
+                                    color = if (type == "EXPENSE") textWhite else textGrey,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp
+                                )
+                            }
+                        }
+
+                        // Middle Gap for the Floating Center Circle
+                        Spacer(modifier = Modifier.width(42.dp))
+
+                        // Income Button
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable {
+                                    type = "INCOME"
+                                }
+                                .testTag("type_toggle_income"),
+                            shape = RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp, topStart = 4.dp, bottomStart = 4.dp),
+                            color = if (type == "INCOME") mintAccent else Color.Transparent
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.FileUpload,
+                                    contentDescription = null,
+                                    tint = if (type == "INCOME") Color(0xFF06281E) else textGrey,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Income",
+                                    color = if (type == "INCOME") Color(0xFF06281E) else textGrey,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp
+                                )
+                            }
+                        }
+                    }
+
+                    // Floating Center Transfer Toggle Button
+                    Surface(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clickable {
+                                type = if (type == "TRANSFER") "EXPENSE" else "TRANSFER"
+                            }
+                            .testTag("type_toggle_transfer_center"),
+                        shape = CircleShape,
+                        color = if (type == "TRANSFER") mintAccent else darkCardBackground,
+                        border = BorderStroke(1.5.dp, mintAccent)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.SwapHoriz,
+                                contentDescription = "Change to Transfer",
+                                tint = if (type == "TRANSFER") Color(0xFF06281E) else mintAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (type == "TRANSFER") {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Transfer Mode: Moving funds between accounts",
+                        color = mintAccent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // 3. SCROLLABLE FORM FIELDS
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Field 1: Title / Counterparty Name
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text("Title / Counterparty Name") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.PersonOutline,
+                                contentDescription = null,
+                                tint = textGrey,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            if (title.isNotEmpty()) {
+                                IconButton(onClick = { title = "" }, modifier = Modifier.size(24.dp)) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Clear",
+                                        tint = textMuted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = mintAccent,
+                            unfocusedBorderColor = fieldBorderColor,
+                            focusedContainerColor = fieldBackground,
+                            unfocusedContainerColor = fieldBackground,
+                            focusedTextColor = textWhite,
+                            unfocusedTextColor = textWhite,
+                            focusedLabelColor = mintAccent,
+                            unfocusedLabelColor = textGrey
+                        ),
+                        modifier = Modifier.fillMaxWidth().testTag("auto_entry_title_field")
+                    )
+
+                    // Field 2: Amount (Currency)
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = { amountText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("Amount (${transaction.currency})") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Savings,
+                                contentDescription = null,
+                                tint = textGrey,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = mintAccent,
+                            unfocusedBorderColor = fieldBorderColor,
+                            focusedContainerColor = fieldBackground,
+                            unfocusedContainerColor = fieldBackground,
+                            focusedTextColor = textWhite,
+                            unfocusedTextColor = textWhite,
+                            focusedLabelColor = mintAccent,
+                            unfocusedLabelColor = textGrey
+                        ),
+                        modifier = Modifier.fillMaxWidth().testTag("auto_entry_amount_field")
+                    )
+
+                    // Field 3: Category
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = category,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Category") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.GridView,
+                                    contentDescription = null,
+                                    tint = textGrey,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Select Category",
+                                    tint = textGrey
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = mintAccent,
+                                unfocusedBorderColor = fieldBorderColor,
+                                focusedContainerColor = fieldBackground,
+                                unfocusedContainerColor = fieldBackground,
+                                focusedTextColor = textWhite,
+                                unfocusedTextColor = textWhite,
+                                focusedLabelColor = mintAccent,
+                                unfocusedLabelColor = textGrey
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showCategoryPicker = true }
+                                .testTag("auto_entry_category_field")
+                        )
+                        // Invisible click overlay for the read-only box
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clickable { showCategoryPicker = true }
+                        )
+                    }
+
+                    // Field 4: Sub Category
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        val subText = if (subcategory.isNotBlank()) subcategory else "Select sub category"
+                        OutlinedTextField(
+                            value = subText,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Sub Category") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.LocalOffer,
+                                    contentDescription = null,
+                                    tint = textGrey,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Select Sub Category",
+                                    tint = textGrey
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = mintAccent,
+                                unfocusedBorderColor = fieldBorderColor,
+                                focusedContainerColor = fieldBackground,
+                                unfocusedContainerColor = fieldBackground,
+                                focusedTextColor = if (subcategory.isNotBlank()) textWhite else textMuted,
+                                unfocusedTextColor = if (subcategory.isNotBlank()) textWhite else textMuted,
+                                focusedLabelColor = mintAccent,
+                                unfocusedLabelColor = textGrey
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showSubcategoryPicker = true }
+                                .testTag("auto_entry_subcategory_field")
+                        )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clickable { showSubcategoryPicker = true }
+                        )
+                    }
+
+                    // Field 5: Account Selection
+                    if (type == "TRANSFER") {
+                        // From Account
+                        val fromAccountName = accounts.find { it.id == fromAccountId }?.name ?: "Select Source Account"
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = fromAccountName,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("From Account") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.AccountBalance,
+                                        contentDescription = null,
+                                        tint = textGrey,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                },
+                                trailingIcon = {
+                                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = textGrey)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = mintAccent,
+                                    unfocusedBorderColor = fieldBorderColor,
+                                    focusedContainerColor = fieldBackground,
+                                    unfocusedContainerColor = fieldBackground,
+                                    focusedTextColor = textWhite,
+                                    unfocusedTextColor = textWhite,
+                                    focusedLabelColor = mintAccent,
+                                    unfocusedLabelColor = textGrey
+                                ),
+                                modifier = Modifier.fillMaxWidth().testTag("from_account_field")
+                            )
+                            Box(modifier = Modifier.matchParentSize().clickable { showFromAccountPicker = true })
+                        }
+
+                        // To Account
+                        val toAccountName = accounts.find { it.id == toAccountId }?.name ?: "Select Destination Account"
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = toAccountName,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("To Account") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.AccountBalanceWallet,
+                                        contentDescription = null,
+                                        tint = textGrey,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                },
+                                trailingIcon = {
+                                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = textGrey)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = mintAccent,
+                                    unfocusedBorderColor = fieldBorderColor,
+                                    focusedContainerColor = fieldBackground,
+                                    unfocusedContainerColor = fieldBackground,
+                                    focusedTextColor = textWhite,
+                                    unfocusedTextColor = textWhite,
+                                    focusedLabelColor = mintAccent,
+                                    unfocusedLabelColor = textGrey
+                                ),
+                                modifier = Modifier.fillMaxWidth().testTag("to_account_field")
+                            )
+                            Box(modifier = Modifier.matchParentSize().clickable { showToAccountPicker = true })
+                        }
+                    } else {
+                        // Single Account for Expense or Income
+                        val currentAccountId = if (type == "EXPENSE") fromAccountId else toAccountId
+                        val accountName = accounts.find { it.id == currentAccountId }?.name ?: "Select Account"
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = accountName,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text(if (type == "EXPENSE") "Paying Account" else "Receiving Account") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.AccountBalance,
+                                        contentDescription = null,
+                                        tint = textGrey,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                },
+                                trailingIcon = {
+                                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = textGrey)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = mintAccent,
+                                    unfocusedBorderColor = fieldBorderColor,
+                                    focusedContainerColor = fieldBackground,
+                                    unfocusedContainerColor = fieldBackground,
+                                    focusedTextColor = textWhite,
+                                    unfocusedTextColor = textWhite,
+                                    focusedLabelColor = mintAccent,
+                                    unfocusedLabelColor = textGrey
+                                ),
+                                modifier = Modifier.fillMaxWidth().testTag("single_account_field")
+                            )
+                            Box(modifier = Modifier.matchParentSize().clickable { showSingleAccountPicker = true })
+                        }
+                    }
+
+                    // Field 6: Notes / Sensor Info
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("Notes / Sensor Info") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Description,
+                                contentDescription = null,
+                                tint = textGrey,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        minLines = 1,
+                        maxLines = 3,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = mintAccent,
+                            unfocusedBorderColor = fieldBorderColor,
+                            focusedContainerColor = fieldBackground,
+                            unfocusedContainerColor = fieldBackground,
+                            focusedTextColor = textWhite,
+                            unfocusedTextColor = textWhite,
+                            focusedLabelColor = mintAccent,
+                            unfocusedLabelColor = textGrey
+                        ),
+                        modifier = Modifier.fillMaxWidth().testTag("auto_entry_notes_field")
+                    )
+
+                    // Field 7: Description
+                    OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        label = { Text("Description") },
+                        placeholder = { Text("Add a brief description (optional)", color = textMuted) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = null,
+                                tint = textGrey,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = mintAccent,
+                            unfocusedBorderColor = fieldBorderColor,
+                            focusedContainerColor = fieldBackground,
+                            unfocusedContainerColor = fieldBackground,
+                            focusedTextColor = textWhite,
+                            unfocusedTextColor = textWhite,
+                            focusedLabelColor = mintAccent,
+                            unfocusedLabelColor = textGrey
+                        ),
+                        modifier = Modifier.fillMaxWidth().testTag("auto_entry_description_field")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // 4. BOTTOM ACTION BUTTONS: Cancel (Outlined Mint) | Save Corrections (Filled Mint)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .testTag("auto_entry_cancel_button"),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.5.dp, mintAccent),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.Transparent,
+                            contentColor = mintAccent
+                        )
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = mintAccent
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            val parsedAmt = amountText.toDoubleOrNull() ?: transaction.amount
+                            val fromAcc = if (type == "INCOME") null else fromAccountId
+                            val toAcc = if (type == "EXPENSE") null else toAccountId
+                            onSave(
+                                title,
+                                parsedAmt,
+                                type,
+                                category,
+                                subcategory,
+                                fromAcc,
+                                toAcc,
+                                notes,
+                                description
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .height(50.dp)
+                            .testTag("auto_entry_save_button"),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = mintAccent,
+                            contentColor = Color(0xFF06281E)
+                        )
+                    ) {
+                        Text(
+                            text = "Save Corrections",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF06281E)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Modal Pickers
+    if (showCategoryPicker) {
+        val categoryOptions = remember(type) {
+            when (type) {
+                "TRANSFER" -> listOf("Mobile Money Transfer", "Bank Transfer", "Wallet Transfer", "Cash Deposit", "Cash Withdrawal", "P2P Payment", "Other Transfer")
+                "INCOME" -> CategoryRegistry.getOrderedIncomeCategories(context)
+                else -> CategoryRegistry.getOrderedExpenseCategories(context)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showCategoryPicker = false },
+            title = { Text("Select Category", fontWeight = FontWeight.Bold, color = textWhite) },
+            containerColor = darkCardBackground,
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    categoryOptions.forEach { cat ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clickable {
+                                    category = cat
+                                    subcategory = ""
+                                    showCategoryPicker = false
+                                },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (category == cat) Color(0xFF0C2A44) else Color.Transparent
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = cat,
+                                    color = if (category == cat) mintAccent else textWhite,
+                                    fontWeight = if (category == cat) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 14.5.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCategoryPicker = false }) {
+                    Text("Close", color = mintAccent)
+                }
+            }
+        )
+    }
+
+    if (showSubcategoryPicker) {
+        var customSubInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showSubcategoryPicker = false },
+            title = { Text("Select Sub Category", fontWeight = FontWeight.Bold, color = textWhite) },
+            containerColor = darkCardBackground,
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    if (availableSubcategories.isNotEmpty()) {
+                        availableSubcategories.forEach { sub ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .clickable {
+                                        subcategory = sub
+                                        showSubcategoryPicker = false
+                                    },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (subcategory == sub) Color(0xFF0C2A44) else Color.Transparent
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = sub,
+                                        color = if (subcategory == sub) mintAccent else textWhite,
+                                        fontWeight = if (subcategory == sub) FontWeight.Bold else FontWeight.Normal,
+                                        fontSize = 14.sp
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
+                    // Custom subcategory input
+                    Text("Or enter custom subcategory:", fontSize = 12.sp, color = textGrey)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = customSubInput,
+                        onValueChange = { customSubInput = it },
+                        label = { Text("Custom Subcategory") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = mintAccent,
+                            unfocusedBorderColor = fieldBorderColor,
+                            focusedTextColor = textWhite,
+                            unfocusedTextColor = textWhite
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Row {
+                    if (customSubInput.isNotBlank()) {
+                        Button(
+                            onClick = {
+                                subcategory = customSubInput.trim()
+                                showSubcategoryPicker = false
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = mintAccent)
+                        ) {
+                            Text("Use Custom", color = Color(0xFF06281E))
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    TextButton(onClick = { showSubcategoryPicker = false }) {
+                        Text("Cancel", color = textGrey)
+                    }
+                }
+            }
+        )
+    }
+
+    if (showFromAccountPicker) {
+        AccountSelectionDialog(
+            title = "Select Source (From) Account",
+            accounts = accounts,
+            selectedId = fromAccountId,
+            darkCardBackground = darkCardBackground,
+            mintAccent = mintAccent,
+            textWhite = textWhite,
+            onSelect = {
+                fromAccountId = it
+                showFromAccountPicker = false
+            },
+            onDismiss = { showFromAccountPicker = false }
+        )
+    }
+
+    if (showToAccountPicker) {
+        AccountSelectionDialog(
+            title = "Select Destination (To) Account",
+            accounts = accounts,
+            selectedId = toAccountId,
+            darkCardBackground = darkCardBackground,
+            mintAccent = mintAccent,
+            textWhite = textWhite,
+            onSelect = {
+                toAccountId = it
+                showToAccountPicker = false
+            },
+            onDismiss = { showToAccountPicker = false }
+        )
+    }
+
+    if (showSingleAccountPicker) {
+        val currentAccountId = if (type == "EXPENSE") fromAccountId else toAccountId
+        AccountSelectionDialog(
+            title = if (type == "EXPENSE") "Select Paying Account" else "Select Receiving Account",
+            accounts = accounts,
+            selectedId = currentAccountId,
+            darkCardBackground = darkCardBackground,
+            mintAccent = mintAccent,
+            textWhite = textWhite,
+            onSelect = {
+                if (type == "EXPENSE") {
+                    fromAccountId = it
+                } else {
+                    toAccountId = it
+                }
+                showSingleAccountPicker = false
+            },
+            onDismiss = { showSingleAccountPicker = false }
+        )
+    }
+}
+
+@Composable
+private fun AccountSelectionDialog(
+    title: String,
+    accounts: List<AccountEntity>,
+    selectedId: Long?,
+    darkCardBackground: Color,
+    mintAccent: Color,
+    textWhite: Color,
+    onSelect: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontWeight = FontWeight.Bold, color = textWhite, fontSize = 16.sp) },
+        containerColor = darkCardBackground,
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                accounts.forEach { acc ->
+                    val isSelected = acc.id == selectedId
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .clickable { onSelect(acc.id) },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSelected) Color(0xFF0C2A44) else Color.Transparent
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = acc.name,
+                                    color = if (isSelected) mintAccent else textWhite,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 14.5.sp
+                                )
+                                Text(
+                                    text = "${acc.group} • ${acc.currency}",
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = mintAccent)
+            }
+        }
+    )
+}

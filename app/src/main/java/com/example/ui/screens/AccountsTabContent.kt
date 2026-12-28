@@ -1,0 +1,748 @@
+package com.example.ui.screens
+
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.local.AccountEntity
+import com.example.domain.CurrencyService
+import com.example.ui.FinanceViewModel
+import com.example.ui.theme.*
+import java.util.Locale
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun AccountsTabContent(
+    viewModel: FinanceViewModel,
+    onSelectAccount: (AccountEntity) -> Unit,
+    onOpenStats: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val accounts by viewModel.accounts.collectAsState()
+    val accountGroupOrder by viewModel.accountGroupOrder.collectAsState()
+    val baseCurrency by viewModel.baseCurrency.collectAsState()
+
+    var showHiddenAccounts by remember { mutableStateOf(false) }
+    var showOptionsMenu by remember { mutableStateOf(false) }
+    var showAddAccountDialog by remember { mutableStateOf(false) }
+    var accountToManage by remember { mutableStateOf<AccountEntity?>(null) }
+    var isReorderMode by remember { mutableStateOf(false) }
+
+    // Wealth calculation (Assets, Liabilities, Total)
+    // Assets: Accounts contributing to assets with non-credit, non-negative balance
+    // Liabilities: Credit accounts or negative balances
+    val wealthAccounts = remember(accounts) {
+        accounts.filter { !it.isExcludedFromWealth }
+    }
+
+    val totalAssets = remember(wealthAccounts, baseCurrency) {
+        wealthAccounts.filter { it.type != "CREDIT" && !it.group.equals("Liabilities", ignoreCase = true) && it.currentBalance >= 0 }
+            .sumOf { CurrencyService.convert(it.currentBalance, it.currency, baseCurrency) }
+    }
+
+    val totalLiabilities = remember(wealthAccounts, baseCurrency) {
+        wealthAccounts.filter { it.type == "CREDIT" || it.group.equals("Liabilities", ignoreCase = true) || it.currentBalance < 0 }
+            .sumOf { Math.abs(CurrencyService.convert(it.currentBalance, it.currency, baseCurrency)) }
+    }
+
+    val totalWealth = totalAssets - totalLiabilities
+
+    // Accounts display filter: hide hidden accounts unless toggled
+    val displayAccounts = remember(accounts, showHiddenAccounts) {
+        accounts.filter { acc ->
+            showHiddenAccounts || !acc.isHidden
+        }
+    }
+
+    // Group accounts by their group, preserving user custom group order
+    val groupedAccounts = remember(displayAccounts, accountGroupOrder) {
+        val rawGroups = displayAccounts.groupBy { it.group.ifBlank { "Other Accounts" } }
+        rawGroups.toList().sortedWith(Comparator { g1, g2 ->
+            val idx1 = accountGroupOrder.indexOfFirst { it.equals(g1.first, ignoreCase = true) }
+            val idx2 = accountGroupOrder.indexOfFirst { it.equals(g2.first, ignoreCase = true) }
+            when {
+                idx1 != -1 && idx2 != -1 -> idx1.compareTo(idx2)
+                idx1 != -1 -> -1
+                idx2 != -1 -> 1
+                else -> g1.first.compareTo(g2.first)
+            }
+        }).toMap()
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(DarkNavyBackground)
+            .testTag("accounts_tab_content")
+    ) {
+        // ================= 1. COMPACT ACCOUNTS SUMMARY BAR (Assets | Liabilities | Total) =================
+        // Matches exact visual reference: Assets (Blue), Liabilities (Red), Total (White)
+        Surface(
+            color = DarkNavyBackground,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp, horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Assets Column
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Assets",
+                        color = SlateGrey400,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = String.format(Locale.US, "%,.0f", totalAssets),
+                        color = Color(0xFF64B5F6), // Blue matching screenshot
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                // Liabilities Column
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Liabilities",
+                        color = SlateGrey400,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = String.format(Locale.US, "%,.0f", totalLiabilities),
+                        color = Color(0xFFEF9A9A), // Red matching screenshot
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                // Total Column
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Total",
+                        color = SlateGrey400,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = String.format(Locale.US, "%,.0f", totalWealth),
+                        color = Color.White, // White/neutral matching screenshot
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // Horizontal subtle divider after summary
+        HorizontalDivider(
+            color = Color.White.copy(alpha = 0.08f),
+            thickness = 0.8.dp,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        // ================= 2. REORDER MODE BANNER (When active) =================
+        AnimatedVisibility(
+            visible = isReorderMode,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            Surface(
+                color = DarkNavySurface,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.SwapVert,
+                            contentDescription = null,
+                            tint = MintAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Reorder Mode • Move groups or accounts",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Button(
+                        onClick = { isReorderMode = false },
+                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                        shape = RoundedCornerShape(6.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Text("Done", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+                    }
+                }
+            }
+        }
+
+        // Subtle subheader actions row (Add Account, Reorder, Hidden Accounts Toggle)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${accounts.size} Accounts • ${groupedAccounts.size} Groups",
+                color = SlateGrey500,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            )
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Reorder Mode Toggle Button
+                IconButton(
+                    onClick = {
+                        isReorderMode = !isReorderMode
+                        if (isReorderMode) {
+                            Toast.makeText(context, "Reorder mode enabled. Tap arrows to rearrange items.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isReorderMode) Icons.Default.Check else Icons.Default.SwapVert,
+                        contentDescription = "Reorder Accounts",
+                        tint = if (isReorderMode) MintAccent else SlateGrey400,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                // Stats Button
+                IconButton(
+                    onClick = onOpenStats,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BarChart,
+                        contentDescription = "Total Statistics",
+                        tint = SlateGrey400,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                // More Options Menu
+                Box {
+                    IconButton(
+                        onClick = { showOptionsMenu = true },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Accounts Menu",
+                            tint = SlateGrey400,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = showOptionsMenu,
+                        onDismissRequest = { showOptionsMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Add New Account") },
+                            leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, tint = ForestGreenPrimary) },
+                            onClick = {
+                                showOptionsMenu = false
+                                showAddAccountDialog = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (showHiddenAccounts) "Hide Inactive/Hidden Accounts" else "Show All Hidden Accounts") },
+                            leadingIcon = {
+                                Icon(
+                                    if (showHiddenAccounts) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = null,
+                                    tint = NavyPrimary
+                                )
+                            },
+                            onClick = {
+                                showHiddenAccounts = !showHiddenAccounts
+                                showOptionsMenu = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (isReorderMode) "Exit Reorder Mode" else "Reorder Accounts & Groups") },
+                            leadingIcon = { Icon(Icons.Default.SwapVert, contentDescription = null, tint = MintAccent) },
+                            onClick = {
+                                isReorderMode = !isReorderMode
+                                showOptionsMenu = false
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // ================= 3. ACCOUNTS LIST GROUPED (Matching Screenshot Layout) =================
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("accounts_grouped_list"),
+            contentPadding = PaddingValues(bottom = 24.dp)
+        ) {
+            val groupNames = groupedAccounts.keys.toList()
+
+            groupNames.forEachIndexed { groupIndex, groupName ->
+                val accList = groupedAccounts[groupName] ?: emptyList()
+                val groupTotal = accList.sumOf { it.currentBalance }
+
+                // Group Header Row
+                item(key = "group_header_$groupName") {
+                    Surface(
+                        color = Color(0xFF141923), // Slightly distinct group header band
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .combinedClickable(
+                                onClick = {},
+                                onLongClick = {
+                                    isReorderMode = true
+                                    Toast.makeText(context, "Reorder mode active", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 11.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (isReorderMode) {
+                                    IconButton(
+                                        onClick = { viewModel.moveAccountGroupOrder(groupName, moveUp = true) },
+                                        enabled = groupIndex > 0,
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.KeyboardArrowUp,
+                                            contentDescription = "Move group up",
+                                            tint = if (groupIndex > 0) Color.White else Color.DarkGray,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.moveAccountGroupOrder(groupName, moveUp = false) },
+                                        enabled = groupIndex < groupNames.size - 1,
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.KeyboardArrowDown,
+                                            contentDescription = "Move group down",
+                                            tint = if (groupIndex < groupNames.size - 1) Color.White else Color.DarkGray,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                }
+
+                                Text(
+                                    text = groupName,
+                                    color = Color(0xFFECEFF1),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            // Group Total with /= suffix
+                            val groupTotalText = if (groupTotal == 0.0) "0/=" else "${String.format(Locale.US, "%,.0f", groupTotal)}/="
+                            Text(
+                                text = groupTotalText,
+                                color = if (groupTotal > 0) Color(0xFF64B5F6) else if (groupTotal < 0) Color(0xFFEF9A9A) else Color(0xFF90A4AE),
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.8.dp)
+                }
+
+                // Individual Accounts within this Group
+                items(accList, key = { it.id }) { acc ->
+                    val accIndexInGroup = accList.indexOf(acc)
+
+                    Surface(
+                        color = DarkNavyBackground,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .combinedClickable(
+                                onClick = { onSelectAccount(acc) },
+                                onLongClick = {
+                                    isReorderMode = true
+                                    Toast.makeText(context, "Reorder mode active for ${acc.name}", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                            .testTag("account_item_${acc.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Left side: Name & subtle status icons
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f, fill = false)
+                            ) {
+                                if (isReorderMode) {
+                                    IconButton(
+                                        onClick = { viewModel.moveAccountOrder(acc.id, moveUp = true) },
+                                        enabled = accIndexInGroup > 0,
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.KeyboardArrowUp,
+                                            contentDescription = "Move account up",
+                                            tint = if (accIndexInGroup > 0) MintAccent else Color.DarkGray,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.moveAccountOrder(acc.id, moveUp = false) },
+                                        enabled = accIndexInGroup < accList.size - 1,
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.KeyboardArrowDown,
+                                            contentDescription = "Move account down",
+                                            tint = if (accIndexInGroup < accList.size - 1) MintAccent else Color.DarkGray,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                }
+
+                                if (acc.isHidden) {
+                                    Icon(
+                                        imageVector = Icons.Default.VisibilityOff,
+                                        contentDescription = "Hidden Account",
+                                        tint = SlateGrey500,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
+
+                                Text(
+                                    text = acc.name,
+                                    color = if (acc.isHidden) SlateGrey500 else Color(0xFFF1F5F9),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+
+                                if (acc.isExcludedFromWealth) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "(Excluded)",
+                                        color = SlateGrey500,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+
+                            // Right side: Balance with /= suffix
+                            val balanceText = if (acc.currentBalance == 0.0) {
+                                "0/="
+                            } else if (acc.currentBalance < 0) {
+                                "-${String.format(Locale.US, "%,.0f", Math.abs(acc.currentBalance))}/="
+                            } else {
+                                "${String.format(Locale.US, "%,.0f", acc.currentBalance)}/="
+                            }
+
+                            val balanceColor = when {
+                                acc.currentBalance > 0 -> Color(0xFF64B5F6) // Clear bright blue matching screenshot
+                                acc.currentBalance < 0 -> Color(0xFFEF9A9A) // Soft red
+                                else -> Color(0xFF90A4AE) // Neutral grey for 0/=
+                            }
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = balanceText,
+                                    color = balanceColor,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+
+                                // Quick options trigger
+                                IconButton(
+                                    onClick = { accountToManage = acc },
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .padding(start = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "Account Settings",
+                                        tint = SlateGrey600,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Subtle separator line beneath each account
+                    HorizontalDivider(
+                        color = Color.White.copy(alpha = 0.05f),
+                        thickness = 0.6.dp,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+                }
+
+                // Spacing divider between groups
+                item(key = "group_spacer_$groupName") {
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+            }
+        }
+    }
+
+    // ================= ACCOUNT PREFERENCES MODAL =================
+    accountToManage?.let { acc ->
+        AlertDialog(
+            onDismissRequest = { accountToManage = null },
+            title = {
+                Text(
+                    text = acc.name,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(
+                        text = "Current Balance: ${if (acc.currentBalance == 0.0) "0/=" else "${String.format(Locale.US, "%,.0f", acc.currentBalance)}/="}",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ForestGreenPrimary
+                    )
+
+                    HorizontalDivider()
+
+                    // Asset Contribution Setting (Requirement 10)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Include in Total Assets",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (!acc.isExcludedFromWealth) "Contributes to overall Assets calculation" else "Excluded from Total Assets calculation",
+                                fontSize = 11.sp,
+                                color = SlateGrey500
+                            )
+                        }
+                        Switch(
+                            checked = !acc.isExcludedFromWealth,
+                            onCheckedChange = { isIncluded ->
+                                viewModel.updateAccount(acc.copy(isExcludedFromWealth = !isIncluded))
+                                accountToManage = null
+                            }
+                        )
+                    }
+
+                    HorizontalDivider()
+
+                    // Hide / Show Account Setting (Requirement 9)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (acc.isHidden) "Account is Hidden" else "Account is Visible",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (acc.isHidden) "Tap to unhide and restore to overview" else "Hide from normal accounts overview",
+                                fontSize = 11.sp,
+                                color = SlateGrey500
+                            )
+                        }
+                        Switch(
+                            checked = !acc.isHidden,
+                            onCheckedChange = { isVisible ->
+                                viewModel.updateAccount(acc.copy(isHidden = !isVisible))
+                                accountToManage = null
+                            }
+                        )
+                    }
+
+                    HorizontalDivider()
+
+                    // Quick Jump to Details
+                    OutlinedButton(
+                        onClick = {
+                            val target = acc
+                            accountToManage = null
+                            onSelectAccount(target)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("View Full Account Details & Statements")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { accountToManage = null }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    // ================= ADD NEW ACCOUNT DIALOG =================
+    if (showAddAccountDialog) {
+        var newName by remember { mutableStateOf("") }
+        var newGroup by remember { mutableStateOf("Network 💰") }
+        var newBalanceStr by remember { mutableStateOf("") }
+        val availableGroups = remember {
+            listOf("In hand", "buz & savings ✨📠", "Network 💰", "Banks", "Savings / Investments", "Other Accounts")
+        }
+
+        AlertDialog(
+            onDismissRequest = { showAddAccountDialog = false },
+            title = { Text("Add New Account", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        label = { Text("Account Name") },
+                        placeholder = { Text("e.g. M-PESA, Cash Daily, CRDB...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text("Select Account Group:", fontSize = 12.sp, color = SlateGrey500)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        availableGroups.chunked(2).forEach { rowGroups ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rowGroups.forEach { grp ->
+                                    FilterChip(
+                                        selected = newGroup == grp,
+                                        onClick = { newGroup = grp },
+                                        label = { Text(grp, fontSize = 11.sp) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = newBalanceStr,
+                        onValueChange = { newBalanceStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("Initial Balance ($baseCurrency)") },
+                        placeholder = { Text("0") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (newName.isNotBlank()) {
+                            val bal = newBalanceStr.toDoubleOrNull() ?: 0.0
+                            viewModel.addAccountWithGroup(
+                                name = newName.trim(),
+                                group = newGroup,
+                                type = if (newGroup.contains("Bank", ignoreCase = true)) "SAVINGS" else if (newGroup.contains("In hand", ignoreCase = true)) "CASH" else "CHECKING",
+                                currency = baseCurrency,
+                                initialBalance = bal
+                            )
+                        }
+                        showAddAccountDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                ) {
+                    Text("Create Account")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddAccountDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
