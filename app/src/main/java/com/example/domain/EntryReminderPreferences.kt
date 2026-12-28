@@ -10,6 +10,7 @@ import com.example.receiver.EntryReminderReceiver
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.runBlocking
 import java.util.Calendar
+import java.util.Locale
 
 data class EntryReminderConfig(
     val isEnabled: Boolean = false,
@@ -25,18 +26,24 @@ data class EntryReminderConfig(
         get() {
             val h = if (hour == 0) 12 else if (hour > 12) hour - 12 else hour
             val amPm = if (hour >= 12) "PM" else "AM"
-            return String.format("%d:%02d %s", h, minute, amPm)
+            return String.format(Locale.US, "%d:%02d %s", h, minute, amPm)
         }
 }
 
 enum class ReminderFrequency(val displayName: String, val subtitle: String) {
     DAILY("Every Day", "Reminds you every evening to record daily transactions"),
     WEEKDAYS("Weekdays Only", "Monday to Friday at your chosen time"),
-    TWICE_DAILY("Twice a Day", "Mid-day (1:00 PM) & Evening (8:00 PM) check-ins"),
+    TWICE_DAILY("Twice a Day", "Every 12 hours from your chosen time"),
     WEEKLY("Weekly Review", "Every Sunday evening to wrap up your weekly ledger")
 }
 
 class EntryReminderPreferences(private val context: Context) {
+
+    companion object {
+        const val EXTRA_IS_TEST_REMINDER = "IS_TEST_REMINDER"
+        private const val REQUEST_CODE_REMINDER = 1001
+        private const val TWELVE_HOURS_MILLIS = 12L * 60L * 60L * 1000L
+    }
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("entry_reminder_settings_prefs", Context.MODE_PRIVATE)
@@ -83,6 +90,82 @@ class EntryReminderPreferences(private val context: Context) {
         }
     }
 
+    /**
+     * Computes the next valid alarm trigger timestamp (in epoch millis) honoring:
+     * - TWICE_DAILY (12-hour interval slots)
+     * - WEEKDAYS or disabled weekend reminders (rolls Saturday/Sunday to Monday)
+     * - WEEKLY (rolls to Sunday)
+     */
+    fun computeNextTriggerMillis(
+        config: EntryReminderConfig = loadConfig(),
+        nowMillis: Long = System.currentTimeMillis()
+    ): Long {
+        val skipWeekends = config.frequency == ReminderFrequency.WEEKDAYS ||
+                (!config.enableWeekendReminders && config.frequency != ReminderFrequency.WEEKLY)
+
+        val candidate = if (config.frequency == ReminderFrequency.TWICE_DAILY) {
+            val primarySlot = Calendar.getInstance().apply {
+                timeInMillis = nowMillis
+                set(Calendar.HOUR_OF_DAY, config.hour)
+                set(Calendar.MINUTE, config.minute)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val secondarySlot = Calendar.getInstance().apply {
+                timeInMillis = primarySlot.timeInMillis - TWELVE_HOURS_MILLIS
+            }
+            val nextPrimary = Calendar.getInstance().apply {
+                timeInMillis = primarySlot.timeInMillis + TWELVE_HOURS_MILLIS
+            }
+            val tomorrowPrimary = Calendar.getInstance().apply {
+                timeInMillis = primarySlot.timeInMillis
+                add(Calendar.DAY_OF_YEAR, 1)
+            }
+
+            // Pick the earliest 12-hour slot strictly in the future
+            listOf(secondarySlot, primarySlot, nextPrimary, tomorrowPrimary)
+                .filter { it.timeInMillis > nowMillis }
+                .minByOrNull { it.timeInMillis }
+                ?: nextPrimary
+        } else {
+            Calendar.getInstance().apply {
+                timeInMillis = nowMillis
+                set(Calendar.HOUR_OF_DAY, config.hour)
+                set(Calendar.MINUTE, config.minute)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+
+                if (timeInMillis <= nowMillis) {
+                    add(Calendar.DAY_OF_YEAR, 1)
+                }
+            }
+        }
+
+        if (config.frequency == ReminderFrequency.WEEKLY) {
+            while (candidate.get(Calendar.DAY_OF_WEEK) != Calendar.SUNDAY) {
+                candidate.add(Calendar.DAY_OF_YEAR, 1)
+            }
+        } else if (skipWeekends) {
+            val rolledFromWeekend = candidate.get(Calendar.DAY_OF_WEEK) == Calendar.SATURDAY ||
+                    candidate.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY
+            while (candidate.get(Calendar.DAY_OF_WEEK) == Calendar.SATURDAY ||
+                candidate.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY
+            ) {
+                candidate.add(Calendar.DAY_OF_YEAR, 1)
+            }
+            // If TWICE_DAILY rolled across the weekend to Monday, land on the earlier of the two Monday slots
+            if (rolledFromWeekend && config.frequency == ReminderFrequency.TWICE_DAILY) {
+                val earlierHour = minOf(config.hour, (config.hour + 12) % 24)
+                candidate.set(Calendar.HOUR_OF_DAY, earlierHour)
+                candidate.set(Calendar.MINUTE, config.minute)
+                candidate.set(Calendar.SECOND, 0)
+                candidate.set(Calendar.MILLISECOND, 0)
+            }
+        }
+
+        return candidate.timeInMillis
+    }
+
     fun scheduleReminder() {
         val config = loadConfig()
         if (!config.isEnabled) {
@@ -94,45 +177,24 @@ class EntryReminderPreferences(private val context: Context) {
         val intent = Intent(context, EntryReminderReceiver::class.java)
         val pendingIntent = PendingIntent.getBroadcast(
             context,
-            1001,
+            REQUEST_CODE_REMINDER,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val calendar = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, config.hour)
-            set(Calendar.MINUTE, config.minute)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-
-            // If time has already passed today, set for tomorrow
-            if (timeInMillis <= System.currentTimeMillis()) {
-                add(Calendar.DAY_OF_YEAR, 1)
-            }
-
-            // If weekdays only and landed on weekend, roll to Monday
-            if (config.frequency == ReminderFrequency.WEEKDAYS) {
-                while (get(Calendar.DAY_OF_WEEK) == Calendar.SATURDAY || get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY) {
-                    add(Calendar.DAY_OF_YEAR, 1)
-                }
-            } else if (config.frequency == ReminderFrequency.WEEKLY) {
-                while (get(Calendar.DAY_OF_WEEK) != Calendar.SUNDAY) {
-                    add(Calendar.DAY_OF_YEAR, 1)
-                }
-            }
-        }
+        val triggerAtMillis = computeNextTriggerMillis(config)
 
         try {
             alarmManager.setAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
-                calendar.timeInMillis,
+                triggerAtMillis,
                 pendingIntent
             )
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             try {
                 alarmManager.set(
                     AlarmManager.RTC_WAKEUP,
-                    calendar.timeInMillis,
+                    triggerAtMillis,
                     pendingIntent
                 )
             } catch (_: Exception) {}
@@ -144,7 +206,7 @@ class EntryReminderPreferences(private val context: Context) {
         val intent = Intent(context, EntryReminderReceiver::class.java)
         val pendingIntent = PendingIntent.getBroadcast(
             context,
-            1001,
+            REQUEST_CODE_REMINDER,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -152,7 +214,25 @@ class EntryReminderPreferences(private val context: Context) {
     }
 
     /**
-     * Checks if any financial transactions were recorded today.
+     * Checks asynchronously whether any financial transactions were recorded today.
+     */
+    suspend fun hasEntriesLoggedTodayAsync(): Boolean {
+        return try {
+            val db = AppDatabase.getDatabase(context)
+            val startOfToday = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            db.transactionDao().hasTransactionSince(startOfToday)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Legacy synchronous wrapper retained for backward compatibility with callers outside BroadcastReceiver.
      */
     fun hasEntriesLoggedToday(): Boolean {
         return try {
@@ -178,7 +258,9 @@ class EntryReminderPreferences(private val context: Context) {
      * Trigger an instant test notification so the user can verify their reminder setup.
      */
     fun sendInstantTestReminder() {
-        val intent = Intent(context, EntryReminderReceiver::class.java)
+        val intent = Intent(context, EntryReminderReceiver::class.java).apply {
+            putExtra(EXTRA_IS_TEST_REMINDER, true)
+        }
         context.sendBroadcast(intent)
     }
 }

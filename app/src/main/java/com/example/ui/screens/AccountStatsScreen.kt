@@ -25,17 +25,22 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.AccountEntity
@@ -71,84 +76,90 @@ fun AccountStatsScreen(
     val baseCurrency by viewModel.baseCurrency.collectAsState()
     val isAnimationsEnabled by viewModel.isAnimationsEnabled.collectAsState()
 
-    val calendar = remember { Calendar.getInstance().apply { set(2026, Calendar.SEPTEMBER, 1) } }
+    val calendar = remember {
+        Calendar.getInstance().apply {
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+    }
     var selectedMonthYear by remember { mutableStateOf(calendar.clone() as Calendar) }
     val monthYearFormat = remember { SimpleDateFormat("MMM yyyy", Locale.US) }
+    val selectedYear = selectedMonthYear.get(Calendar.YEAR)
+    val nowMonthIndex = remember { Calendar.getInstance().get(Calendar.MONTH) }
 
-    // Multi-month data: Jan to Dec 2026 (12 months timeline for comprehensive x-axis analysis)
-    val monthsConfig = listOf(
-        0 to "Jan",
-        1 to "Feb",
-        2 to "Mar",
-        3 to "Apr",
-        4 to "May",
-        5 to "Jun",
-        6 to "Jul",
-        7 to "Aug",
-        8 to "Sept",
-        9 to "Oct",
-        10 to "Nov",
-        11 to "Dec"
-    )
+    // Multi-month data: Jan to Dec for selectedYear (12 months timeline for comprehensive x-axis analysis)
+    val monthsConfig = remember {
+        listOf(
+            0 to "Jan",
+            1 to "Feb",
+            2 to "Mar",
+            3 to "Apr",
+            4 to "May",
+            5 to "Jun",
+            6 to "Jul",
+            7 to "Aug",
+            8 to "Sept",
+            9 to "Oct",
+            10 to "Nov",
+            11 to "Dec"
+        )
+    }
 
-    val statsList = remember(transactions, account, baseCurrency) {
+    val statsList = remember(transactions, account, baseCurrency, selectedYear) {
+        val txCal = Calendar.getInstance()
         monthsConfig.map { (mIdx, mName) ->
             val monthTx = transactions.filter { tx ->
-                val cal = Calendar.getInstance().apply { timeInMillis = tx.dateMillis }
-                val matchMonth = cal.get(Calendar.YEAR) == 2026 && cal.get(Calendar.MONTH) == mIdx
+                txCal.timeInMillis = tx.dateMillis
+                val matchMonth = txCal.get(Calendar.YEAR) == selectedYear && txCal.get(Calendar.MONTH) == mIdx
                 val matchAcc = if (account == null) true
                 else tx.fromAccountId == account.id || tx.toAccountId == account.id || tx.notes.contains(account.name, ignoreCase = true)
                 matchMonth && matchAcc
             }
 
-            val inc = monthTx.filter { it.type == "INCOME" || (account != null && it.toAccountId == account.id) }
-                .sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
-            val exp = monthTx.filter { it.type == "EXPENSE" || (account != null && it.fromAccountId == account.id) || (it.type != "INCOME" && it.type != "TRANSFER") }
-                .sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+            val inc = monthTx.filter {
+                (it.type.equals("INCOME", ignoreCase = true) && (account == null || it.toAccountId == account.id || (it.toAccountId == null && it.fromAccountId == account.id))) ||
+                        (account != null && it.type.equals("TRANSFER", ignoreCase = true) && it.toAccountId == account.id)
+            }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
 
-            val balance = when (mName) {
-                "Jan" -> 45000.0
-                "Feb" -> 68000.0
-                "Mar" -> 85000.0
-                "Apr" -> 11603.0
-                "May" -> 98803.0
-                "Jun" -> -254697.0
-                "Jul" -> 230803.0
-                "Aug" -> 81503.0
-                "Sept" -> if (account != null) account.currentBalance else 131903.0
-                "Oct" -> if (inc > 0 || exp > 0) inc - exp else 145000.0
-                "Nov" -> if (inc > 0 || exp > 0) inc - exp else 160000.0
-                "Dec" -> if (inc > 0 || exp > 0) inc - exp else 190000.0
-                else -> inc - exp
-            }
+            val exp = monthTx.filter {
+                (it.type.equals("EXPENSE", ignoreCase = true) && (account == null || it.fromAccountId == account.id || (it.fromAccountId == null && it.toAccountId == account.id))) ||
+                        (account != null && it.type.equals("TRANSFER", ignoreCase = true) && it.fromAccountId == account.id) ||
+                        (!it.type.equals("INCOME", ignoreCase = true) && !it.type.equals("TRANSFER", ignoreCase = true) && !it.type.equals("EXPENSE", ignoreCase = true))
+            }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
 
             MonthFinanceStat(
                 monthLabel = mName,
                 monthIndex = mIdx,
-                income = if (inc > 0) inc else when(mName) {
-                    "Apr" -> 1468000.0; "May" -> 1350000.0; "Jun" -> 1785000.0; "Jul" -> 4043000.0; "Aug" -> 2007000.0; else -> 599000.0
-                },
-                expenses = if (exp > 0) exp else when(mName) {
-                    "Apr" -> 1287400.0; "May" -> 1191200.0; "Jun" -> 2315000.0; "Jul" -> 1010600.0; "Aug" -> 1252900.0; else -> 595300.0
-                },
-                netBalance = balance
+                income = inc,
+                expenses = exp,
+                netBalance = inc - exp
             )
         }
     }
 
-    val totalBalance = statsList.lastOrNull()?.netBalance ?: 131903.0
-    val maxBarValue = statsList.maxOfOrNull { maxOf(it.income, it.expenses) }?.coerceAtLeast(1000.0) ?: 5000000.0
+    val totalBalance = remember(account, accounts, baseCurrency, statsList) {
+        if (account != null) {
+            CurrencyService.convert(account.currentBalance, account.currency, baseCurrency)
+        } else {
+            accounts.filter { !it.isExcludedFromWealth }
+                .sumOf { CurrencyService.convert(it.currentBalance, it.currency, baseCurrency) }
+        }
+    }
+    val maxBarValue = remember(statsList) {
+        val peak = statsList.maxOfOrNull { maxOf(it.income, it.expenses) } ?: 0.0
+        if (peak <= 0.0) 10_000.0 else peak * 1.15
+    }
 
     // Synchronized scroll state and selected point index (Requirement 13)
     val sharedScrollState = rememberScrollState()
-    val septIndex = remember(statsList) {
-        statsList.indexOfFirst { it.monthLabel == "Sept" }.takeIf { it != -1 } ?: (statsList.size / 2)
-    }
-    var selectedPointIndex by remember { mutableStateOf<Int?>(septIndex) }
+    var selectedPointIndex by remember { mutableStateOf<Int?>(nowMonthIndex) }
 
-    // Scroll to initial month on mount
+    // Scroll to initial current month on mount
     LaunchedEffect(Unit) {
-        val targetPx = (septIndex * 76 - 60).coerceAtLeast(0)
+        val targetPx = (nowMonthIndex * 76 - 60).coerceAtLeast(0)
         sharedScrollState.scrollTo(targetPx)
     }
 
@@ -165,7 +176,10 @@ fun AccountStatsScreen(
                             text = if (account != null) "${account.name} Stats" else "Total Stats",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false).padding(end = 6.dp)
                         )
 
                         // Month switcher: < Sept 2026 > (Synchronized context - Requirement 13)
@@ -231,7 +245,7 @@ fun AccountStatsScreen(
                 Column {
                     Text(
                         text = "Balance",
-                        color = Color.Gray,
+                        color = SlateGrey400,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -253,8 +267,8 @@ fun AccountStatsScreen(
                         .padding(14.dp)
                 ) {
                     Text(
-                        text = "Monthly Balance Tracker",
-                        color = Color.LightGray,
+                        text = "Monthly Net Cash Flow Tracker ($selectedYear)",
+                        color = SlateGrey300,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -266,6 +280,8 @@ fun AccountStatsScreen(
                         sharedScrollState = sharedScrollState,
                         selectedPointIndex = selectedPointIndex,
                         onSelectPoint = { selectedPointIndex = it },
+                        displayYear = selectedYear,
+                        currentMonthIndex = nowMonthIndex,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(245.dp)
@@ -282,7 +298,7 @@ fun AccountStatsScreen(
                         .padding(14.dp)
                 ) {
                     // Legend Row
-                    val activeStat = selectedPointIndex?.let { statsList.getOrNull(it) } ?: statsList.lastOrNull()
+                    val activeStat = selectedPointIndex?.let { statsList.getOrNull(it) } ?: statsList.getOrNull(nowMonthIndex)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.Center,
@@ -292,7 +308,7 @@ fun AccountStatsScreen(
                         Box(modifier = Modifier.size(10.dp).background(Color(0xFF2196F3), CircleShape))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Income ${CurrencyService.formatDisplayAmount(activeStat?.income ?: 599000.0, baseCurrency, withSuffixSlashEquals = true)}",
+                            text = "Income ${CurrencyService.formatDisplayAmount(activeStat?.income ?: 0.0, baseCurrency, withSuffixSlashEquals = true)}",
                             color = Color(0xFF90CAF9),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
@@ -304,7 +320,7 @@ fun AccountStatsScreen(
                         Box(modifier = Modifier.size(10.dp).background(Color(0xFFEF5350), CircleShape))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Expenses ${CurrencyService.formatDisplayAmount(activeStat?.expenses ?: 595300.0, baseCurrency, withSuffixSlashEquals = true)}",
+                            text = "Expenses ${CurrencyService.formatDisplayAmount(activeStat?.expenses ?: 0.0, baseCurrency, withSuffixSlashEquals = true)}",
                             color = Color(0xFFEF9A9A),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
@@ -319,6 +335,7 @@ fun AccountStatsScreen(
                         sharedScrollState = sharedScrollState,
                         selectedPointIndex = selectedPointIndex,
                         onSelectPoint = { selectedPointIndex = it },
+                        isAnimationsEnabled = isAnimationsEnabled,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(240.dp)
@@ -337,14 +354,12 @@ fun MonthlyBalanceTrendChart(
     sharedScrollState: ScrollState,
     selectedPointIndex: Int?,
     onSelectPoint: (Int?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    displayYear: Int = Calendar.getInstance().get(Calendar.YEAR),
+    currentMonthIndex: Int = Calendar.getInstance().get(Calendar.MONTH)
 ) {
     val coroutineScope = rememberCoroutineScope()
-
-    val currentMonthIndex = remember(stats) {
-        val idx = stats.indexOfFirst { it.monthLabel == "Sept" }
-        if (idx != -1) idx else stats.size / 2
-    }
+    val currentMonthLabel = stats.getOrNull(currentMonthIndex)?.monthLabel ?: "Now"
 
     val animProgress = remember { Animatable(if (isAnimationsEnabled) 0f else 1f) }
     LaunchedEffect(stats, isAnimationsEnabled) {
@@ -356,13 +371,27 @@ fun MonthlyBalanceTrendChart(
         }
     }
 
-    val minVal = -300000.0
-    val maxVal = 300000.0
-    val range = maxVal - minVal
+    val peakAbs = remember(stats) {
+        val maxAbs = stats.maxOfOrNull { abs(it.netBalance) } ?: 0.0
+        if (maxAbs <= 0.0) 10_000.0 else maxAbs * 1.2
+    }
+    val minVal = -peakAbs
+    val maxVal = peakAbs
+    val range = (maxVal - minVal).coerceAtLeast(1.0)
 
     // Month horizontal spacing: 76dp per month for clear readable values without overlapping (Requirement 14)
-    val slotWidthDp = 76.dp
     val totalCanvasWidth = (stats.size * 76).dp.coerceAtLeast(360.dp)
+
+    fun formatAxisTick(value: Double): String {
+        val absVal = abs(value)
+        val prefix = if (value < 0) "-" else ""
+        return when {
+            absVal >= 1_000_000 -> "${prefix}${String.format(Locale.US, "%.1fM", absVal / 1_000_000.0)}"
+            absVal >= 1_000 -> "${prefix}${(absVal / 1_000.0).toInt()}k"
+            absVal == 0.0 -> "0"
+            else -> "${prefix}${absVal.toInt()}"
+        }
+    }
 
     Column(modifier = modifier) {
         // X-Axis Navigation Controls Bar (Synchronized with bar chart - Requirement 13)
@@ -401,9 +430,9 @@ fun MonthlyBalanceTrendChart(
 
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = if (stats.getOrNull(selectedPointIndex ?: -1)?.monthLabel == "Sept")
+                    color = if (selectedPointIndex == currentMonthIndex)
                         ForestGreenPrimary.copy(alpha = 0.25f) else Color(0xFF1E2430),
-                    border = BorderStroke(0.8.dp, if (stats.getOrNull(selectedPointIndex ?: -1)?.monthLabel == "Sept") ForestGreenPrimary else Color.Transparent),
+                    border = BorderStroke(0.8.dp, if (selectedPointIndex == currentMonthIndex) ForestGreenPrimary else Color.Transparent),
                     modifier = Modifier
                         .clickable {
                             coroutineScope.launch {
@@ -414,7 +443,7 @@ fun MonthlyBalanceTrendChart(
                         }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    Text("Today (Sept)", fontSize = 11.sp, color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text("Today ($currentMonthLabel)", fontSize = 11.sp, color = PureWhite, fontWeight = FontWeight.Bold)
                 }
 
                 Spacer(modifier = Modifier.width(6.dp))
@@ -464,20 +493,16 @@ fun MonthlyBalanceTrendChart(
                         val paddingTop = 14.dp.toPx()
                         val paddingBottom = 40.dp.toPx()
                         val chartHeight = size.height - paddingTop - paddingBottom
-                        val gridSteps = listOf(250000.0, 0.0, -250000.0)
+                        val gridSteps = listOf(peakAbs * 0.85, 0.0, -peakAbs * 0.85)
                         val textPaint = android.graphics.Paint().apply {
-                            color = android.graphics.Color.GRAY
+                            color = android.graphics.Color.parseColor("#94A3B8")
                             textSize = 8.5.sp.toPx()
                             textAlign = android.graphics.Paint.Align.RIGHT
                         }
                         gridSteps.forEach { stepVal ->
                             val ratio = ((stepVal - minVal) / range).toFloat()
                             val y = paddingTop + chartHeight * (1f - ratio)
-                            val label = when {
-                                stepVal > 0 -> "${(stepVal / 1000).toInt()}k"
-                                stepVal < 0 -> "-${(-stepVal / 1000).toInt()}k"
-                                else -> "0"
-                            }
+                            val label = formatAxisTick(stepVal)
                             drawContext.canvas.nativeCanvas.drawText(
                                 label,
                                 size.width - 4.dp.toPx(),
@@ -535,7 +560,7 @@ fun MonthlyBalanceTrendChart(
                         val chartHeight = size.height - paddingTop - paddingBottom
 
                         // Grid lines
-                        val gridSteps = listOf(250000.0, 0.0, -250000.0)
+                        val gridSteps = listOf(peakAbs * 0.85, 0.0, -peakAbs * 0.85)
                         gridSteps.forEach { stepVal ->
                             val ratio = ((stepVal - minVal) / range).toFloat()
                             val y = paddingTop + chartHeight * (1f - ratio)
@@ -558,23 +583,49 @@ fun MonthlyBalanceTrendChart(
                         }
 
                         val progress = animProgress.value
+                        val lineAccent = Color(0xFFEF5350)
+                        val baselineY = paddingTop + chartHeight
 
-                        // Draw line path
-                        if (points.isNotEmpty()) {
-                            val path = Path().apply {
+                        // Smooth left-to-right clip reveal of full curve + gradient area fill
+                        if (points.size >= 2) {
+                            val curvePath = Path().apply {
                                 moveTo(points.first().x, points.first().y)
                                 for (i in 1 until points.size) {
                                     val prev = points[i - 1]
                                     val curr = points[i]
-                                    val animatedCurrY = prev.y + (curr.y - prev.y) * progress
-                                    lineTo(curr.x, animatedCurrY)
+                                    val midX = (prev.x + curr.x) / 2f
+                                    cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
                                 }
                             }
-                            drawPath(
-                                path = path,
-                                color = Color(0xFFEF5350),
-                                style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-                            )
+                            val areaPath = Path().apply {
+                                addPath(curvePath)
+                                lineTo(points.last().x, baselineY)
+                                lineTo(points.first().x, baselineY)
+                                close()
+                            }
+                            val revealRight = paddingLeft + chartWidth * progress
+                            clipRect(right = revealRight) {
+                                drawPath(
+                                    path = areaPath,
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(
+                                            lineAccent.copy(alpha = 0.22f),
+                                            Color.Transparent
+                                        ),
+                                        startY = paddingTop,
+                                        endY = baselineY
+                                    )
+                                )
+                                drawPath(
+                                    path = curvePath,
+                                    color = lineAccent,
+                                    style = Stroke(
+                                        width = 2.5.dp.toPx(),
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round
+                                    )
+                                )
+                            }
                         }
 
                         // Selected point vertical guide line (Subtle highlight - Requirement 16)
@@ -610,7 +661,7 @@ fun MonthlyBalanceTrendChart(
 
                         points.forEachIndexed { idx, pt ->
                             val isSelected = idx == selectedPointIndex
-                            val isCurrent = stats[idx].monthLabel == "Sept"
+                            val isCurrent = idx == currentMonthIndex
 
                             if (isSelected || isCurrent) {
                                 drawCircle(
@@ -684,7 +735,7 @@ fun MonthlyBalanceTrendChart(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${activeStat.monthLabel} 2026",
+                                text = "${activeStat.monthLabel} $displayYear",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp
@@ -730,12 +781,35 @@ fun MonthlyComparisonDualBarChart(
     sharedScrollState: ScrollState,
     selectedPointIndex: Int?,
     onSelectPoint: (Int?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isAnimationsEnabled: Boolean = LocalAnimationsEnabled.current
 ) {
     val totalCanvasWidth = (stats.size * 76).dp.coerceAtLeast(360.dp)
+    val effMax = maxVal.coerceAtLeast(1_000.0)
+    val ySteps = remember(effMax) {
+        listOf(1.0, 0.8, 0.6, 0.4, 0.2, 0.0).map { effMax * it }
+    }
+
+    var playBars by remember(stats) { mutableStateOf(!isAnimationsEnabled) }
+    LaunchedEffect(stats, isAnimationsEnabled) {
+        playBars = true
+    }
+    val barProgress by animateFloatAsState(
+        targetValue = if (playBars) 1f else 0f,
+        animationSpec = if (isAnimationsEnabled) tween(durationMillis = 650, easing = FastOutSlowInEasing) else tween(0),
+        label = "dual_bar_entry"
+    )
+
+    fun formatBarTick(stepVal: Double): String {
+        return when {
+            stepVal >= 1_000_000 -> String.format(Locale.US, "%.1fM", stepVal / 1_000_000.0)
+            stepVal >= 1_000 -> "${(stepVal / 1_000.0).toInt()}k"
+            else -> "${stepVal.toInt()}"
+        }
+    }
 
     Row(modifier = modifier) {
-        // Sticky Y-axis with values (5M, 4M, 3M, 2M, 1M, 0)
+        // Sticky Y-axis dynamically scaled to actual maxVal
         Box(
             modifier = Modifier
                 .width(42.dp)
@@ -746,24 +820,17 @@ fun MonthlyComparisonDualBarChart(
                 val paddingBottom = 48.dp.toPx()
                 val chartHeight = size.height - paddingTop - paddingBottom
 
-                val ySteps = listOf(5_000_000.0, 4_000_000.0, 3_000_000.0, 2_000_000.0, 1_000_000.0, 0.0)
                 val textPaint = android.graphics.Paint().apply {
-                    color = android.graphics.Color.GRAY
+                    color = android.graphics.Color.parseColor("#94A3B8")
                     textSize = 8.5.sp.toPx()
                     textAlign = android.graphics.Paint.Align.RIGHT
                 }
 
-                val effMax = 5_000_000.0
                 ySteps.forEach { stepVal ->
                     val ratio = (stepVal / effMax).toFloat()
                     val y = paddingTop + chartHeight * (1f - ratio)
-
-                    val label = when {
-                        stepVal >= 1_000_000 -> "${(stepVal / 1_000_000).toInt()}M"
-                        else -> "${stepVal.toInt()}"
-                    }
                     drawContext.canvas.nativeCanvas.drawText(
-                        label,
+                        formatBarTick(stepVal),
                         size.width - 4.dp.toPx(),
                         y + 3.dp.toPx(),
                         textPaint
@@ -814,8 +881,6 @@ fun MonthlyComparisonDualBarChart(
                 val chartWidth = size.width - paddingLeft - paddingRight
                 val chartHeight = size.height - paddingTop - paddingBottom
 
-                val effMax = 5_000_000.0
-                val ySteps = listOf(5_000_000.0, 4_000_000.0, 3_000_000.0, 2_000_000.0, 1_000_000.0, 0.0)
                 ySteps.forEach { stepVal ->
                     val ratio = (stepVal / effMax).toFloat()
                     val y = paddingTop + chartHeight * (1f - ratio)
@@ -833,6 +898,7 @@ fun MonthlyComparisonDualBarChart(
                 val xSpacing = chartWidth / (stats.size - 1).coerceAtLeast(1)
                 val barWidth = 11.dp.toPx()
                 val barSpacing = 3.dp.toPx()
+                val cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
 
                 val monthPaint = android.graphics.Paint().apply {
                     color = android.graphics.Color.LTGRAY
@@ -860,29 +926,35 @@ fun MonthlyComparisonDualBarChart(
                     val isSelected = idx == selectedPointIndex
                     val slotCenterX = paddingLeft + idx * xSpacing
 
-                    // Left Bar: Income (Blue)
-                    val incRatio = (item.income / effMax).toFloat().coerceIn(0f, 1f)
+                    // Left Bar: Income (Blue, rounded, animated entry)
+                    val incRatio = (item.income / effMax).toFloat().coerceIn(0f, 1f) * barProgress
                     val incHeight = chartHeight * incRatio
                     val incLeft = slotCenterX - barWidth - barSpacing / 2f
                     val incTop = paddingTop + chartHeight - incHeight
 
-                    drawRect(
-                        color = if (isSelected) Color(0xFF42A5F5) else Color(0xFF2196F3),
-                        topLeft = Offset(incLeft, incTop),
-                        size = Size(barWidth, incHeight)
-                    )
+                    if (incHeight > 0.5f) {
+                        drawRoundRect(
+                            color = if (isSelected) Color(0xFF42A5F5) else Color(0xFF2196F3),
+                            topLeft = Offset(incLeft, incTop),
+                            size = Size(barWidth, incHeight),
+                            cornerRadius = cornerRadius
+                        )
+                    }
 
-                    // Right Bar: Expense (Coral / Red)
-                    val expRatio = (item.expenses / effMax).toFloat().coerceIn(0f, 1f)
+                    // Right Bar: Expense (Coral / Red, rounded, animated entry)
+                    val expRatio = (item.expenses / effMax).toFloat().coerceIn(0f, 1f) * barProgress
                     val expHeight = chartHeight * expRatio
                     val expLeft = slotCenterX + barSpacing / 2f
                     val expTop = paddingTop + chartHeight - expHeight
 
-                    drawRect(
-                        color = if (isSelected) Color(0xFFEF5350) else Color(0xFFE53935),
-                        topLeft = Offset(expLeft, expTop),
-                        size = Size(barWidth, expHeight)
-                    )
+                    if (expHeight > 0.5f) {
+                        drawRoundRect(
+                            color = if (isSelected) Color(0xFFEF5350) else Color(0xFFE53935),
+                            topLeft = Offset(expLeft, expTop),
+                            size = Size(barWidth, expHeight),
+                            cornerRadius = cornerRadius
+                        )
+                    }
 
                     // Month Label
                     drawContext.canvas.nativeCanvas.drawText(

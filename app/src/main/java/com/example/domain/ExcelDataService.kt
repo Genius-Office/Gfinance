@@ -94,10 +94,22 @@ object ExcelDataService {
         val detectedSubcategories: Map<String, List<String>> = emptyMap()
     )
 
-    private val isoDateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-    private val shortDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-    private val slashDateFormat = SimpleDateFormat("dd/MM/yyyy", Locale.US)
-    private val altSlashDateFormat = SimpleDateFormat("MM/dd/yyyy", Locale.US)
+    private const val MAX_IMPORT_BYTES = 25 * 1024 * 1024 // 25 MB safety cap
+
+    private fun threadLocalDateFormat(pattern: String): ThreadLocal<SimpleDateFormat> =
+        object : ThreadLocal<SimpleDateFormat>() {
+            override fun initialValue(): SimpleDateFormat = SimpleDateFormat(pattern, Locale.US)
+        }
+
+    private val isoDateFormat = threadLocalDateFormat("yyyy-MM-dd HH:mm:ss")
+    private val shortDateFormat = threadLocalDateFormat("yyyy-MM-dd")
+    private val slashDateFormat = threadLocalDateFormat("dd/MM/yyyy")
+    private val altSlashDateFormat = threadLocalDateFormat("MM/dd/yyyy")
+    private val timeOnlyFormat = threadLocalDateFormat("HH:mm:ss")
+    private val dashDateFormat = threadLocalDateFormat("dd-MM-yyyy")
+    private val yearSlashDateFormat = threadLocalDateFormat("yyyy/MM/dd")
+    private val dayMonYearFormat = threadLocalDateFormat("dd MMM yyyy")
+    private val monDayYearFormat = threadLocalDateFormat("MMM dd, yyyy")
 
     /**
      * Generates a full-featured Excel XML Spreadsheet 2003 (.xls) workbook.
@@ -281,7 +293,7 @@ object ExcelDataService {
 
             sb.append("""      <Row>""").append("\n")
             appendCell(sb, tx.id.toString(), "Number")
-            appendCell(sb, isoDateFormat.format(Date(tx.dateMillis)), "String")
+            appendCell(sb, isoDateFormat.get()!!.format(Date(tx.dateMillis)), "String")
             appendCell(sb, tx.title, "String")
             appendCell(sb, tx.type, "String")
             appendCell(sb, String.format(Locale.US, "%.2f", tx.amount), "Number", amountStyle)
@@ -347,7 +359,7 @@ object ExcelDataService {
             appendCell(sb, g.type, "String")
             appendCell(sb, String.format(Locale.US, "%.2f", g.targetAmount), "Number", "NeutralAmountStyle")
             appendCell(sb, String.format(Locale.US, "%.2f", g.currentAmount), "Number", "IncomeAmountStyle")
-            appendCell(sb, shortDateFormat.format(Date(g.targetDateMillis)), "String")
+            appendCell(sb, shortDateFormat.get()!!.format(Date(g.targetDateMillis)), "String")
             appendCell(sb, if (g.isAchieved) "COMPLETED" else "IN PROGRESS", "String")
             sb.append("""      </Row>""").append("\n")
         }
@@ -399,7 +411,7 @@ object ExcelDataService {
             appendCell(sb, n.tag, "String")
             appendCell(sb, n.activityType, "String")
             appendCell(sb, n.reminderAmount?.let { String.format(Locale.US, "%.2f", it) } ?: "-", "String")
-            appendCell(sb, n.dueDateMillis?.let { shortDateFormat.format(Date(it)) } ?: "-", "String")
+            appendCell(sb, n.dueDateMillis?.let { shortDateFormat.get()!!.format(Date(it)) } ?: "-", "String")
             appendCell(sb, if (n.isCompleted) "COMPLETED" else "PENDING", "String")
             appendCell(sb, n.content, "String")
             sb.append("""      </Row>""").append("\n")
@@ -450,8 +462,8 @@ object ExcelDataService {
         val sb = StringBuilder()
         sb.append("Date,Time,Transaction ID,Title,Amount,Currency,Type,Category,Subcategory,Account,Transfer Fee,Notes,Auto Parsed\n")
         transactions.forEach { tx ->
-            val dateStr = shortDateFormat.format(Date(tx.dateMillis))
-            val timeStr = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(tx.dateMillis))
+            val dateStr = shortDateFormat.get()!!.format(Date(tx.dateMillis))
+            val timeStr = timeOnlyFormat.get()!!.format(Date(tx.dateMillis))
             val accName = tx.fromAccountId?.let { accountMap[it]?.name }
                 ?: tx.toAccountId?.let { accountMap[it]?.name }
                 ?: "Standard"
@@ -499,6 +511,7 @@ object ExcelDataService {
             val fileName = "GFinance_Financial_Export_$timestamp.$extension"
 
             val cacheDir = context.cacheDir
+            cleanupStaleExportCacheFiles(cacheDir)
             val file = File(cacheDir, fileName)
             file.writeText(content, Charsets.UTF_8)
 
@@ -529,6 +542,28 @@ object ExcelDataService {
         }
     }
 
+    private fun cleanupStaleExportCacheFiles(cacheDir: File) {
+        try {
+            val oneHourAgo = System.currentTimeMillis() - 60L * 60L * 1000L
+            cacheDir.listFiles { f ->
+                f.isFile && f.name.startsWith("GFinance_Financial_Export_") && f.lastModified() < oneHourAgo
+            }?.forEach { it.delete() }
+        } catch (_: Exception) {}
+    }
+
+    private fun readBytesWithCap(inputStream: InputStream, maxBytes: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        var read: Int
+        while (inputStream.read(buf).also { read = it } != -1) {
+            total += read
+            if (total > maxBytes) return null
+            out.write(buf, 0, read)
+        }
+        return out.toByteArray()
+    }
+
     /**
      * Parses an imported file from InputStream (handles CSV, TSV, or XML Spreadsheet).
      */
@@ -539,7 +574,11 @@ object ExcelDataService {
         existingAccounts: List<AccountEntity> = emptyList()
     ): ImportParseResult {
         val accountLookup = existingAccounts.associateBy { it.name.lowercase(Locale.ROOT) }
-        val bytes = inputStream.readBytes()
+        val bytes = readBytesWithCap(inputStream, MAX_IMPORT_BYTES)
+            ?: return ImportParseResult(
+                emptyList(), fileName, 0, emptyList(), emptyList(),
+                listOf("File exceeds the 25 MB safety limit and cannot be imported.")
+            )
         if (bytes.isEmpty()) {
             return ImportParseResult(
                 emptyList(), fileName, 0, emptyList(), emptyList(), listOf("File is empty.")
@@ -977,10 +1016,23 @@ object ExcelDataService {
         val warnings = mutableListOf<String>()
 
         try {
+            // Scope strictly to <Worksheet ss:Name="Transactions"> (fallback to first worksheet only if absent)
+            val worksheetRegex = Regex(
+                """<Worksheet\b([^>]*)>(.*?)</Worksheet>""",
+                setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+            )
+            val allWorksheets = worksheetRegex.findAll(xmlContent).toList()
+            val targetSheetXml = allWorksheets.firstOrNull { match ->
+                val attrs = match.groupValues[1]
+                Regex("""ss:Name\s*=\s*"Transactions"""", RegexOption.IGNORE_CASE).containsMatchIn(attrs)
+            }?.groupValues?.get(2)
+                ?: allWorksheets.firstOrNull()?.groupValues?.get(2)
+                ?: xmlContent
+
             val rowRegex = Regex("<Row[^>]*>(.*?)</Row>", RegexOption.DOT_MATCHES_ALL)
             val cellRegex = Regex("<Cell[^>]*>.*?<Data[^>]*>(.*?)</Data>.*?</Cell>", RegexOption.DOT_MATCHES_ALL)
 
-            val rows = rowRegex.findAll(xmlContent).map { it.groupValues[1] }.toList()
+            val rows = rowRegex.findAll(targetSheetXml).map { it.groupValues[1] }.toList()
             if (rows.isEmpty()) {
                 return ImportParseResult(emptyList(), fileName, 0, emptyList(), emptyList(), listOf("No rows found in Excel sheet."))
             }
@@ -1182,14 +1234,14 @@ object ExcelDataService {
             return ((serialDays - 25569.0) * 86400000.0).toLong()
         }
         return try {
-            isoDateFormat.parse(clean)?.time
-                ?: shortDateFormat.parse(clean)?.time
-                ?: slashDateFormat.parse(clean)?.time
-                ?: altSlashDateFormat.parse(clean)?.time
-                ?: try { SimpleDateFormat("dd-MM-yyyy", Locale.US).parse(clean)?.time } catch (_: Exception) { null }
-                ?: try { SimpleDateFormat("yyyy/MM/dd", Locale.US).parse(clean)?.time } catch (_: Exception) { null }
-                ?: try { SimpleDateFormat("dd MMM yyyy", Locale.US).parse(clean)?.time } catch (_: Exception) { null }
-                ?: try { SimpleDateFormat("MMM dd, yyyy", Locale.US).parse(clean)?.time } catch (_: Exception) { null }
+            isoDateFormat.get()?.parse(clean)?.time
+                ?: shortDateFormat.get()?.parse(clean)?.time
+                ?: slashDateFormat.get()?.parse(clean)?.time
+                ?: altSlashDateFormat.get()?.parse(clean)?.time
+                ?: try { dashDateFormat.get()?.parse(clean)?.time } catch (_: Exception) { null }
+                ?: try { yearSlashDateFormat.get()?.parse(clean)?.time } catch (_: Exception) { null }
+                ?: try { dayMonYearFormat.get()?.parse(clean)?.time } catch (_: Exception) { null }
+                ?: try { monDayYearFormat.get()?.parse(clean)?.time } catch (_: Exception) { null }
                 ?: System.currentTimeMillis()
         } catch (e: Exception) {
             System.currentTimeMillis()

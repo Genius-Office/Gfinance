@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -28,8 +29,8 @@ import kotlinx.coroutines.launch
         TransferRateGuideEntity::class,
         NextExpenseEntity::class
     ],
-    version = 13,
-    exportSchema = false
+    version = 15,
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun transactionDao(): TransactionDao
@@ -53,6 +54,9 @@ abstract class AppDatabase : RoomDatabase() {
         private var INSTANCE: AppDatabase? = null
 
         private val databaseScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+        private const val DB_META_PREFS = "gfinance_db_meta_prefs"
+        private const val KEY_INITIAL_SEED_COMPLETED = "db_initial_seed_completed"
+        private val seedInProgress = AtomicBoolean(false)
 
         private fun ensureAllTablesExist(db: SupportSQLiteDatabase) {
             fun tableExists(tableName: String): Boolean {
@@ -78,7 +82,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
 
             if (!tableExists("transactions")) {
-                db.execSQL("CREATE TABLE IF NOT EXISTS `transactions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `type` TEXT NOT NULL, `category` TEXT NOT NULL, `subcategory` TEXT NOT NULL, `dateMillis` INTEGER NOT NULL, `notes` TEXT NOT NULL, `rawSharedText` TEXT, `isAutoParsed` INTEGER NOT NULL, `fromAccountId` INTEGER, `toAccountId` INTEGER, `transferRateOrFee` REAL NOT NULL, `accountId` INTEGER, `categoryId` INTEGER, `status` TEXT NOT NULL, `sourceId` TEXT, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `transactions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `type` TEXT NOT NULL, `category` TEXT NOT NULL, `subcategory` TEXT NOT NULL, `dateMillis` INTEGER NOT NULL, `notes` TEXT NOT NULL, `rawSharedText` TEXT, `isAutoParsed` INTEGER NOT NULL, `fromAccountId` INTEGER, `toAccountId` INTEGER, `transferRateOrFee` REAL NOT NULL, `accountId` INTEGER, `categoryId` INTEGER, `status` TEXT NOT NULL, `sourceId` TEXT, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `receiptPath` TEXT, `needsCheck` INTEGER NOT NULL, `checkNote` TEXT NOT NULL, `referenceCode` TEXT NOT NULL, `provider` TEXT NOT NULL, `balanceAfter` REAL, `balanceGap` REAL, `counterpartyName` TEXT NOT NULL, `counterpartyNumber` TEXT NOT NULL, `possibleDuplicateOf` INTEGER, `confidence` REAL NOT NULL)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_dateMillis` ON `transactions` (`dateMillis`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_fromAccountId` ON `transactions` (`fromAccountId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_toAccountId` ON `transactions` (`toAccountId`)")
@@ -91,7 +95,7 @@ abstract class AppDatabase : RoomDatabase() {
                 val requiredCols = setOf("accountid", "categoryid", "status", "sourceid", "createdat", "updatedat", "transferrateorfee", "isautoparsed", "fromaccountid", "toaccountid", "rawsharedtext", "subcategory")
                 if (!existingCols.containsAll(requiredCols)) {
                     // Recreate transactions table to match Room schema exactly without unwanted default constraints
-                    db.execSQL("CREATE TABLE IF NOT EXISTS `transactions_temp_upgrade` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `type` TEXT NOT NULL, `category` TEXT NOT NULL, `subcategory` TEXT NOT NULL, `dateMillis` INTEGER NOT NULL, `notes` TEXT NOT NULL, `rawSharedText` TEXT, `isAutoParsed` INTEGER NOT NULL, `fromAccountId` INTEGER, `toAccountId` INTEGER, `transferRateOrFee` REAL NOT NULL, `accountId` INTEGER, `categoryId` INTEGER, `status` TEXT NOT NULL, `sourceId` TEXT, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `transactions_temp_upgrade` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `type` TEXT NOT NULL, `category` TEXT NOT NULL, `subcategory` TEXT NOT NULL, `dateMillis` INTEGER NOT NULL, `notes` TEXT NOT NULL, `rawSharedText` TEXT, `isAutoParsed` INTEGER NOT NULL, `fromAccountId` INTEGER, `toAccountId` INTEGER, `transferRateOrFee` REAL NOT NULL, `accountId` INTEGER, `categoryId` INTEGER, `status` TEXT NOT NULL, `sourceId` TEXT, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `receiptPath` TEXT, `needsCheck` INTEGER NOT NULL, `checkNote` TEXT NOT NULL, `referenceCode` TEXT NOT NULL, `provider` TEXT NOT NULL, `balanceAfter` REAL, `balanceGap` REAL, `counterpartyName` TEXT NOT NULL, `counterpartyNumber` TEXT NOT NULL, `possibleDuplicateOf` INTEGER, `confidence` REAL NOT NULL)")
 
                     val idCol = if (existingCols.contains("id")) "`id`" else "0"
                     val titleCol = if (existingCols.contains("title")) "`title`" else "''"
@@ -113,6 +117,7 @@ abstract class AppDatabase : RoomDatabase() {
                     val sourceIdCol = if (existingCols.contains("sourceid")) "`sourceId`" else "NULL"
                     val createdAtCol = if (existingCols.contains("createdat")) "COALESCE(`createdAt`, `dateMillis`)" else if (existingCols.contains("datemillis")) "`dateMillis`" else "0"
                     val updatedAtCol = if (existingCols.contains("updatedat")) "COALESCE(`updatedAt`, `dateMillis`)" else if (existingCols.contains("datemillis")) "`dateMillis`" else "0"
+                    val receiptPathCol = if (existingCols.contains("receiptpath")) "`receiptPath`" else "NULL"
 
                     try {
                         db.execSQL("""
@@ -120,16 +125,24 @@ abstract class AppDatabase : RoomDatabase() {
                                 `id`, `title`, `amount`, `currency`, `type`, `category`, `subcategory`,
                                 `dateMillis`, `notes`, `rawSharedText`, `isAutoParsed`, `fromAccountId`,
                                 `toAccountId`, `transferRateOrFee`, `accountId`, `categoryId`, `status`,
-                                `sourceId`, `createdAt`, `updatedAt`
+                                `sourceId`, `createdAt`, `updatedAt`, `receiptPath`,
+                                `needsCheck`, `checkNote`, `referenceCode`, `provider`,
+                                `balanceAfter`, `balanceGap`, `counterpartyName`, `counterpartyNumber`,
+                                `possibleDuplicateOf`, `confidence`
                             )
                             SELECT $idCol, $titleCol, $amountCol, $currencyCol, $typeCol, $categoryCol, $subcategoryCol,
                                    $dateMillisCol, $notesCol, $rawSharedTextCol, $isAutoParsedCol, $fromAccountIdCol,
                                    $toAccountIdCol, $transferRateOrFeeCol, $accountIdCol, $categoryIdCol, $statusCol,
-                                   $sourceIdCol, $createdAtCol, $updatedAtCol
+                                   $sourceIdCol, $createdAtCol, $updatedAtCol, $receiptPathCol,
+                                   0, '', '', '', NULL, NULL, '', '', NULL, 1.0
                             FROM `transactions`
                         """.trimIndent())
                         db.execSQL("DROP TABLE `transactions`")
                         db.execSQL("ALTER TABLE `transactions_temp_upgrade` RENAME TO `transactions`")
+                    } catch (_: Exception) {}
+                } else if (!existingCols.contains("receiptpath")) {
+                    try {
+                        db.execSQL("ALTER TABLE `transactions` ADD COLUMN `receiptPath` TEXT")
                     } catch (_: Exception) {}
                 }
                 // Ensure all expected indices exist
@@ -143,7 +156,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
 
             if (!tableExists("accounts")) {
-                db.execSQL("CREATE TABLE IF NOT EXISTS `accounts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `group` TEXT NOT NULL, `currency` TEXT NOT NULL, `initialBalance` REAL NOT NULL, `currentBalance` REAL NOT NULL, `colorHex` TEXT NOT NULL, `isHidden` INTEGER NOT NULL, `isExcludedFromWealth` INTEGER NOT NULL, `groupId` INTEGER, `currencyId` TEXT NOT NULL, `openingBalance` REAL NOT NULL, `isActive` INTEGER NOT NULL, `icon` TEXT NOT NULL, `description` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `sourceId` TEXT)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `accounts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `group` TEXT NOT NULL, `currency` TEXT NOT NULL, `initialBalance` REAL NOT NULL, `currentBalance` REAL NOT NULL, `colorHex` TEXT NOT NULL, `isHidden` INTEGER NOT NULL, `isExcludedFromWealth` INTEGER NOT NULL, `groupId` INTEGER, `currencyId` TEXT NOT NULL, `openingBalance` REAL NOT NULL, `isActive` INTEGER NOT NULL, `icon` TEXT NOT NULL, `description` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `sourceId` TEXT, `phoneNumbersCsv` TEXT NOT NULL, `accountNumbersCsv` TEXT NOT NULL, `smsSenderIdsCsv` TEXT NOT NULL)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_name` ON `accounts` (`name`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_group` ON `accounts` (`group`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_groupId` ON `accounts` (`groupId`)")
@@ -152,7 +165,7 @@ abstract class AppDatabase : RoomDatabase() {
                 val existingCols = getTableColumns("accounts")
                 val requiredCols = setOf("groupid", "currencyid", "openingbalance", "isactive", "icon", "description", "createdat", "updatedat", "sourceid", "ishidden", "isexcludedfromwealth")
                 if (!existingCols.containsAll(requiredCols)) {
-                    db.execSQL("CREATE TABLE IF NOT EXISTS `accounts_temp_upgrade` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `group` TEXT NOT NULL, `currency` TEXT NOT NULL, `initialBalance` REAL NOT NULL, `currentBalance` REAL NOT NULL, `colorHex` TEXT NOT NULL, `isHidden` INTEGER NOT NULL, `isExcludedFromWealth` INTEGER NOT NULL, `groupId` INTEGER, `currencyId` TEXT NOT NULL, `openingBalance` REAL NOT NULL, `isActive` INTEGER NOT NULL, `icon` TEXT NOT NULL, `description` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `sourceId` TEXT)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `accounts_temp_upgrade` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `group` TEXT NOT NULL, `currency` TEXT NOT NULL, `initialBalance` REAL NOT NULL, `currentBalance` REAL NOT NULL, `colorHex` TEXT NOT NULL, `isHidden` INTEGER NOT NULL, `isExcludedFromWealth` INTEGER NOT NULL, `groupId` INTEGER, `currencyId` TEXT NOT NULL, `openingBalance` REAL NOT NULL, `isActive` INTEGER NOT NULL, `icon` TEXT NOT NULL, `description` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `sourceId` TEXT, `phoneNumbersCsv` TEXT NOT NULL, `accountNumbersCsv` TEXT NOT NULL, `smsSenderIdsCsv` TEXT NOT NULL)")
 
                     val idCol = if (existingCols.contains("id")) "`id`" else "0"
                     val nameCol = if (existingCols.contains("name")) "`name`" else "''"
@@ -179,11 +192,13 @@ abstract class AppDatabase : RoomDatabase() {
                             INSERT INTO `accounts_temp_upgrade` (
                                 `id`, `name`, `type`, `group`, `currency`, `initialBalance`, `currentBalance`,
                                 `colorHex`, `isHidden`, `isExcludedFromWealth`, `groupId`, `currencyId`,
-                                `openingBalance`, `isActive`, `icon`, `description`, `createdAt`, `updatedAt`, `sourceId`
+                                `openingBalance`, `isActive`, `icon`, `description`, `createdAt`, `updatedAt`, `sourceId`,
+                                `phoneNumbersCsv`, `accountNumbersCsv`, `smsSenderIdsCsv`
                             )
                             SELECT $idCol, $nameCol, $typeCol, $groupCol, $currencyCol, $initialBalanceCol, $currentBalanceCol,
                                    $colorHexCol, $isHiddenCol, $isExcludedFromWealthCol, $groupIdCol, $currencyIdCol,
-                                   $openingBalanceCol, $isActiveCol, $iconCol, $descriptionCol, $createdAtCol, $updatedAtCol, $sourceIdCol
+                                   $openingBalanceCol, $isActiveCol, $iconCol, $descriptionCol, $createdAtCol, $updatedAtCol, $sourceIdCol,
+                                   '', '', ''
                             FROM `accounts`
                         """.trimIndent())
                         db.execSQL("DROP TABLE `accounts`")
@@ -204,11 +219,59 @@ abstract class AppDatabase : RoomDatabase() {
             db.execSQL("CREATE TABLE IF NOT EXISTS `custom_categories` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `subcategoriesCsv` TEXT NOT NULL)")
             db.execSQL("CREATE TABLE IF NOT EXISTS `allocation_buckets` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `mode` TEXT NOT NULL, `value` REAL NOT NULL, `notes` TEXT NOT NULL)")
             db.execSQL("CREATE TABLE IF NOT EXISTS `allocation_groups` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `targetPercentage` REAL NOT NULL, `colorHex` TEXT NOT NULL, `notes` TEXT NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `allocation_subdivisions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `groupId` INTEGER NOT NULL, `name` TEXT NOT NULL, `percentageOfGroup` REAL NOT NULL, `flatAmount` REAL NOT NULL, `notes` TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `allocation_subdivisions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `groupId` INTEGER NOT NULL, `name` TEXT NOT NULL, `percentageOfGroup` REAL NOT NULL, `flatAmount` REAL NOT NULL, `notes` TEXT NOT NULL, FOREIGN KEY(`groupId`) REFERENCES `allocation_groups`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
             db.execSQL("CREATE TABLE IF NOT EXISTS `transfer_rate_guides` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `rawContent` TEXT NOT NULL, `aiSummary` TEXT NOT NULL, `defaultFee` REAL NOT NULL, `percentageRate` REAL NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `goal_subtasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goalId` INTEGER NOT NULL, `title` TEXT NOT NULL, `isCompleted` INTEGER NOT NULL, `targetAmount` REAL NOT NULL, `createdAtMillis` INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `goal_trends` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goalId` INTEGER NOT NULL, `amountChange` REAL NOT NULL, `resultingAmount` REAL NOT NULL, `note` TEXT NOT NULL, `timestampMillis` INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `next_expenses` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `category` TEXT NOT NULL, `subcategory` TEXT NOT NULL, `expenseGroup` TEXT NOT NULL, `recurrenceType` TEXT NOT NULL, `customIntervalDays` INTEGER NOT NULL, `nextDueDateMillis` INTEGER NOT NULL, `lastPaymentDateMillis` INTEGER, `lastPaymentAmount` REAL, `isAddedToReminders` INTEGER NOT NULL, `linkedReminderId` INTEGER, `notes` TEXT NOT NULL, `isPaid` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `goal_subtasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goalId` INTEGER NOT NULL, `title` TEXT NOT NULL, `isCompleted` INTEGER NOT NULL, `targetAmount` REAL NOT NULL, `createdAtMillis` INTEGER NOT NULL, FOREIGN KEY(`goalId`) REFERENCES `goals`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `goal_trends` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goalId` INTEGER NOT NULL, `amountChange` REAL NOT NULL, `resultingAmount` REAL NOT NULL, `note` TEXT NOT NULL, `timestampMillis` INTEGER NOT NULL, FOREIGN KEY(`goalId`) REFERENCES `goals`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            if (!tableExists("next_expenses")) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `next_expenses` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `category` TEXT NOT NULL, `subcategory` TEXT NOT NULL, `recurrenceType` TEXT NOT NULL, `customIntervalDays` INTEGER NOT NULL, `nextDueDateMillis` INTEGER NOT NULL, `lastPaymentDateMillis` INTEGER, `lastPaymentAmount` REAL, `isAddedToReminders` INTEGER NOT NULL, `linkedReminderId` INTEGER, `notes` TEXT NOT NULL, `isPaid` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL)")
+            } else {
+                val existingNextExpenseCols = getTableColumns("next_expenses")
+                val expectedNextExpenseCols = setOf(
+                    "id", "title", "amount", "currency", "category", "subcategory",
+                    "recurrencetype", "customintervaldays", "nextduedatemillis",
+                    "lastpaymentdatemillis", "lastpaymentamount", "isaddedtoreminders",
+                    "linkedreminderid", "notes", "ispaid", "createdatmillis"
+                )
+                if (existingNextExpenseCols != expectedNextExpenseCols) {
+                    db.execSQL("DROP TABLE IF EXISTS `next_expenses_v14_new`")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `next_expenses_v14_new` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `category` TEXT NOT NULL, `subcategory` TEXT NOT NULL, `recurrenceType` TEXT NOT NULL, `customIntervalDays` INTEGER NOT NULL, `nextDueDateMillis` INTEGER NOT NULL, `lastPaymentDateMillis` INTEGER, `lastPaymentAmount` REAL, `isAddedToReminders` INTEGER NOT NULL, `linkedReminderId` INTEGER, `notes` TEXT NOT NULL, `isPaid` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL)")
+
+                    val idCol = if (existingNextExpenseCols.contains("id")) "`id`" else "NULL"
+                    val titleCol = if (existingNextExpenseCols.contains("title")) "COALESCE(`title`, '')" else "''"
+                    val amountCol = if (existingNextExpenseCols.contains("amount")) "COALESCE(`amount`, 0.0)" else "0.0"
+                    val currencyCol = if (existingNextExpenseCols.contains("currency")) "COALESCE(`currency`, 'TZS')" else "'TZS'"
+                    val categoryCol = if (existingNextExpenseCols.contains("category")) "COALESCE(`category`, 'Home Utilities')" else "'Home Utilities'"
+                    val subcategoryCol = if (existingNextExpenseCols.contains("subcategory")) "COALESCE(`subcategory`, '')" else "''"
+                    val recurrenceTypeCol = if (existingNextExpenseCols.contains("recurrencetype")) "COALESCE(`recurrenceType`, 'MONTHLY')" else "'MONTHLY'"
+                    val customIntervalDaysCol = if (existingNextExpenseCols.contains("customintervaldays")) "COALESCE(`customIntervalDays`, 30)" else "30"
+                    val nextDueDateMillisCol = if (existingNextExpenseCols.contains("nextduedatemillis")) "COALESCE(`nextDueDateMillis`, 0)" else "0"
+                    val lastPaymentDateMillisCol = if (existingNextExpenseCols.contains("lastpaymentdatemillis")) "`lastPaymentDateMillis`" else "NULL"
+                    val lastPaymentAmountCol = if (existingNextExpenseCols.contains("lastpaymentamount")) "`lastPaymentAmount`" else "NULL"
+                    val isAddedToRemindersCol = if (existingNextExpenseCols.contains("isaddedtoreminders")) "COALESCE(`isAddedToReminders`, 0)" else "0"
+                    val linkedReminderIdCol = if (existingNextExpenseCols.contains("linkedreminderid")) "`linkedReminderId`" else "NULL"
+                    val notesCol = if (existingNextExpenseCols.contains("notes")) "COALESCE(`notes`, '')" else "''"
+                    val isPaidCol = if (existingNextExpenseCols.contains("ispaid")) "COALESCE(`isPaid`, 0)" else "0"
+                    val createdAtMillisCol = if (existingNextExpenseCols.contains("createdatmillis")) "COALESCE(`createdAtMillis`, 0)" else "0"
+
+                    db.execSQL("""
+                        INSERT INTO `next_expenses_v14_new` (
+                            `id`, `title`, `amount`, `currency`, `category`, `subcategory`,
+                            `recurrenceType`, `customIntervalDays`, `nextDueDateMillis`,
+                            `lastPaymentDateMillis`, `lastPaymentAmount`, `isAddedToReminders`,
+                            `linkedReminderId`, `notes`, `isPaid`, `createdAtMillis`
+                        )
+                        SELECT $idCol, $titleCol, $amountCol, $currencyCol, $categoryCol, $subcategoryCol,
+                               $recurrenceTypeCol, $customIntervalDaysCol, $nextDueDateMillisCol,
+                               $lastPaymentDateMillisCol, $lastPaymentAmountCol, $isAddedToRemindersCol,
+                               $linkedReminderIdCol, $notesCol, $isPaidCol, $createdAtMillisCol
+                        FROM `next_expenses`
+                    """.trimIndent())
+                    db.execSQL("DROP TABLE `next_expenses`")
+                    db.execSQL("ALTER TABLE `next_expenses_v14_new` RENAME TO `next_expenses`")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_next_expenses_nextDueDateMillis` ON `next_expenses` (`nextDueDateMillis`)")
+                }
+            }
 
             fun columnExists(tableName: String, columnName: String): Boolean {
                 return try {
@@ -245,7 +308,140 @@ abstract class AppDatabase : RoomDatabase() {
             addColumnIfNotExists("habits", "timeOfDay", "TEXT NOT NULL DEFAULT 'ANYTIME'")
             addColumnIfNotExists("habits", "frequency", "TEXT NOT NULL DEFAULT 'EVERYDAY'")
             addColumnIfNotExists("habits", "repsLabel", "TEXT NOT NULL DEFAULT '1 REP'")
-            addColumnIfNotExists("next_expenses", "expenseGroup", "TEXT NOT NULL DEFAULT 'Family'")
+
+            // v15 SMS parser columns on accounts (preserves all existing rows)
+            addColumnIfNotExists("accounts", "phoneNumbersCsv", "TEXT NOT NULL DEFAULT ''")
+            addColumnIfNotExists("accounts", "accountNumbersCsv", "TEXT NOT NULL DEFAULT ''")
+            addColumnIfNotExists("accounts", "smsSenderIdsCsv", "TEXT NOT NULL DEFAULT ''")
+
+            // v15 SMS parser columns on transactions (preserves all existing rows)
+            addColumnIfNotExists("transactions", "receiptPath", "TEXT DEFAULT NULL")
+            addColumnIfNotExists("transactions", "needsCheck", "INTEGER NOT NULL DEFAULT 0")
+            addColumnIfNotExists("transactions", "checkNote", "TEXT NOT NULL DEFAULT ''")
+            addColumnIfNotExists("transactions", "referenceCode", "TEXT NOT NULL DEFAULT ''")
+            addColumnIfNotExists("transactions", "provider", "TEXT NOT NULL DEFAULT ''")
+            addColumnIfNotExists("transactions", "balanceAfter", "REAL DEFAULT NULL")
+            addColumnIfNotExists("transactions", "balanceGap", "REAL DEFAULT NULL")
+            addColumnIfNotExists("transactions", "counterpartyName", "TEXT NOT NULL DEFAULT ''")
+            addColumnIfNotExists("transactions", "counterpartyNumber", "TEXT NOT NULL DEFAULT ''")
+            addColumnIfNotExists("transactions", "possibleDuplicateOf", "INTEGER DEFAULT NULL")
+            addColumnIfNotExists("transactions", "confidence", "REAL NOT NULL DEFAULT 1.0")
+
+            // Ensure child tables carry exact CASCADE foreign keys matching Room's v14 schema
+            ensureCascadeForeignKeys(db)
+
+            // Ensure all required Room performance indices exist with exact Room-generated names
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_budgets_monthYearKey` ON `budgets` (`monthYearKey`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_goals_linkedAccountId_isAchieved` ON `goals` (`linkedAccountId`, `isAchieved`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_goal_subtasks_goalId` ON `goal_subtasks` (`goalId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_goal_trends_goalId` ON `goal_trends` (`goalId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_allocation_subdivisions_groupId` ON `allocation_subdivisions` (`groupId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_journal_notes_tag_dueDateMillis` ON `journal_notes` (`tag`, `dueDateMillis`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_next_expenses_nextDueDateMillis` ON `next_expenses` (`nextDueDateMillis`)")
+        }
+
+        private fun hasCascadeForeignKey(
+            db: SupportSQLiteDatabase,
+            tableName: String,
+            parentTable: String,
+            childColumn: String
+        ): Boolean {
+            return try {
+                db.query("PRAGMA foreign_key_list(`$tableName`)").use { cursor ->
+                    val tableIdx = cursor.getColumnIndex("table")
+                    val fromIdx = cursor.getColumnIndex("from")
+                    val onDeleteIdx = cursor.getColumnIndex("on_delete")
+                    while (cursor.moveToNext()) {
+                        val refTable = if (tableIdx != -1) cursor.getString(tableIdx) else ""
+                        val fromCol = if (fromIdx != -1) cursor.getString(fromIdx) else ""
+                        val onDelete = if (onDeleteIdx != -1) cursor.getString(onDeleteIdx) else ""
+                        if (refTable.equals(parentTable, ignoreCase = true) &&
+                            fromCol.equals(childColumn, ignoreCase = true) &&
+                            onDelete.equals("CASCADE", ignoreCase = true)
+                        ) {
+                            return true
+                        }
+                    }
+                }
+                false
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        private fun ensureCascadeForeignKeys(db: SupportSQLiteDatabase) {
+            if (!hasCascadeForeignKey(db, "goal_subtasks", "goals", "goalId")) {
+                db.execSQL("DELETE FROM `goal_subtasks` WHERE `goalId` NOT IN (SELECT `id` FROM `goals`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `goal_subtasks_v14_new` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goalId` INTEGER NOT NULL, `title` TEXT NOT NULL, `isCompleted` INTEGER NOT NULL, `targetAmount` REAL NOT NULL, `createdAtMillis` INTEGER NOT NULL, FOREIGN KEY(`goalId`) REFERENCES `goals`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("INSERT INTO `goal_subtasks_v14_new` (`id`, `goalId`, `title`, `isCompleted`, `targetAmount`, `createdAtMillis`) SELECT `id`, `goalId`, `title`, `isCompleted`, `targetAmount`, `createdAtMillis` FROM `goal_subtasks`")
+                db.execSQL("DROP TABLE `goal_subtasks`")
+                db.execSQL("ALTER TABLE `goal_subtasks_v14_new` RENAME TO `goal_subtasks`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_goal_subtasks_goalId` ON `goal_subtasks` (`goalId`)")
+            }
+
+            if (!hasCascadeForeignKey(db, "goal_trends", "goals", "goalId")) {
+                db.execSQL("DELETE FROM `goal_trends` WHERE `goalId` NOT IN (SELECT `id` FROM `goals`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `goal_trends_v14_new` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goalId` INTEGER NOT NULL, `amountChange` REAL NOT NULL, `resultingAmount` REAL NOT NULL, `note` TEXT NOT NULL, `timestampMillis` INTEGER NOT NULL, FOREIGN KEY(`goalId`) REFERENCES `goals`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("INSERT INTO `goal_trends_v14_new` (`id`, `goalId`, `amountChange`, `resultingAmount`, `note`, `timestampMillis`) SELECT `id`, `goalId`, `amountChange`, `resultingAmount`, `note`, `timestampMillis` FROM `goal_trends`")
+                db.execSQL("DROP TABLE `goal_trends`")
+                db.execSQL("ALTER TABLE `goal_trends_v14_new` RENAME TO `goal_trends`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_goal_trends_goalId` ON `goal_trends` (`goalId`)")
+            }
+
+            if (!hasCascadeForeignKey(db, "allocation_subdivisions", "allocation_groups", "groupId")) {
+                db.execSQL("DELETE FROM `allocation_subdivisions` WHERE `groupId` NOT IN (SELECT `id` FROM `allocation_groups`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `allocation_subdivisions_v14_new` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `groupId` INTEGER NOT NULL, `name` TEXT NOT NULL, `percentageOfGroup` REAL NOT NULL, `flatAmount` REAL NOT NULL, `notes` TEXT NOT NULL, FOREIGN KEY(`groupId`) REFERENCES `allocation_groups`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("INSERT INTO `allocation_subdivisions_v14_new` (`id`, `groupId`, `name`, `percentageOfGroup`, `flatAmount`, `notes`) SELECT `id`, `groupId`, `name`, `percentageOfGroup`, `flatAmount`, `notes` FROM `allocation_subdivisions`")
+                db.execSQL("DROP TABLE `allocation_subdivisions`")
+                db.execSQL("ALTER TABLE `allocation_subdivisions_v14_new` RENAME TO `allocation_subdivisions`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_allocation_subdivisions_groupId` ON `allocation_subdivisions` (`groupId`)")
+            }
+        }
+
+        internal val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensureAllTablesExist(db)
+            }
+        }
+        private val MIGRATION_13_15 = object : Migration(13, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_12_15 = object : Migration(12, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_1_15 = object : Migration(1, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+
+        internal val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensureAllTablesExist(db)
+            }
+        }
+        private val MIGRATION_12_14 = object : Migration(12, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_1_14 = object : Migration(1, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_11_13 = object : Migration(11, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_10_13 = object : Migration(10, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_9_13 = object : Migration(9, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_8_13 = object : Migration(8, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_1_13 = object : Migration(1, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -281,34 +477,16 @@ abstract class AppDatabase : RoomDatabase() {
         private val MIGRATION_11_12 = object : Migration(11, 12) {
             override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
         }
-        private val MIGRATION_12_13 = object : Migration(12, 13) {
-            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
-        }
-        private val MIGRATION_11_13 = object : Migration(11, 13) {
-            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
-        }
         private val MIGRATION_10_12 = object : Migration(10, 12) {
-            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
-        }
-        private val MIGRATION_10_13 = object : Migration(10, 13) {
             override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
         }
         private val MIGRATION_9_12 = object : Migration(9, 12) {
             override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
         }
-        private val MIGRATION_9_13 = object : Migration(9, 13) {
-            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
-        }
         private val MIGRATION_8_12 = object : Migration(8, 12) {
             override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
         }
-        private val MIGRATION_8_13 = object : Migration(8, 13) {
-            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
-        }
         private val MIGRATION_1_12 = object : Migration(1, 12) {
-            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
-        }
-        private val MIGRATION_1_13 = object : Migration(1, 13) {
             override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
         }
         private val MIGRATION_9_11 = object : Migration(9, 11) {
@@ -362,21 +540,13 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun getDatabase(context: Context, scope: CoroutineScope? = null): AppDatabase {
             return INSTANCE ?: synchronized(this) {
-                try {
-                    buildDatabase(context)
-                } catch (e: Exception) {
-                    // Safety recovery against corrupt or unmigratable legacy database files
-                    try {
-                        context.applicationContext.deleteDatabase("gen_stop_centre.db")
-                    } catch (_: Exception) {}
-                    buildDatabase(context)
-                }
+                INSTANCE ?: buildDatabase(context.applicationContext)
             }
         }
 
-        private fun buildDatabase(context: Context): AppDatabase {
+        private fun buildDatabase(appContext: Context): AppDatabase {
             val instance = Room.databaseBuilder(
-                context.applicationContext,
+                appContext,
                 AppDatabase::class.java,
                 "gen_stop_centre.db"
             )
@@ -417,38 +587,39 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_10_13,
                     MIGRATION_9_13,
                     MIGRATION_8_13,
-                    MIGRATION_1_13
+                    MIGRATION_1_13,
+                    MIGRATION_13_14,
+                    MIGRATION_12_14,
+                    MIGRATION_1_14,
+                    MIGRATION_14_15,
+                    MIGRATION_13_15,
+                    MIGRATION_12_15,
+                    MIGRATION_1_15
                 )
-                .fallbackToDestructiveMigration(true)
-                .fallbackToDestructiveMigrationOnDowngrade(true)
-                .addCallback(DatabaseCallback())
+                .addCallback(DatabaseCallback(appContext))
                 .build()
             INSTANCE = instance
             return instance
         }
 
-        private class DatabaseCallback : RoomDatabase.Callback() {
+        private class DatabaseCallback(private val appContext: Context) : RoomDatabase.Callback() {
+            private val metaPrefs = appContext.getSharedPreferences(DB_META_PREFS, Context.MODE_PRIVATE)
+
             override fun onCreate(db: SupportSQLiteDatabase) {
                 super.onCreate(db)
                 INSTANCE?.let { database ->
                     databaseScope.launch {
+                        if (metaPrefs.getBoolean(KEY_INITIAL_SEED_COMPLETED, false)) return@launch
+                        if (!seedInProgress.compareAndSet(false, true)) return@launch
                         try {
-                            populateInitialData(database)
+                            if (database.accountDao().getCount() == 0) {
+                                populateInitialData(database)
+                            }
+                            metaPrefs.edit().putBoolean(KEY_INITIAL_SEED_COMPLETED, true).apply()
                         } catch (e: Exception) {
                             e.printStackTrace()
-                        }
-                    }
-                }
-            }
-
-            override fun onDestructiveMigration(db: SupportSQLiteDatabase) {
-                super.onDestructiveMigration(db)
-                INSTANCE?.let { database ->
-                    databaseScope.launch {
-                        try {
-                            populateInitialData(database)
-                        } catch (e: Exception) {
-                            e.printStackTrace()
+                        } finally {
+                            seedInProgress.set(false)
                         }
                     }
                 }
@@ -458,16 +629,21 @@ abstract class AppDatabase : RoomDatabase() {
                 super.onOpen(db)
                 INSTANCE?.let { database ->
                     databaseScope.launch {
+                        if (metaPrefs.getBoolean(KEY_INITIAL_SEED_COMPLETED, false)) return@launch
+                        if (!seedInProgress.compareAndSet(false, true)) return@launch
                         try {
-                            if (database.allocationGroupDao().getCount() == 0) {
+                            val existingAccounts = database.accountDao().getCount()
+                            val existingGroups = database.allocationGroupDao().getCount()
+                            if (existingAccounts == 0 && existingGroups == 0) {
+                                populateInitialData(database)
+                            } else if (existingGroups == 0) {
                                 populateDefaultAllocationGroups(database)
                             }
-                            if (database.accountDao().getCount() == 0) {
-                                database.accountDao().insertAccounts(PageSampleData.getDefaultAccounts())
-                                database.transactionDao().insertTransactions(PageSampleData.getSampleTransactions())
-                            }
+                            metaPrefs.edit().putBoolean(KEY_INITIAL_SEED_COMPLETED, true).apply()
                         } catch (e: Exception) {
                             e.printStackTrace()
+                        } finally {
+                            seedInProgress.set(false)
                         }
                     }
                 }
@@ -944,7 +1120,6 @@ abstract class AppDatabase : RoomDatabase() {
                     currency = "TZS",
                     category = "Home Utilities",
                     subcategory = "Internet & Mobile",
-                    expenseGroup = "Career",
                     recurrenceType = "MONTHLY",
                     customIntervalDays = 30,
                     nextDueDateMillis = internetDue,
@@ -960,7 +1135,6 @@ abstract class AppDatabase : RoomDatabase() {
                     currency = "TZS",
                     category = "Home Utilities",
                     subcategory = "Rent & Housing",
-                    expenseGroup = "Family",
                     recurrenceType = "MONTHLY",
                     customIntervalDays = 30,
                     nextDueDateMillis = rentDue,
@@ -976,7 +1150,6 @@ abstract class AppDatabase : RoomDatabase() {
                     currency = "TZS",
                     category = "Home Utilities",
                     subcategory = "Water & Trash",
-                    expenseGroup = "Family",
                     recurrenceType = "MONTHLY",
                     customIntervalDays = 30,
                     nextDueDateMillis = waterDue,

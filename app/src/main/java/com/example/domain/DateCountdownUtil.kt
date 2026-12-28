@@ -11,9 +11,11 @@ import java.util.TimeZone
  * user's phone local time zone (TimeZone.getDefault()).
  *
  * Ensures day transitions at midnight strictly change the countdown
- * by 1 calendar day based on the user's device clock.
+ * by 1 calendar day based on the user's device clock, including across DST transitions.
  */
 object DateCountdownUtil {
+
+    private const val MILLIS_PER_DAY = 86_400_000.0
 
     /**
      * Calculates the exact integer difference in calendar days between today (at midnight)
@@ -46,7 +48,7 @@ object DateCountdownUtil {
         }
 
         val diffMillis = targetCal.timeInMillis - todayCal.timeInMillis
-        return (diffMillis / (1000L * 60 * 60 * 24)).toInt()
+        return Math.round(diffMillis.toDouble() / MILLIS_PER_DAY).toInt()
     }
 
     /**

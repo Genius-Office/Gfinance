@@ -10,46 +10,119 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.local.AppDatabase
+import com.example.domain.EntryReminderConfig
 import com.example.domain.EntryReminderPreferences
+import com.example.domain.ReminderFrequency
 import com.example.ui.QuickEntryActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.util.Calendar
 
 /**
  * BroadcastReceiver triggered by AlarmManager to remind the user to record/fill their financial entries.
+ * Uses goAsync() + Dispatchers.IO to avoid main-thread DB ANRs, honors weekend and sound/vibration
+ * preferences, and ALWAYS reschedules the next occurrence when enabled.
  */
 class EntryReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
-        val prefs = EntryReminderPreferences(context)
-        val config = prefs.loadConfig()
+        val pendingResult = goAsync()
+        val isTestReminder = intent?.getBooleanExtra(
+            EntryReminderPreferences.EXTRA_IS_TEST_REMINDER,
+            false
+        ) == true
 
-        // If reminder is disabled, do not fire notification
-        if (!config.isEnabled) return
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            val prefs = EntryReminderPreferences(context.applicationContext)
+            var shouldReschedule = false
+            try {
+                val config = prefs.loadConfig()
 
-        // If user already logged entries today and "remind only if no entries today" is active,
-        // we can still remind or notify unless they turned on that filter.
-        if (config.remindOnlyIfNoEntriesToday && prefs.hasEntriesLoggedToday()) {
-            return
+                // If reminder is disabled (and not a manual test), do not notify or reschedule
+                if (!config.isEnabled && !isTestReminder) {
+                    return@launch
+                }
+
+                shouldReschedule = config.isEnabled
+
+                // Honor weekend reminder toggle & WEEKDAYS frequency (unless manual test or WEEKLY Sunday)
+                if (!isTestReminder && config.frequency != ReminderFrequency.WEEKLY) {
+                    val dayOfWeek = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+                    val isWeekend = dayOfWeek == Calendar.SATURDAY || dayOfWeek == Calendar.SUNDAY
+                    if (isWeekend && (!config.enableWeekendReminders || config.frequency == ReminderFrequency.WEEKDAYS)) {
+                        return@launch
+                    }
+                }
+
+                // Honor "remind only if no entries logged today" without blocking the main thread
+                if (!isTestReminder && config.remindOnlyIfNoEntriesToday) {
+                    val startOfToday = Calendar.getInstance().apply {
+                        set(Calendar.HOUR_OF_DAY, 0)
+                        set(Calendar.MINUTE, 0)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }.timeInMillis
+
+                    val db = AppDatabase.getDatabase(context.applicationContext)
+                    val hasEntriesToday = db.transactionDao().hasTransactionSince(startOfToday)
+                    if (hasEntriesToday) {
+                        return@launch
+                    }
+                }
+
+                sendReminderNotification(context.applicationContext, config)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            } finally {
+                // ALWAYS reschedule the next reminder when enabled, even if skipped today
+                if (shouldReschedule) {
+                    try {
+                        prefs.scheduleReminder()
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                }
+                pendingResult.finish()
+            }
         }
-
-        sendReminderNotification(context, config.customMessage)
-
-        // Reschedule next occurrence (e.g. next day)
-        prefs.scheduleReminder()
     }
 
-    private fun sendReminderNotification(context: Context, customMessage: String) {
-        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val channelId = "daily_entry_reminders_channel"
+    private fun sendReminderNotification(context: Context, config: EntryReminderConfig) {
+        val notificationManager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+
+        val playAlert = config.playSoundAndVibrate
+        val channelId = if (playAlert) {
+            "daily_entry_reminders_channel_alert"
+        } else {
+            "daily_entry_reminders_channel_silent"
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId,
-                "Daily Entry Reminders",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Reminds you to record and track your daily transactions and financial entries"
-                enableVibration(true)
-                setShowBadge(true)
+            val channel = if (playAlert) {
+                NotificationChannel(
+                    channelId,
+                    "Daily Entry Reminders",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Reminds you to record and track your daily transactions and financial entries"
+                    enableVibration(true)
+                    setShowBadge(true)
+                }
+            } else {
+                NotificationChannel(
+                    channelId,
+                    "Daily Entry Reminders (Silent)",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Silent reminders to record your daily transactions"
+                    enableVibration(false)
+                    setSound(null, null)
+                    setShowBadge(true)
+                }
             }
             notificationManager.createNotificationChannel(channel)
         }
@@ -77,32 +150,41 @@ class EntryReminderReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val messageText = customMessage.ifBlank {
+        val messageText = config.customMessage.ifBlank {
             "Don't forget to log your income and expenses for today to keep your finances and budget accurate!"
         }
 
-        val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("📝 Time to Log Your Daily Entries!")
+        val builder = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_stat_gfinance)
+            .setContentTitle("Time to Log Your Daily Entries")
             .setContentText(messageText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(
-                "$messageText\n\nTap below to quickly record any cash, card, bank, or mobile money transactions."
-            ))
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "$messageText\n\nTap below to quickly record any cash, card, bank, or mobile money transactions."
+                )
+            )
             .setContentIntent(mainPendingIntent)
             .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(
+                if (playAlert) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW
+            )
             .addAction(
-                R.mipmap.ic_launcher,
-                "⚡ Quick Entry",
+                R.drawable.ic_stat_gfinance,
+                "Quick Entry",
                 quickPendingIntent
             )
             .addAction(
-                R.mipmap.ic_launcher,
+                R.drawable.ic_stat_gfinance,
                 "Open App",
                 mainPendingIntent
             )
-            .build()
 
-        notificationManager.notify(7001, notification)
+        if (!playAlert) {
+            builder.setSilent(true)
+            builder.setSound(null)
+            builder.setVibrate(null)
+        }
+
+        notificationManager.notify(7001, builder.build())
     }
 }

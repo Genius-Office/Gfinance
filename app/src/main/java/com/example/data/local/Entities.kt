@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -85,7 +86,10 @@ data class AccountEntity(
     val description: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
-    val sourceId: String? = null
+    val sourceId: String? = null,
+    val phoneNumbersCsv: String = "",
+    val accountNumbersCsv: String = "",
+    val smsSenderIdsCsv: String = ""
 )
 
 @Entity(
@@ -121,7 +125,18 @@ data class TransactionEntity(
     val status: String = "COMPLETED",
     val sourceId: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val receiptPath: String? = null,
+    val needsCheck: Boolean = false,
+    val checkNote: String = "",
+    val referenceCode: String = "",
+    val provider: String = "",
+    val balanceAfter: Double? = null,
+    val balanceGap: Double? = null,
+    val counterpartyName: String = "",
+    val counterpartyNumber: String = "",
+    val possibleDuplicateOf: Long? = null,
+    val confidence: Double = 1.0
 )
 
 @Entity(
@@ -191,7 +206,18 @@ data class AllocationGroupEntity(
     val notes: String = ""
 )
 
-@Entity(tableName = "allocation_subdivisions")
+@Entity(
+    tableName = "allocation_subdivisions",
+    foreignKeys = [
+        ForeignKey(
+            entity = AllocationGroupEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["groupId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["groupId"])]
+)
 data class AllocationSubdivisionEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -213,7 +239,10 @@ data class TransferRateGuideEntity(
     val percentageRate: Double = 0.0
 )
 
-@Entity(tableName = "budgets")
+@Entity(
+    tableName = "budgets",
+    indices = [Index(value = ["monthYearKey"])]
+)
 data class BudgetEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -224,7 +253,10 @@ data class BudgetEntity(
     val alertThresholdPercent: Int = 80 // alert at 80%
 )
 
-@Entity(tableName = "goals")
+@Entity(
+    tableName = "goals",
+    indices = [Index(value = ["linkedAccountId", "isAchieved"])]
+)
 data class GoalEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -240,7 +272,18 @@ data class GoalEntity(
     val linkedAccountId: Long? = null
 )
 
-@Entity(tableName = "goal_subtasks")
+@Entity(
+    tableName = "goal_subtasks",
+    foreignKeys = [
+        ForeignKey(
+            entity = GoalEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["goalId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["goalId"])]
+)
 data class GoalSubTaskEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -251,7 +294,18 @@ data class GoalSubTaskEntity(
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "goal_trends")
+@Entity(
+    tableName = "goal_trends",
+    foreignKeys = [
+        ForeignKey(
+            entity = GoalEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["goalId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["goalId"])]
+)
 data class GoalTrendEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -280,7 +334,10 @@ data class HabitEntity(
     val repsLabel: String = "1 REP" // "1 REP", "2 REPS", "30 MINS", etc.
 )
 
-@Entity(tableName = "journal_notes")
+@Entity(
+    tableName = "journal_notes",
+    indices = [Index(value = ["tag", "dueDateMillis"])]
+)
 data class JournalNoteEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -305,7 +362,10 @@ data class UserFeedbackEntity(
     val timestampMillis: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "next_expenses")
+@Entity(
+    tableName = "next_expenses",
+    indices = [Index(value = ["nextDueDateMillis"])]
+)
 data class NextExpenseEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -314,7 +374,6 @@ data class NextExpenseEntity(
     val currency: String = "TZS",
     val category: String = "Home Utilities",
     val subcategory: String = "",
-    val expenseGroup: String = "Family", // e.g. "Family", "Career", "Social Life", "Health", "Related"
     val recurrenceType: String = "MONTHLY", // "MONTHLY", "NO_MONTHS", "CUSTOMIZABLE"
     val customIntervalDays: Int = 30, // For customizable frequency
     val nextDueDateMillis: Long = System.currentTimeMillis(),

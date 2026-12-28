@@ -10,9 +10,14 @@ import com.example.data.repository.FinanceRepository
 import com.example.domain.*
 import com.example.domain.backup.*
 import com.example.domain.backup.export.*
+import com.example.ui.theme.ThemePreference
 import com.example.widget.QuickEntryWidgetProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -69,16 +74,13 @@ enum class JournalSortOption(val displayName: String, val category: String) {
 }
 
 enum class NextExpenseSortOption(val displayName: String, val category: String) {
-    UP_NEXT("Up Next (Soonest Due)", "Up Next"),
-    FURTHEST_DUE("Up Next: Furthest Due", "Up Next"),
+    DEFAULT("Default (Due Date)", "Default"),
     AMOUNT_DESC("Amount: High to Low", "Amount"),
     AMOUNT_ASC("Amount: Low to High", "Amount"),
-    LETTER_AZ("Letter: A to Z", "Letter"),
-    LETTER_ZA("Letter: Z to A", "Letter"),
-    ENTRY_NEWEST("Entry: Newest First", "Entry"),
-    ENTRY_OLDEST("Entry: Oldest First", "Entry"),
-    RELATED_GROUP("Related: By Group & Category", "Related"),
-    RELATED_RECURRENCE("Related: By Recurrence Cycle", "Related")
+    DAYS_LEFT_ASC("Time Left: Soonest First", "Time Left"),
+    DAYS_LEFT_DESC("Time Left: Furthest First", "Time Left"),
+    TITLE_AZ("Title: A to Z", "Title"),
+    RECURRENCE("Recurrence Type", "Recurrence")
 }
 
 class FinanceViewModel(application: Application) : AndroidViewModel(application) {
@@ -94,6 +96,92 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     val isBackupBusy: StateFlow<Boolean> = unifiedBackupManager.isBusy
     val availableBackups: StateFlow<List<BackupItem>> = unifiedBackupManager.availableBackups
     val detectedCloudBackup: StateFlow<BackupItem?> = unifiedBackupManager.detectedCloudBackup
+    val isCloudAuthorized: StateFlow<Boolean> = unifiedBackupManager.isCloudAuthorized
+    val cloudSyncError: StateFlow<String?> = unifiedBackupManager.cloudSyncError
+    val hasBackupPassphrase: StateFlow<Boolean> = unifiedBackupManager.backupPassphraseHint
+
+    private val _backupOAuthClientId = MutableStateFlow(unifiedBackupManager.authManager.getOAuthClientId())
+    val backupOAuthClientId: StateFlow<String> = _backupOAuthClientId.asStateFlow()
+
+    fun setBackupOAuthClientId(clientId: String) {
+        unifiedBackupManager.authManager.setOAuthClientId(clientId)
+        _backupOAuthClientId.value = unifiedBackupManager.authManager.getOAuthClientId()
+        showMessage("OAuth Client ID saved")
+    }
+
+    fun setBackupPassphrase(passphrase: String?) {
+        unifiedBackupManager.setBackupPassphrase(passphrase)
+        showMessage(
+            if (passphrase.isNullOrBlank()) "Switched to automatic account-linked cloud encryption"
+            else "Custom AES-256-GCM recovery passphrase enabled"
+        )
+    }
+
+    fun buildGoogleDriveAuthUri(): Uri = unifiedBackupManager.authManager.buildAuthorizationIntentUri()
+
+    fun handleGoogleDriveAuthCallback(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = unifiedBackupManager.handleGoogleAuthCallback(uri)
+            res.onSuccess { email ->
+                val discovered = unifiedBackupManager.discoverCloudBackups()
+                withContext(Dispatchers.Main) {
+                    _googleDriveConfig.value = googleDriveBackupService.loadConfig()
+                    if (discovered.isNotEmpty()) {
+                        showMessage("Connected to $email — found ${discovered.size} cloud backup(s) ready to restore!")
+                    } else {
+                        showMessage("Google Drive connected as $email")
+                    }
+                }
+            }.onFailure { err ->
+                withContext(Dispatchers.Main) {
+                    showMessage("Google Drive sign-in failed: ${err.localizedMessage ?: "Unknown error"}")
+                }
+            }
+        }
+    }
+
+    fun disconnectGoogleDriveAccount() {
+        unifiedBackupManager.disconnectGoogleAccount()
+        _googleDriveConfig.value = googleDriveBackupService.loadConfig()
+        showMessage("Google Drive disconnected (Local-only backup active)")
+    }
+
+    fun discoverRemoteCloudBackups() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val found = unifiedBackupManager.discoverCloudBackups()
+            withContext(Dispatchers.Main) {
+                if (found.isNotEmpty()) {
+                    showMessage("Found ${found.size} encrypted cloud backup snapshot(s) in Google Drive!")
+                } else {
+                    val err = unifiedBackupManager.cloudSyncError.value
+                    showMessage(err ?: "No cloud backups found in your Google Drive app vault yet.")
+                }
+            }
+        }
+    }
+
+    fun performCloudBackupNow() {
+        performUnifiedBackup(destination = BackupDestination.GOOGLE_DRIVE, isAuto = false, isSilent = false)
+    }
+
+    // Theme Appearance Preference (System / Light / Dark)
+    private val themePrefsStore = application.getSharedPreferences("app_theme_prefs", Context.MODE_PRIVATE)
+    private val _themePreference = MutableStateFlow(
+        try {
+            ThemePreference.valueOf(
+                themePrefsStore.getString("theme_preference", ThemePreference.SYSTEM.name) ?: ThemePreference.SYSTEM.name
+            )
+        } catch (_: Exception) {
+            ThemePreference.SYSTEM
+        }
+    )
+    val themePreference: StateFlow<ThemePreference> = _themePreference.asStateFlow()
+
+    fun setThemePreference(pref: ThemePreference) {
+        _themePreference.value = pref
+        themePrefsStore.edit().putString("theme_preference", pref.name).apply()
+        showMessage("Appearance switched to ${pref.label}")
+    }
 
     // Storage Access Framework (SAF) Custom Export State
     private val _customExportState = MutableStateFlow<BackupExportState>(BackupExportState.Idle)
@@ -163,31 +251,37 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     private val _isDriveSyncing = MutableStateFlow(false)
     val isDriveSyncing: StateFlow<Boolean> = _isDriveSyncing.asStateFlow()
 
-    private val _driveBackupHistory = MutableStateFlow<List<File>>(googleDriveBackupService.getBackupFiles())
+    private val _driveBackupHistory = MutableStateFlow<List<File>>(emptyList())
     val driveBackupHistory: StateFlow<List<File>> = _driveBackupHistory.asStateFlow()
 
-    private val _detailedBackupHistory = MutableStateFlow<List<GoogleDriveBackupItem>>(googleDriveBackupService.getDetailedBackupHistory())
+    private val _detailedBackupHistory = MutableStateFlow<List<GoogleDriveBackupItem>>(emptyList())
     val detailedBackupHistory: StateFlow<List<GoogleDriveBackupItem>> = _detailedBackupHistory.asStateFlow()
 
     private val _detectedEmailBackup = MutableStateFlow<GoogleDriveBackupItem?>(null)
     val detectedEmailBackup: StateFlow<GoogleDriveBackupItem?> = _detectedEmailBackup.asStateFlow()
 
-    private val _previouslyUsedEmails = MutableStateFlow<List<String>>(googleDriveBackupService.getPreviouslyUsedEmails())
+    private val _previouslyUsedEmails = MutableStateFlow<List<String>>(emptyList())
     val previouslyUsedEmails: StateFlow<List<String>> = _previouslyUsedEmails.asStateFlow()
 
     fun checkEmailBackups(email: String) {
-        val backups = googleDriveBackupService.findBackupsForEmail(email)
-        _detectedEmailBackup.value = backups.firstOrNull()
+        viewModelScope.launch(Dispatchers.IO) {
+            val backups = googleDriveBackupService.findBackupsForEmail(email)
+            _detectedEmailBackup.value = backups.firstOrNull()
+        }
     }
 
     fun refreshUsedEmails() {
-        _previouslyUsedEmails.value = googleDriveBackupService.getPreviouslyUsedEmails()
+        viewModelScope.launch(Dispatchers.IO) {
+            _previouslyUsedEmails.value = googleDriveBackupService.getPreviouslyUsedEmails()
+        }
     }
 
     fun refreshDriveBackupHistory() {
-        _driveBackupHistory.value = googleDriveBackupService.getBackupFiles()
-        _detailedBackupHistory.value = googleDriveBackupService.getDetailedBackupHistory()
-        _previouslyUsedEmails.value = googleDriveBackupService.getPreviouslyUsedEmails()
+        viewModelScope.launch(Dispatchers.IO) {
+            _driveBackupHistory.value = googleDriveBackupService.getBackupFiles()
+            _detailedBackupHistory.value = googleDriveBackupService.getDetailedBackupHistory()
+            _previouslyUsedEmails.value = googleDriveBackupService.getPreviouslyUsedEmails()
+        }
     }
 
     private val _isUserCustomEvaluatorIncome = MutableStateFlow(false)
@@ -282,6 +376,16 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun setWidgetColorTheme(color: WidgetGreenColor) {
         updateWidgetConfig { copy(colorTheme = color) }
+    }
+
+    fun setWidgetCustomColor(colorHex: Long) {
+        val opaqueHex = (colorHex and 0x00FFFFFFL) or 0xFF000000L
+        updateWidgetConfig {
+            copy(
+                colorTheme = WidgetGreenColor.CUSTOM,
+                customColorHex = opaqueHex
+            )
+        }
     }
 
     fun setWidgetButtonSize(size: WidgetButtonSize) {
@@ -417,65 +521,314 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun addUserName(name: String) {
+        val clean = name.trim()
+        if (clean.isBlank()) return
+        updateSmsSensorConfig {
+            if (userNames.none { it.equals(clean, ignoreCase = true) }) copy(userNames = userNames + clean) else this
+        }
+        showMessage("Added '$clean' to your account names")
+    }
+
+    fun removeUserName(name: String) {
+        updateSmsSensorConfig {
+            copy(userNames = userNames.filterNot { it.equals(name, ignoreCase = true) })
+        }
+    }
+
+    fun addIncomeSource(source: String, categoryGroup: String = "") {
+        val clean = source.trim()
+        if (clean.isBlank()) return
+        updateSmsSensorConfig {
+            val updatedSources = if (incomeSources.none { it.equals(clean, ignoreCase = true) }) {
+                incomeSources + clean
+            } else incomeSources
+            val updatedGroups = if (categoryGroup.isNotBlank()) {
+                incomeSourceGroups + (clean.lowercase(Locale.ROOT) to categoryGroup.trim())
+            } else incomeSourceGroups
+            copy(incomeSources = updatedSources, incomeSourceGroups = updatedGroups)
+        }
+        showMessage("Added '$clean' to income sources")
+    }
+
+    fun removeIncomeSource(source: String) {
+        updateSmsSensorConfig {
+            copy(
+                incomeSources = incomeSources.filterNot { it.equals(source, ignoreCase = true) },
+                incomeSourceGroups = incomeSourceGroups.filterKeys { !it.equals(source, ignoreCase = true) }
+            )
+        }
+    }
+
+    fun removeMerchantMemory(key: String) {
+        updateSmsSensorConfig {
+            copy(merchantMemory = merchantMemory.filterKeys { !it.equals(key, ignoreCase = true) })
+        }
+    }
+
+    private fun buildLiveSmsContext(): Triple<List<SmsOwnAccount>, List<SmsRecentTransaction>, SmsCategoryCatalog> {
+        val ownAccounts = accounts.value.map { acc ->
+            SmsOwnAccount(
+                id = acc.id,
+                name = acc.name,
+                type = acc.type,
+                group = acc.group,
+                currency = acc.currency,
+                phoneNumbers = acc.phoneNumbersCsv.split(",").map { it.trim() }.filter { it.isNotBlank() },
+                accountNumbers = acc.accountNumbersCsv.split(",").map { it.trim() }.filter { it.isNotBlank() },
+                senderIds = acc.smsSenderIdsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() },
+                currentBalance = acc.currentBalance
+            )
+        }
+
+        val cutoff = System.currentTimeMillis() - 72L * 60L * 60L * 1000L
+        val dbRecent = transactions.value
+            .filter { it.dateMillis >= cutoff }
+            .map { tx ->
+                SmsRecentTransaction(
+                    id = tx.id,
+                    type = tx.type,
+                    amount = tx.amount,
+                    fee = tx.transferRateOrFee,
+                    currency = tx.currency,
+                    dateMillis = tx.dateMillis,
+                    referenceCode = tx.referenceCode,
+                    provider = tx.provider,
+                    fromAccountId = tx.fromAccountId,
+                    toAccountId = tx.toAccountId,
+                    counterpartyName = tx.counterpartyName,
+                    counterpartyNumber = tx.counterpartyNumber,
+                    balanceAfter = tx.balanceAfter,
+                    rawText = tx.rawSharedText ?: "",
+                    isPendingReview = false,
+                    title = tx.title,
+                    notes = tx.notes
+                )
+            }
+        val pendingRecent = smsSensorPrefs.loadPendingReviews().map { r ->
+            SmsRecentTransaction(
+                id = r.id,
+                type = r.type,
+                amount = r.amount,
+                fee = r.fee,
+                currency = r.currency,
+                dateMillis = r.dateMillis,
+                referenceCode = r.referenceCode,
+                provider = r.provider,
+                fromAccountId = r.fromAccountId,
+                toAccountId = r.toAccountId,
+                counterpartyName = r.counterpartyName,
+                counterpartyNumber = r.counterpartyNumber,
+                balanceAfter = r.balanceAfter,
+                rawText = r.rawSmsBody,
+                isPendingReview = true,
+                title = r.title,
+                notes = r.note
+            )
+        }
+
+        val expGroups = LinkedHashMap<String, List<String>>()
+        CategoryRegistry.expenseCategories.forEach { (k, v) -> expGroups[k] = v }
+        CategoryRegistry.otherCategories.forEach { (k, v) -> expGroups.putIfAbsent(k, v) }
+        val incGroups = LinkedHashMap<String, List<String>>()
+        CategoryRegistry.incomeCategories.forEach { (k, v) -> incGroups[k] = v }
+        customCategories.value.forEach { cc ->
+            val subs = cc.subcategoriesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
+            if (cc.type.equals("INCOME", ignoreCase = true)) {
+                incGroups[cc.name] = ((incGroups[cc.name] ?: emptyList()) + subs).distinct()
+            } else {
+                expGroups[cc.name] = ((expGroups[cc.name] ?: emptyList()) + subs).distinct()
+            }
+        }
+        return Triple(ownAccounts, dbRecent + pendingRecent, SmsCategoryCatalog(expGroups, incGroups))
+    }
+
     fun testParseSms(sender: String, smsBody: String): SmsDetectionResult {
         val baseCurr = baseCurrency.value
+        val (ownAccounts, recentTxs, catalog) = buildLiveSmsContext()
         return SmsTransactionParser.parseSms(
             senderAddress = sender,
             smsBody = smsBody,
             config = _smsSensorConfig.value,
-            fallbackCurrency = baseCurr
+            fallbackCurrency = baseCurr,
+            ownAccounts = ownAccounts,
+            recentTransactions = recentTxs,
+            categoryCatalog = catalog,
+            receivedAtMillis = System.currentTimeMillis()
+        )
+    }
+
+    fun parseSharedTextWithSmsEngine(
+        rawText: String,
+        senderAddress: String = "",
+        receivedAtMillis: Long = System.currentTimeMillis()
+    ): SmsDetectionResult {
+        val (ownAccounts, recentTxs, catalog) = buildLiveSmsContext()
+        val cfg = _smsSensorConfig.value.let {
+            if (senderAddress.isBlank()) it.copy(filterBySenders = false, filterByKeywords = false)
+            else it
+        }
+        return SmsTransactionParser.parseSms(
+            senderAddress = senderAddress,
+            smsBody = rawText,
+            config = cfg,
+            fallbackCurrency = baseCurrency.value,
+            ownAccounts = ownAccounts,
+            recentTransactions = recentTxs,
+            categoryCatalog = catalog,
+            receivedAtMillis = receivedAtMillis
         )
     }
 
     fun ingestAutoDetectedTransaction(result: SmsDetectionResult, rawSms: String) {
+        if (!result.isMatched || result.action == SmsParseAction.IGNORE) {
+            showMessage("SMS ignored: ${result.reason}")
+            return
+        }
         viewModelScope.launch {
             try {
                 val accs = accounts.value
-                var targetAccount = if (_smsSensorConfig.value.autoMatchSenderToAccount) {
-                    accs.find { acc ->
-                        val accNameLower = acc.name.lowercase(Locale.ROOT)
-                        val senderLower = result.senderAddress.lowercase(Locale.ROOT)
-                        accNameLower.contains(senderLower) || senderLower.contains(accNameLower)
+
+                if (result.action == SmsParseAction.MERGE && result.mergeWithId != null && result.mergeWithId > 0L) {
+                    val existing = repository.getTransactionById(result.mergeWithId)
+                    if (existing != null) {
+                        val mergedType = if (result.type.equals("TRANSFER", true) || existing.type.equals("TRANSFER", true)) "TRANSFER" else existing.type
+                        val mergedFrom = if (mergedType == "TRANSFER") (result.fromAccountId ?: existing.fromAccountId) else (existing.fromAccountId ?: result.fromAccountId)
+                        val mergedTo = if (mergedType == "TRANSFER") (result.toAccountId ?: existing.toAccountId) else (existing.toAccountId ?: result.toAccountId)
+                        val primaryAcc = accs.find { it.id == (mergedFrom ?: mergedTo) }
+                        val finalCurr = primaryAcc?.currency ?: existing.currency
+                        val incomingFee = if (result.currency.equals(finalCurr, true)) result.fee else CurrencyService.convert(result.fee, result.currency, finalCurr)
+                        val mergedTitle = if (mergedType == "TRANSFER" && mergedFrom != null && mergedTo != null) {
+                            "Transfer: ${accs.find { it.id == mergedFrom }?.name ?: "Account"} → ${accs.find { it.id == mergedTo }?.name ?: "Account"}"
+                        } else if (result.cleanTitle.length > existing.title.length) result.cleanTitle else existing.title
+                        val merged = existing.copy(
+                            title = mergedTitle,
+                            type = mergedType,
+                            fromAccountId = mergedFrom,
+                            toAccountId = mergedTo,
+                            transferRateOrFee = maxOf(existing.transferRateOrFee, incomingFee),
+                            counterpartyName = if (result.counterpartyName.length > existing.counterpartyName.length) result.counterpartyName else existing.counterpartyName,
+                            counterpartyNumber = existing.counterpartyNumber.ifBlank { result.counterpartyNumber },
+                            referenceCode = existing.referenceCode.ifBlank { result.referenceCode },
+                            provider = if (existing.provider.isBlank()) result.provider else existing.provider,
+                            balanceAfter = result.balanceAfter ?: existing.balanceAfter,
+                            balanceGap = result.balanceGap ?: existing.balanceGap,
+                            needsCheck = existing.needsCheck || result.needsCheck,
+                            checkNote = listOf(existing.checkNote, result.checkNote).filter { it.isNotBlank() }.distinct().joinToString("; "),
+                            rawSharedText = listOfNotNull(existing.rawSharedText, rawSms).distinct().joinToString("\n---\n"),
+                            notes = listOf(existing.notes, "Merged SMS: ${result.note.ifBlank { result.reason }}").filter { it.isNotBlank() }.joinToString(" | "),
+                            updatedAt = System.currentTimeMillis()
+                        )
+                        updateTransaction(merged)
+                        smsSensorPrefs.removePendingReviewByRawText(rawSms)
+                        showMessage("Merged with existing transaction (#${existing.id})")
+                        return@launch
                     }
-                } else null
-
-                if (targetAccount == null && _smsSensorConfig.value.defaultAccountId > 0) {
-                    targetAccount = accs.find { it.id == _smsSensorConfig.value.defaultAccountId }
-                }
-                if (targetAccount == null) {
-                    targetAccount = accs.firstOrNull()
                 }
 
-                val finalCurr = targetAccount?.currency ?: result.currency
+                val targetAccount = (result.fromAccountId ?: result.toAccountId)?.let { id -> accs.find { it.id == id } }
+                    ?: _smsSensorConfig.value.defaultAccountId.takeIf { it > 0 }?.let { id -> accs.find { it.id == id } }
+                    ?: accs.firstOrNull()
+
+                val finalFrom = when (result.type.uppercase(Locale.ROOT)) {
+                    "INCOME" -> null
+                    "TRANSFER" -> result.fromAccountId ?: targetAccount?.id
+                    else -> result.fromAccountId ?: targetAccount?.id
+                }
+                val finalTo = when (result.type.uppercase(Locale.ROOT)) {
+                    "EXPENSE" -> null
+                    "TRANSFER" -> result.toAccountId
+                    else -> result.toAccountId ?: targetAccount?.id
+                }
+                val primaryAcc = accs.find { it.id == (finalFrom ?: finalTo) } ?: targetAccount
+                val finalCurr = primaryAcc?.currency ?: result.currency
+                val convertedAmt = if (result.currency.equals(finalCurr, true)) result.amount else CurrencyService.convert(result.amount, result.currency, finalCurr)
+                val convertedFee = if (result.currency.equals(finalCurr, true)) result.fee else CurrencyService.convert(result.fee, result.currency, finalCurr)
+
+                val notes = listOfNotNull(
+                    result.note.takeIf { it.isNotBlank() },
+                    "SMS: ${result.senderAddress.ifBlank { result.provider }}",
+                    result.referenceCode.takeIf { it.isNotBlank() }?.let { "Ref: $it" },
+                    convertedFee.takeIf { it > 0 }?.let { "Fee: ${CurrencyService.format(it, finalCurr)}" },
+                    result.balanceGap?.takeIf { Math.abs(it) > 0.01 }?.let { "Balance gap: ${CurrencyService.format(it, finalCurr)}" },
+                    result.checkNote.takeIf { it.isNotBlank() }?.let { "Flag: $it" }
+                ).joinToString(" • ")
 
                 val tx = TransactionEntity(
-                    title = result.cleanTitle,
-                    amount = result.amount,
+                    title = result.cleanTitle.ifBlank { result.counterpartyName.ifBlank { result.senderAddress } },
+                    amount = convertedAmt,
                     currency = finalCurr,
-                    type = result.type,
-                    category = result.category,
-                    subcategory = if (result.counterpartyName.isNotBlank()) result.counterpartyName else "SMS Feed",
+                    type = result.type.uppercase(Locale.ROOT),
+                    category = result.category.ifBlank { "Others" },
+                    subcategory = result.subcategory.ifBlank { if (result.counterpartyName.isNotBlank()) result.counterpartyName else "SMS Feed" },
                     dateMillis = result.dateMillis,
-                    notes = "Auto-detected from SMS: ${result.senderAddress}. Ref: ${result.referenceCode}".trim(),
+                    notes = notes,
                     rawSharedText = rawSms,
                     isAutoParsed = true,
-                    fromAccountId = if (result.type == "EXPENSE") targetAccount?.id else null,
-                    toAccountId = if (result.type == "INCOME") targetAccount?.id else null
+                    fromAccountId = finalFrom,
+                    toAccountId = finalTo,
+                    transferRateOrFee = convertedFee,
+                    needsCheck = result.needsCheck,
+                    checkNote = result.checkNote,
+                    referenceCode = result.referenceCode,
+                    provider = result.provider,
+                    balanceAfter = result.balanceAfter,
+                    balanceGap = result.balanceGap,
+                    counterpartyName = result.counterpartyName,
+                    counterpartyNumber = result.counterpartyNumber,
+                    possibleDuplicateOf = result.possibleDuplicateOf,
+                    confidence = result.confidence
                 )
 
                 repository.insertTransaction(tx)
 
-                if (targetAccount != null) {
-                    val newBal = if (result.type == "EXPENSE") {
-                        targetAccount.currentBalance - result.amount
-                    } else {
-                        targetAccount.currentBalance + result.amount
+                when (tx.type) {
+                    "INCOME" -> {
+                        if (finalTo != null) {
+                            val acc = repository.getAccountById(finalTo)
+                            if (acc != null) {
+                                val delta = if (finalCurr.equals(acc.currency, true)) convertedAmt else CurrencyService.convert(convertedAmt, finalCurr, acc.currency)
+                                repository.updateAccount(acc.copy(currentBalance = acc.currentBalance + delta))
+                                syncAccountChangeToLinkedGoals(finalTo, delta, "Auto SMS income: ${tx.title}", tx.dateMillis)
+                            }
+                        }
                     }
-                    repository.updateAccount(targetAccount.copy(currentBalance = newBal))
+                    "EXPENSE" -> {
+                        if (finalFrom != null) {
+                            val acc = repository.getAccountById(finalFrom)
+                            if (acc != null) {
+                                val totalDebit = convertedAmt + convertedFee
+                                val delta = if (finalCurr.equals(acc.currency, true)) totalDebit else CurrencyService.convert(totalDebit, finalCurr, acc.currency)
+                                repository.updateAccount(acc.copy(currentBalance = acc.currentBalance - delta))
+                                syncAccountChangeToLinkedGoals(finalFrom, -delta, "Auto SMS expense: ${tx.title}", tx.dateMillis)
+                            }
+                        }
+                    }
+                    "TRANSFER" -> {
+                        if (finalFrom != null) {
+                            val acc = repository.getAccountById(finalFrom)
+                            if (acc != null) {
+                                val totalDebit = convertedAmt + convertedFee
+                                val delta = if (finalCurr.equals(acc.currency, true)) totalDebit else CurrencyService.convert(totalDebit, finalCurr, acc.currency)
+                                repository.updateAccount(acc.copy(currentBalance = acc.currentBalance - delta))
+                                syncAccountChangeToLinkedGoals(finalFrom, -delta, "Auto SMS transfer out: ${tx.title}", tx.dateMillis)
+                            }
+                        }
+                        if (finalTo != null) {
+                            val acc = repository.getAccountById(finalTo)
+                            if (acc != null) {
+                                val delta = if (finalCurr.equals(acc.currency, true)) convertedAmt else CurrencyService.convert(convertedAmt, finalCurr, acc.currency)
+                                repository.updateAccount(acc.copy(currentBalance = acc.currentBalance + delta))
+                                syncAccountChangeToLinkedGoals(finalTo, delta, "Auto SMS transfer in: ${tx.title}", tx.dateMillis)
+                            }
+                        }
+                    }
                 }
 
-                val formatted = CurrencyService.formatDisplayAmount(result.amount, finalCurr)
-                showMessage("⚡ Auto-Entry ingested: $formatted (${result.cleanTitle})")
+                smsSensorPrefs.removePendingReviewByRawText(rawSms)
+                val formatted = CurrencyService.formatDisplayAmount(convertedAmt, finalCurr)
+                val flag = if (result.needsCheck) "🔴" else "🟢"
+                showMessage("$flag Auto-Entry saved: $formatted (${tx.title})")
             } catch (e: Exception) {
                 showMessage("Failed to ingest auto-entry: ${e.localizedMessage}")
             }
@@ -511,14 +864,45 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     rawSharedText = if (newDescription.isNotBlank()) newDescription else existing.rawSharedText,
                     fromAccountId = if (newType == "INCOME") null else effectiveFromAccount,
                     toAccountId = if (newType == "EXPENSE") null else effectiveToAccount,
-                    isAutoParsed = keepAutoBadge
+                    isAutoParsed = keepAutoBadge,
+                    needsCheck = false,
+                    checkNote = "",
+                    updatedAt = System.currentTimeMillis()
                 )
                 updateTransaction(updated)
-                showMessage("Auto entry corrected and verified!")
+
+                // Save MERCHANT_MEMORY whenever user confirms/corrects a detected record
+                val merchantCandidate = existing.counterpartyName.ifBlank { newTitle }
+                val normKey = SmsTransactionParser.normalizeMerchantKey(merchantCandidate)
+                if (normKey.isNotBlank() && newCategory.isNotBlank() && !newType.equals("TRANSFER", ignoreCase = true)) {
+                    smsSensorPrefs.saveMerchantMemory(normKey, newCategory)
+                    _smsSensorConfig.value = _smsSensorConfig.value.copy(
+                        merchantMemory = _smsSensorConfig.value.merchantMemory + (normKey to newCategory)
+                    )
+                }
+
+                showMessage("Auto entry verified & flag cleared!")
             } catch (e: Exception) {
                 showMessage("Error updating transaction: ${e.localizedMessage}")
             }
         }
+    }
+
+    fun saveMerchantMemoryForEntry(merchantName: String, category: String) {
+        val normKey = SmsTransactionParser.normalizeMerchantKey(merchantName)
+        if (normKey.isBlank() || category.isBlank()) return
+        smsSensorPrefs.saveMerchantMemory(normKey, category)
+        _smsSensorConfig.value = _smsSensorConfig.value.copy(
+            merchantMemory = _smsSensorConfig.value.merchantMemory + (normKey to category)
+        )
+    }
+
+    fun dismissPendingSmsReview(reviewId: Long) {
+        smsSensorPrefs.removePendingReview(reviewId)
+    }
+
+    fun dismissPendingSmsReviewByRawText(rawText: String) {
+        smsSensorPrefs.removePendingReviewByRawText(rawText)
     }
 
     fun toggleAppMode() {
@@ -546,27 +930,41 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         _syncAnimationEvent.value = null
     }
 
-    // Journal Sorting & Customization
-    private val _journalSortOption = MutableStateFlow(JournalSortOption.DEFAULT)
+    // Journal & Next Expense Sorting & Customization (Persisted)
+    private val sortPrefsStore = application.getSharedPreferences("sort_order_prefs", Context.MODE_PRIVATE)
+
+    private val _journalSortOption = MutableStateFlow(
+        try {
+            JournalSortOption.valueOf(
+                sortPrefsStore.getString("journal_sort_option", JournalSortOption.DEFAULT.name)
+                    ?: JournalSortOption.DEFAULT.name
+            )
+        } catch (_: Exception) {
+            JournalSortOption.DEFAULT
+        }
+    )
     val journalSortOption: StateFlow<JournalSortOption> = _journalSortOption.asStateFlow()
 
     fun setJournalSortOption(option: JournalSortOption) {
         _journalSortOption.value = option
+        sortPrefsStore.edit().putString("journal_sort_option", option.name).apply()
     }
 
-    // Next Expense Sorting, Group Filtering & Customization
-    private val _nextExpenseSortOption = MutableStateFlow(NextExpenseSortOption.UP_NEXT)
+    private val _nextExpenseSortOption = MutableStateFlow(
+        try {
+            NextExpenseSortOption.valueOf(
+                sortPrefsStore.getString("next_expense_sort_option", NextExpenseSortOption.DEFAULT.name)
+                    ?: NextExpenseSortOption.DEFAULT.name
+            )
+        } catch (_: Exception) {
+            NextExpenseSortOption.DEFAULT
+        }
+    )
     val nextExpenseSortOption: StateFlow<NextExpenseSortOption> = _nextExpenseSortOption.asStateFlow()
 
     fun setNextExpenseSortOption(option: NextExpenseSortOption) {
         _nextExpenseSortOption.value = option
-    }
-
-    private val _selectedNextExpenseGroupFilter = MutableStateFlow(com.example.domain.NextExpenseOrganizer.FILTER_ALL)
-    val selectedNextExpenseGroupFilter: StateFlow<String> = _selectedNextExpenseGroupFilter.asStateFlow()
-
-    fun setSelectedNextExpenseGroupFilter(group: String) {
-        _selectedNextExpenseGroupFilter.value = group.ifBlank { com.example.domain.NextExpenseOrganizer.FILTER_ALL }
+        sortPrefsStore.edit().putString("next_expense_sort_option", option.name).apply()
     }
 
     // Allocation Strategy Frameworks Persistence & Management
@@ -780,7 +1178,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     val allocationGroupsWithSubdivisions: StateFlow<List<AllocationGroupWithSubdivisions>> =
         combine(allocationGroups, allocationSubdivisions) { groups, subs ->
-            val distinctGroups = groups.distinctBy { it.name.trim().lowercase() }.take(2)
+            val distinctGroups = groups.distinctBy { it.name.trim().lowercase() }
             distinctGroups.map { group ->
                 AllocationGroupWithSubdivisions(
                     group = group,
@@ -808,18 +1206,15 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         LanguageService.initialize(application)
-        viewModelScope.launch {
+        CurrencyService.initialize(application)
+        // Deduplicate ONLY exact duplicate allocation group names (never delete valid 3rd/4th groups!)
+        viewModelScope.launch(Dispatchers.IO) {
             repository.allAllocationGroups.collect { groups ->
-                val oldSavingsGroup = groups.find { it.name == "Wealth & Savings Acceleration" }
-                if (oldSavingsGroup != null) {
-                    repository.deleteAllocationGroup(oldSavingsGroup)
-                }
-                // Prune duplicate groups with identical names, keeping strictly 2 canonical groups
                 val seenNames = mutableSetOf<String>()
                 val duplicatesToDelete = mutableListOf<AllocationGroupEntity>()
                 for (grp in groups) {
                     val key = grp.name.trim().lowercase()
-                    if (key in seenNames || seenNames.size >= 2) {
+                    if (key in seenNames) {
                         duplicatesToDelete.add(grp)
                     } else {
                         seenNames.add(key)
@@ -841,14 +1236,20 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             _driveBackupHistory.value = googleDriveBackupService.getBackupFiles()
+            _detailedBackupHistory.value = googleDriveBackupService.getDetailedBackupHistory()
+            _previouslyUsedEmails.value = googleDriveBackupService.getPreviouslyUsedEmails()
             unifiedBackupManager.refreshBackups()
+            val cfg = unifiedBackupManager.config.value
+            if (cfg.isAutoBackupEnabled) {
+                BackupSyncScheduler.schedulePeriodicBackup(application, cfg.autoFrequency)
+            }
             if (unifiedBackupManager.isAutoBackupDue()) {
                 performUnifiedBackup(isAuto = true, isSilent = true)
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             try {
                 val rawTxs = repository.getAllTransactionsList()
                 val rawAccs = repository.getAllAccountsList()
@@ -986,13 +1387,23 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
         root.put("unifiedBackupConfig", bkpJson)
 
-        // SMS sensor & Widget & Custom Words
+        // SMS sensor & Widget & Custom Words & Reminders & Visual Evaluator & Ordering & Theme/Animations
+        root.put("animationsEnabled", _isAnimationsEnabled.value)
+        root.put("themePreference", _themePreference.value.name)
+        root.put("journalSortOption", _journalSortOption.value.name)
+        root.put("nextExpenseSortOption", _nextExpenseSortOption.value.name)
+        root.put("accountOrderIds", _accountOrderIds.value.joinToString(","))
+        root.put("accountGroupOrder", _accountGroupOrder.value.joinToString(","))
+        root.put("expenseGroupsJson", ExpenseGroup.encodeGroups(_expenseGroups.value))
+        root.put("expenseCategoryGroupMapJson", ExpenseGroup.encodeCategoryMap(_expenseCategoryGroupMap.value))
+
         try {
             val smsPrefs = SmsSensorPreferences(getApplication()).loadConfig()
             val smsJson = org.json.JSONObject().apply {
                 put("isEnabled", smsPrefs.isEnabled)
                 put("directAutoAdd", smsPrefs.directAutoAdd)
                 put("filterBySenders", smsPrefs.filterBySenders)
+                put("filterByKeywords", smsPrefs.filterByKeywords)
                 put("allowedSenders", org.json.JSONArray(smsPrefs.allowedSenders))
                 put("incomeKeywords", org.json.JSONArray(smsPrefs.incomeKeywords))
                 put("expenseKeywords", org.json.JSONArray(smsPrefs.expenseKeywords))
@@ -1002,6 +1413,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 put("autoMatchSender", smsPrefs.autoMatchSenderToAccount)
                 put("minAmount", smsPrefs.minAmountThreshold)
                 put("notify", smsPrefs.notifyOnDetection)
+                put("userNames", org.json.JSONArray(smsPrefs.userNames))
+                put("incomeSources", org.json.JSONArray(smsPrefs.incomeSources))
+                put("incomeSourceGroups", org.json.JSONObject(smsPrefs.incomeSourceGroups))
+                put("merchantMemory", org.json.JSONObject(smsPrefs.merchantMemory))
             }
             root.put("smsSensorConfig", smsJson)
         } catch (_: Exception) {}
@@ -1014,6 +1429,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 put("transparencyPercent", widgetConfig.transparencyPercent)
                 put("selectedIconId", widgetConfig.selectedIconId)
                 put("colorTheme", widgetConfig.colorTheme.name)
+                put("customColorHex", widgetConfig.customColorHex)
                 put("buttonSize", widgetConfig.buttonSize.name)
                 put("defaultAccountId", widgetConfig.defaultAccountId)
                 put("defaultAccountName", widgetConfig.defaultAccountName)
@@ -1026,6 +1442,38 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 put("useDefaultNote", widgetConfig.useDefaultNote)
             }
             root.put("widgetConfig", widgetJson)
+        } catch (_: Exception) {}
+
+        try {
+            val remPrefs = EntryReminderPreferences(getApplication()).loadConfig()
+            val remJson = org.json.JSONObject().apply {
+                put("isEnabled", remPrefs.isEnabled)
+                put("hourOfDay", remPrefs.hour)
+                put("minute", remPrefs.minute)
+                put("frequency", remPrefs.frequency.name)
+                put("remindOnlyIfNoEntriesToday", remPrefs.remindOnlyIfNoEntriesToday)
+                put("customMessage", remPrefs.customMessage)
+                put("playSoundAndVibrate", remPrefs.playSoundAndVibrate)
+                put("enableWeekendReminders", remPrefs.enableWeekendReminders)
+            }
+            root.put("entryReminderConfig", remJson)
+        } catch (_: Exception) {}
+
+        try {
+            val catOrderJson = org.json.JSONObject().apply {
+                put("expenseOrder", org.json.JSONArray(CategoryRegistry.getOrderedExpenseCategories(getApplication())))
+                put("incomeOrder", org.json.JSONArray(CategoryRegistry.getOrderedIncomeCategories(getApplication())))
+            }
+            root.put("categoryOrders", catOrderJson)
+        } catch (_: Exception) {}
+
+        try {
+            val customWords = DescriptionWordService.getCustomWords(getApplication())
+            val wordsJson = org.json.JSONObject()
+            customWords.forEach { (cat, words) ->
+                wordsJson.put(cat, org.json.JSONArray(words))
+            }
+            root.put("customDescriptionWords", wordsJson)
         } catch (_: Exception) {}
 
         return root.toString(2)
@@ -1042,6 +1490,28 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             if (root.has("appMode")) {
                 val modeStr = root.getString("appMode")
                 setAppMode(if (modeStr.equals("pro", ignoreCase = true)) AppMode.PRO else AppMode.LEARNER)
+            }
+            if (root.has("animationsEnabled")) {
+                val anim = root.optBoolean("animationsEnabled", true)
+                _isAnimationsEnabled.value = anim
+                animationPrefsStore.edit().putBoolean("animations_enabled", anim).apply()
+            }
+            if (root.has("themePreference")) {
+                try {
+                    val tp = ThemePreference.valueOf(root.getString("themePreference"))
+                    _themePreference.value = tp
+                    themePrefsStore.edit().putString("theme_preference", tp.name).apply()
+                } catch (_: Exception) {}
+            }
+            if (root.has("journalSortOption")) {
+                try {
+                    setJournalSortOption(JournalSortOption.valueOf(root.getString("journalSortOption")))
+                } catch (_: Exception) {}
+            }
+            if (root.has("nextExpenseSortOption")) {
+                try {
+                    setNextExpenseSortOption(NextExpenseSortOption.valueOf(root.getString("nextExpenseSortOption")))
+                } catch (_: Exception) {}
             }
             if (root.has("baseCurrency")) {
                 setBaseCurrency(root.getString("baseCurrency"))
@@ -1067,6 +1537,40 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     persistFrameworks(list)
                 }
             }
+            if (root.has("selectedFrameworkId")) {
+                val selId = root.optString("selectedFrameworkId", "")
+                val matched = _frameworks.value.find { it.id == selId }
+                if (matched != null) {
+                    _allocationPlan.value = _allocationPlan.value.copy(selectedFramework = matched)
+                    persistSelectedFrameworkId(matched.id)
+                }
+            }
+            if (root.has("accountOrderIds")) {
+                val ids = root.optString("accountOrderIds", "")
+                    .split(",").mapNotNull { it.trim().toLongOrNull() }
+                if (ids.isNotEmpty()) updateAccountOrder(ids)
+            }
+            if (root.has("accountGroupOrder")) {
+                val grps = root.optString("accountGroupOrder", "")
+                    .split(",").map { it.trim() }.filter { it.isNotBlank() }
+                if (grps.isNotEmpty()) updateAccountGroupOrder(grps)
+            }
+            if (root.has("expenseGroupsJson")) {
+                val rawGroups = root.optString("expenseGroupsJson", "")
+                if (rawGroups.isNotBlank()) {
+                    val decoded = ExpenseGroup.decodeGroups(rawGroups)
+                    _expenseGroups.value = decoded
+                    evaluatorPrefs.edit().putString("expense_groups", rawGroups).apply()
+                }
+            }
+            if (root.has("expenseCategoryGroupMapJson")) {
+                val rawMap = root.optString("expenseCategoryGroupMapJson", "")
+                if (rawMap.isNotBlank()) {
+                    val decoded = ExpenseGroup.decodeCategoryMap(rawMap)
+                    _expenseCategoryGroupMap.value = decoded
+                    evaluatorPrefs.edit().putString("category_group_map", rawMap).apply()
+                }
+            }
             if (root.has("dashboardPreferences")) {
                 val p = root.getJSONObject("dashboardPreferences")
                 updatePreferences {
@@ -1088,8 +1592,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 val enabled = d.optBoolean("isEnabled", false)
                 val freqStr = d.optString("frequency", BackupFrequency.DAILY.name)
                 val folderName = d.optString("folderName", "GFinance_Backups")
+                val maxRet = d.optInt("maxRetentionCount", 10)
                 val freq = try { BackupFrequency.valueOf(freqStr) } catch (_: Exception) { BackupFrequency.DAILY }
-                updateGoogleDriveConfig(email, enabled, freq, folderName)
+                updateGoogleDriveConfig(email, enabled, freq, folderName, maxRet)
             }
             if (root.has("unifiedBackupConfig")) {
                 val u = root.getJSONObject("unifiedBackupConfig")
@@ -1099,47 +1604,124 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 val freqStr = u.optString("autoFrequency", BackupFrequency.DAILY.name)
                 val freq = try { BackupFrequency.valueOf(freqStr) } catch (_: Exception) { BackupFrequency.DAILY }
                 val folder = u.optString("driveFolderName", "GFinance_Backups")
-                val email = u.optString("googleAccountEmail", "")
+                val maxRet = u.optInt("maxRetentionCount", 10)
                 unifiedBackupManager.updateConfig(
                     preferredDestination = dest,
                     isAutoBackupEnabled = auto,
                     autoFrequency = freq,
-                    driveFolderName = folder
+                    driveFolderName = folder,
+                    maxRetentionCount = maxRet
                 )
-                if (email.isNotBlank()) {
-                    unifiedBackupManager.connectGoogleAccount(email)
-                }
             }
             if (root.has("smsSensorConfig")) {
                 try {
                     val s = root.getJSONObject("smsSensorConfig")
-                    val cur = SmsSensorPreferences(getApplication()).loadConfig()
-                    val updated = cur.copy(
-                        isEnabled = s.optBoolean("isEnabled", cur.isEnabled),
-                        directAutoAdd = s.optBoolean("directAutoAdd", cur.directAutoAdd),
-                        filterBySenders = s.optBoolean("filterBySenders", cur.filterBySenders),
-                        autoMatchSenderToAccount = s.optBoolean("autoMatchSender", cur.autoMatchSenderToAccount),
-                        minAmountThreshold = s.optDouble("minAmount", cur.minAmountThreshold),
-                        notifyOnDetection = s.optBoolean("notify", cur.notifyOnDetection)
-                    )
-                    SmsSensorPreferences(getApplication()).saveConfig(updated)
+                    fun jsonStringList(key: String, fallback: List<String>): List<String> {
+                        val arr = s.optJSONArray(key) ?: return fallback
+                        return (0 until arr.length()).mapNotNull { idx -> arr.optString(idx)?.takeIf { it.isNotBlank() } }
+                    }
+                    fun jsonStringMap(key: String, fallback: Map<String, String>): Map<String, String> {
+                        val obj = s.optJSONObject(key) ?: return fallback
+                        val map = linkedMapOf<String, String>()
+                        val keys = obj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            val v = obj.optString(k, "")
+                            if (k.isNotBlank() && v.isNotBlank()) map[k] = v
+                        }
+                        return map
+                    }
+                    updateSmsSensorConfig {
+                        copy(
+                            isEnabled = s.optBoolean("isEnabled", isEnabled),
+                            directAutoAdd = s.optBoolean("directAutoAdd", directAutoAdd),
+                            filterBySenders = s.optBoolean("filterBySenders", filterBySenders),
+                            filterByKeywords = s.optBoolean("filterByKeywords", filterByKeywords),
+                            allowedSenders = jsonStringList("allowedSenders", allowedSenders),
+                            incomeKeywords = jsonStringList("incomeKeywords", incomeKeywords),
+                            expenseKeywords = jsonStringList("expenseKeywords", expenseKeywords),
+                            customRequiredKeywords = jsonStringList("customRequiredKeywords", customRequiredKeywords),
+                            userNames = jsonStringList("userNames", userNames),
+                            incomeSources = jsonStringList("incomeSources", incomeSources),
+                            incomeSourceGroups = jsonStringMap("incomeSourceGroups", incomeSourceGroups),
+                            merchantMemory = jsonStringMap("merchantMemory", merchantMemory),
+                            defaultAccountId = s.optLong("defaultAccountId", defaultAccountId),
+                            defaultAccountName = s.optString("defaultAccountName", defaultAccountName),
+                            autoMatchSenderToAccount = s.optBoolean("autoMatchSender", autoMatchSenderToAccount),
+                            minAmountThreshold = s.optDouble("minAmount", minAmountThreshold),
+                            notifyOnDetection = s.optBoolean("notify", notifyOnDetection)
+                        )
+                    }
                 } catch (_: Exception) {}
             }
             if (root.has("widgetConfig")) {
                 try {
                     val w = root.getJSONObject("widgetConfig")
-                    val cur = WidgetPreferences(getApplication()).loadConfig()
+                    updateWidgetConfig {
+                        copy(
+                            isEnabled = w.optBoolean("isEnabled", isEnabled),
+                            showInAppFloatingButton = w.optBoolean("showInAppFloatingButton", showInAppFloatingButton),
+                            transparencyPercent = w.optInt("transparencyPercent", transparencyPercent),
+                            selectedIconId = w.optString("selectedIconId", selectedIconId),
+                            colorTheme = try { WidgetGreenColor.valueOf(w.optString("colorTheme", colorTheme.name)) } catch (_: Exception) { colorTheme },
+                            customColorHex = (w.optLong("customColorHex", customColorHex) and 0x00FFFFFFL) or 0xFF000000L,
+                            buttonSize = try { WidgetButtonSize.valueOf(w.optString("buttonSize", buttonSize.name)) } catch (_: Exception) { buttonSize },
+                            defaultAccountId = w.optLong("defaultAccountId", defaultAccountId),
+                            defaultAccountName = w.optString("defaultAccountName", defaultAccountName),
+                            defaultCategoryId = w.optLong("defaultCategoryId", defaultCategoryId),
+                            defaultCategoryName = w.optString("defaultCategoryName", defaultCategoryName),
+                            defaultEntryType = w.optString("defaultEntryType", defaultEntryType),
+                            showQuickAmountPresets = w.optBoolean("showQuickAmountPresets", showQuickAmountPresets),
+                            enableHapticFeedback = w.optBoolean("enableHapticFeedback", enableHapticFeedback),
+                            defaultNote = w.optString("defaultNote", defaultNote),
+                            useDefaultNote = w.optBoolean("useDefaultNote", useDefaultNote)
+                        )
+                    }
+                } catch (_: Exception) {}
+            }
+            if (root.has("entryReminderConfig")) {
+                try {
+                    val r = root.getJSONObject("entryReminderConfig")
+                    val remPrefs = EntryReminderPreferences(getApplication())
+                    val cur = remPrefs.loadConfig()
+                    val freq = try { ReminderFrequency.valueOf(r.optString("frequency", cur.frequency.name)) } catch (_: Exception) { cur.frequency }
                     val updated = cur.copy(
-                        isEnabled = w.optBoolean("isEnabled", cur.isEnabled),
-                        showInAppFloatingButton = w.optBoolean("showInAppFloatingButton", cur.showInAppFloatingButton),
-                        transparencyPercent = w.optInt("transparencyPercent", cur.transparencyPercent),
-                        defaultEntryType = w.optString("defaultEntryType", cur.defaultEntryType),
-                        showQuickAmountPresets = w.optBoolean("showQuickAmountPresets", cur.showQuickAmountPresets),
-                        enableHapticFeedback = w.optBoolean("enableHapticFeedback", cur.enableHapticFeedback),
-                        defaultNote = w.optString("defaultNote", cur.defaultNote),
-                        useDefaultNote = w.optBoolean("useDefaultNote", cur.useDefaultNote)
+                        isEnabled = r.optBoolean("isEnabled", cur.isEnabled),
+                        hour = r.optInt("hourOfDay", r.optInt("hour", cur.hour)),
+                        minute = r.optInt("minute", cur.minute),
+                        frequency = freq,
+                        remindOnlyIfNoEntriesToday = r.optBoolean("remindOnlyIfNoEntriesToday", cur.remindOnlyIfNoEntriesToday),
+                        customMessage = r.optString("customMessage", cur.customMessage),
+                        playSoundAndVibrate = r.optBoolean("playSoundAndVibrate", cur.playSoundAndVibrate),
+                        enableWeekendReminders = r.optBoolean("enableWeekendReminders", cur.enableWeekendReminders)
                     )
-                    WidgetPreferences(getApplication()).saveConfig(updated)
+                    remPrefs.saveConfig(updated)
+                } catch (_: Exception) {}
+            }
+            if (root.has("categoryOrders")) {
+                try {
+                    val co = root.getJSONObject("categoryOrders")
+                    co.optJSONArray("expenseOrder")?.let { arr ->
+                        val list = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+                        if (list.isNotEmpty()) CategoryRegistry.saveCategoryOrder(getApplication(), true, list)
+                    }
+                    co.optJSONArray("incomeOrder")?.let { arr ->
+                        val list = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+                        if (list.isNotEmpty()) CategoryRegistry.saveCategoryOrder(getApplication(), false, list)
+                    }
+                } catch (_: Exception) {}
+            }
+            if (root.has("customDescriptionWords")) {
+                try {
+                    val cw = root.getJSONObject("customDescriptionWords")
+                    val map = mutableMapOf<String, List<String>>()
+                    val keys = cw.keys()
+                    while (keys.hasNext()) {
+                        val cat = keys.next()
+                        val arr = cw.optJSONArray(cat) ?: continue
+                        map[cat] = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+                    }
+                    if (map.isNotEmpty()) DescriptionWordService.saveCustomWords(getApplication(), map)
                 } catch (_: Exception) {}
             }
         } catch (e: Exception) {
@@ -1359,23 +1941,33 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * Restores user application data and settings from a unified backup package.
-     * Safely creates an automated pre-restore safety backup on device prior to execution.
+     * Restores user application data and settings atomically inside a Room transaction.
+     * Supports encrypted .gfenc envelopes, optional recovery passphrase, and safe rollback.
      */
     fun restoreFromUnifiedBackup(
         backupJson: String,
         replaceMode: Boolean = true,
-        selectiveOptions: SelectiveRestoreOptions? = null,
+        passphrase: String? = null,
         onComplete: (Boolean, String) -> Unit = { _, _ -> }
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             try {
-                // 1. Verify backup package integrity & structure
-                val validation = unifiedBackupManager.validateBackup(backupJson)
+                val accountEmail = unifiedBackupManager.authManager.getConnectedEmail()
+                    .ifBlank { unifiedBackupManager.config.value.googleAccountEmail }
+                val effectivePassphrase = passphrase ?: unifiedBackupManager.getBackupPassphrase()
+
+                // 1. Verify backup package integrity, version & decrypt if encrypted
+                val validation = BackupEngine.validateBackupJson(
+                    jsonString = backupJson,
+                    accountEmail = accountEmail,
+                    passphrase = effectivePassphrase
+                )
                 if (!validation.isValid) {
-                    val err = validation.errorMessage ?: "Invalid or incompatible backup format."
-                    showMessage(err)
-                    onComplete(false, err)
+                    val err = validation.errorMessage ?: "Invalid or corrupted backup package."
+                    withContext(Dispatchers.Main) {
+                        showMessage(err)
+                        onComplete(false, err)
+                    }
                     return@launch
                 }
 
@@ -1386,94 +1978,68 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     unifiedBackupManager.createPreRestoreSafetyBackup(curData, curSettings)
                 } catch (_: Exception) {}
 
-                // 3. Extract payload
-                val (dataObj, settingsObj) = BackupEngine.extractPayloadForRestore(backupJson)
+                // 3. Extract decrypted payload
+                val resolvedJson = validation.rawJson.ifBlank { backupJson }
+                val (dataObj, settingsObj) = BackupEngine.extractPayloadForRestore(
+                    jsonString = resolvedJson,
+                    accountEmail = accountEmail,
+                    passphrase = effectivePassphrase
+                )
 
-                // Apply selective filters if selectiveOptions provided
-                if (selectiveOptions != null) {
-                    if (!selectiveOptions.restoreTransactions) dataObj.remove("transactions")
-                    if (!selectiveOptions.restoreAccounts) dataObj.remove("accounts")
-                    if (!selectiveOptions.restoreBudgets) dataObj.remove("budgets")
-                    if (!selectiveOptions.restoreGoals) dataObj.remove("goals")
-                    if (!selectiveOptions.restoreHabits) dataObj.remove("habits")
-                    if (!selectiveOptions.restoreNotes) {
-                        dataObj.remove("notes")
-                        dataObj.remove("journalNotes")
-                    }
-                }
+                // 4. Atomic transactional import (clear + insert or ID-remapped merge inside withTransaction)
+                val restoredCount = repository.importFullDatabaseJson(
+                    jsonString = dataObj.toString(),
+                    replaceMode = replaceMode
+                )
 
-                // 4. Wipe tables if in replaceMode without selective filter
-                if (replaceMode && selectiveOptions == null) {
-                    repository.clearAllFinancialData()
-                }
-
-                // 5. Restore full financial entities
-                val restoredCount = repository.importFullDatabaseJson(dataObj.toString())
-
-                // 6. Restore all application configurations & settings
-                if (selectiveOptions == null || selectiveOptions.restoreSettings) {
+                // 5. Restore all application configurations & settings
+                withContext(Dispatchers.Main) {
                     restoreSettingsFromJson(settingsObj.toString())
                 }
 
-                // 7. Recompute balances, state, and refresh AI advisory
+                // 6. Recompute balances, state, and refresh AI advisory
                 recalculateAndSyncAllAccountBalances()
                 updateLastBackupTimestamp(System.currentTimeMillis())
                 unifiedBackupManager.refreshBackups()
                 refreshAiReport()
 
                 val modeStr = if (replaceMode) "Restored and reconstructed" else "Merged"
-                val successMsg = "$modeStr $restoredCount financial records and settings from backup (${validation.formattedDate})!"
-                showMessage(successMsg)
-                onComplete(true, successMsg)
+                val successMsg = "$modeStr $restoredCount financial records and all application settings from backup (${validation.formattedDate})!"
+                withContext(Dispatchers.Main) {
+                    showMessage(successMsg)
+                    onComplete(true, successMsg)
+                }
             } catch (e: Exception) {
-                val err = "Failed to restore backup: ${e.localizedMessage}"
-                showMessage(err)
-                onComplete(false, err)
+                val err = "Failed to restore backup (no changes applied): ${e.localizedMessage}"
+                withContext(Dispatchers.Main) {
+                    showMessage(err)
+                    onComplete(false, err)
+                }
             }
         }
     }
 
-    fun createEncryptedBackup(password: String, onComplete: (Boolean, String) -> Unit) {
-        viewModelScope.launch {
-            try {
-                val data = exportDatabaseJsonContent()
-                val settings = exportSettingsJsonContent()
-                val res = unifiedBackupManager.executeEncryptedBackup(data, settings, password)
-                showMessage(res.message)
-                onComplete(res.success, res.message)
-            } catch (e: Exception) {
-                val err = "Encrypted backup error: ${e.localizedMessage}"
-                showMessage(err)
-                onComplete(false, err)
+    /**
+     * Downloads a remote Google Drive or local BackupItem on Dispatchers.IO and restores it atomically.
+     */
+    fun restoreFromCloudItem(
+        item: BackupItem,
+        replaceMode: Boolean = true,
+        passphrase: String? = null,
+        onComplete: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val content = unifiedBackupManager.getBackupContent(item, passphrase)
+            if (content.isNullOrBlank()) {
+                val err = unifiedBackupManager.cloudSyncError.value
+                    ?: "Could not download or decrypt backup '${item.fileName}'. Verify sign-in and passphrase."
+                withContext(Dispatchers.Main) {
+                    showMessage(err)
+                    onComplete(false, err)
+                }
+                return@launch
             }
-        }
-    }
-
-    fun rollbackToSafetySnapshot(onComplete: (Boolean, String) -> Unit) {
-        viewModelScope.launch {
-            try {
-                val safetyPath = backupSystemConfig.value.lastSafetySnapshotFile
-                if (safetyPath.isNullOrBlank()) {
-                    onComplete(false, "No safety snapshot found to rollback.")
-                    return@launch
-                }
-                val file = java.io.File(safetyPath)
-                if (!file.exists()) {
-                    onComplete(false, "Safety snapshot file no longer exists on disk.")
-                    return@launch
-                }
-                val content = file.readText()
-                restoreFromUnifiedBackup(content, replaceMode = true) { success, msg ->
-                    if (success) {
-                        unifiedBackupManager.dismissRollback()
-                        onComplete(true, "Successfully rolled back to pre-restore safety snapshot!")
-                    } else {
-                        onComplete(false, "Rollback failed: $msg")
-                    }
-                }
-            } catch (e: Exception) {
-                onComplete(false, "Rollback error: ${e.localizedMessage}")
-            }
+            restoreFromUnifiedBackup(content, replaceMode, passphrase, onComplete)
         }
     }
 
@@ -1712,17 +2278,23 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     private val _isGeneratingReport = MutableStateFlow(false)
     val isGeneratingReport: StateFlow<Boolean> = _isGeneratingReport.asStateFlow()
 
+    private var aiReportJob: Job? = null
+
     fun refreshAiReport() {
-        viewModelScope.launch {
+        aiReportJob?.cancel()
+        aiReportJob = viewModelScope.launch {
+            delay(600L)
             _isGeneratingReport.value = true
             try {
-                val report = AiAdvisoryEngine.generateComprehensiveReport(
-                    transactions = transactions.value,
-                    budgets = budgets.value,
-                    goals = goals.value,
-                    habits = habits.value,
-                    baseCurrency = baseCurrency.value
-                )
+                val report = withContext(Dispatchers.Default) {
+                    AiAdvisoryEngine.generateComprehensiveReport(
+                        transactions = transactions.value,
+                        budgets = budgets.value,
+                        goals = goals.value,
+                        habits = habits.value,
+                        baseCurrency = baseCurrency.value
+                    )
+                }
                 _aiReport.value = report
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -1735,8 +2307,14 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     // Auto-Parse Dialog State
     private val _sharedTextToParse = MutableStateFlow<String?>(null)
     val sharedTextToParse: StateFlow<String?> = _sharedTextToParse.asStateFlow()
+    private val _sharedSmsSender = MutableStateFlow("")
+    val sharedSmsSender: StateFlow<String> = _sharedSmsSender.asStateFlow()
+    private val _sharedSmsReceivedAt = MutableStateFlow(0L)
+    val sharedSmsReceivedAt: StateFlow<Long> = _sharedSmsReceivedAt.asStateFlow()
 
-    fun setSharedTextToParse(text: String?) {
+    fun setSharedTextToParse(text: String?, senderAddress: String = "", receivedAtMillis: Long = 0L) {
+        _sharedSmsSender.value = senderAddress
+        _sharedSmsReceivedAt.value = receivedAtMillis
         _sharedTextToParse.value = text
     }
 
@@ -1805,16 +2383,21 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             fromAccountId = targetFrom,
             toAccountId = targetTo,
             transferRateOrFee = transferRateOrFee,
-            rawSharedText = rawSharedText
+            rawSharedText = rawSharedText,
+            isAutoParsed = isAutoParsed
         )
     }
 
     fun updateTransaction(transaction: TransactionEntity) {
         viewModelScope.launch {
+            fun conv(amt: Double, txCurr: String, accCurr: String): Double =
+                if (txCurr.equals(accCurr, ignoreCase = true)) amt
+                else CurrencyService.convert(amt, txCurr, accCurr)
+
             val oldTx = repository.getTransactionById(transaction.id)
             repository.updateTransaction(transaction)
 
-            // Revert old transaction's effects on accounts & linked goals
+            // Revert old transaction's effects on accounts & linked goals (multi-currency accurate)
             if (oldTx != null) {
                 when (oldTx.type.uppercase()) {
                     "EXPENSE" -> {
@@ -1822,9 +2405,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                         if (payingAccId != null) {
                             val acc = repository.getAccountById(payingAccId) ?: accounts.value.find { it.id == payingAccId }
                             if (acc != null) {
-                                val restored = acc.currentBalance + oldTx.amount
-                                repository.updateAccount(acc.copy(currentBalance = restored))
-                                syncAccountChangeToLinkedGoals(payingAccId, oldTx.amount, "Revert previous expense for update: ${oldTx.title}")
+                                val delta = conv(oldTx.amount + oldTx.transferRateOrFee, oldTx.currency, acc.currency)
+                                repository.updateAccount(acc.copy(currentBalance = acc.currentBalance + delta))
+                                syncAccountChangeToLinkedGoals(payingAccId, delta, "Revert previous expense for update: ${oldTx.title}")
                             }
                         }
                     }
@@ -1833,9 +2416,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                         if (receivingAccId != null) {
                             val acc = repository.getAccountById(receivingAccId) ?: accounts.value.find { it.id == receivingAccId }
                             if (acc != null) {
-                                val deducted = acc.currentBalance - oldTx.amount
-                                repository.updateAccount(acc.copy(currentBalance = deducted))
-                                syncAccountChangeToLinkedGoals(receivingAccId, -oldTx.amount, "Revert previous income for update: ${oldTx.title}")
+                                val delta = conv(oldTx.amount, oldTx.currency, acc.currency)
+                                repository.updateAccount(acc.copy(currentBalance = acc.currentBalance - delta))
+                                syncAccountChangeToLinkedGoals(receivingAccId, -delta, "Revert previous income for update: ${oldTx.title}")
                             }
                         }
                     }
@@ -1843,7 +2426,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                         if (oldTx.fromAccountId != null) {
                             val fromAcc = repository.getAccountById(oldTx.fromAccountId) ?: accounts.value.find { it.id == oldTx.fromAccountId }
                             if (fromAcc != null) {
-                                val restore = oldTx.amount + oldTx.transferRateOrFee
+                                val restore = conv(oldTx.amount + oldTx.transferRateOrFee, oldTx.currency, fromAcc.currency)
                                 repository.updateAccount(fromAcc.copy(currentBalance = fromAcc.currentBalance + restore))
                                 syncAccountChangeToLinkedGoals(oldTx.fromAccountId, restore, "Revert previous transfer from ${fromAcc.name}")
                             }
@@ -1851,25 +2434,25 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                         if (oldTx.toAccountId != null) {
                             val toAcc = repository.getAccountById(oldTx.toAccountId) ?: accounts.value.find { it.id == oldTx.toAccountId }
                             if (toAcc != null) {
-                                val deduct = toAcc.currentBalance - oldTx.amount
-                                repository.updateAccount(toAcc.copy(currentBalance = deduct))
-                                syncAccountChangeToLinkedGoals(oldTx.toAccountId, -oldTx.amount, "Revert previous transfer to ${toAcc.name}")
+                                val deduct = conv(oldTx.amount, oldTx.currency, toAcc.currency)
+                                repository.updateAccount(toAcc.copy(currentBalance = toAcc.currentBalance - deduct))
+                                syncAccountChangeToLinkedGoals(oldTx.toAccountId, -deduct, "Revert previous transfer to ${toAcc.name}")
                             }
                         }
                     }
                 }
             }
 
-            // Apply new transaction's effects on accounts & linked goals
+            // Apply new transaction's effects on accounts & linked goals (multi-currency accurate)
             when (transaction.type.uppercase()) {
                 "EXPENSE" -> {
                     val payingAccId = transaction.fromAccountId ?: transaction.toAccountId
                     if (payingAccId != null) {
                         val acc = repository.getAccountById(payingAccId) ?: accounts.value.find { it.id == payingAccId }
                         if (acc != null) {
-                            val newBal = acc.currentBalance - transaction.amount
-                            repository.updateAccount(acc.copy(currentBalance = newBal))
-                            syncAccountChangeToLinkedGoals(payingAccId, -transaction.amount, "Updated expense: ${transaction.title}")
+                            val delta = conv(transaction.amount + transaction.transferRateOrFee, transaction.currency, acc.currency)
+                            repository.updateAccount(acc.copy(currentBalance = acc.currentBalance - delta))
+                            syncAccountChangeToLinkedGoals(payingAccId, -delta, "Updated expense: ${transaction.title}")
                         }
                     }
                 }
@@ -1878,9 +2461,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     if (receivingAccId != null) {
                         val acc = repository.getAccountById(receivingAccId) ?: accounts.value.find { it.id == receivingAccId }
                         if (acc != null) {
-                            val newBal = acc.currentBalance + transaction.amount
-                            repository.updateAccount(acc.copy(currentBalance = newBal))
-                            syncAccountChangeToLinkedGoals(receivingAccId, transaction.amount, "Updated income: ${transaction.title}")
+                            val delta = conv(transaction.amount, transaction.currency, acc.currency)
+                            repository.updateAccount(acc.copy(currentBalance = acc.currentBalance + delta))
+                            syncAccountChangeToLinkedGoals(receivingAccId, delta, "Updated income: ${transaction.title}")
                         }
                     }
                 }
@@ -1888,7 +2471,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     if (transaction.fromAccountId != null) {
                         val fromAcc = repository.getAccountById(transaction.fromAccountId) ?: accounts.value.find { it.id == transaction.fromAccountId }
                         if (fromAcc != null) {
-                            val deduct = transaction.amount + transaction.transferRateOrFee
+                            val deduct = conv(transaction.amount + transaction.transferRateOrFee, transaction.currency, fromAcc.currency)
                             repository.updateAccount(fromAcc.copy(currentBalance = fromAcc.currentBalance - deduct))
                             syncAccountChangeToLinkedGoals(transaction.fromAccountId, -deduct, "Updated transfer from ${fromAcc.name}")
                         }
@@ -1896,9 +2479,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     if (transaction.toAccountId != null) {
                         val toAcc = repository.getAccountById(transaction.toAccountId) ?: accounts.value.find { it.id == transaction.toAccountId }
                         if (toAcc != null) {
-                            val add = toAcc.currentBalance + transaction.amount
-                            repository.updateAccount(toAcc.copy(currentBalance = add))
-                            syncAccountChangeToLinkedGoals(transaction.toAccountId, transaction.amount, "Updated transfer to ${toAcc.name}")
+                            val add = conv(transaction.amount, transaction.currency, toAcc.currency)
+                            repository.updateAccount(toAcc.copy(currentBalance = toAcc.currentBalance + add))
+                            syncAccountChangeToLinkedGoals(transaction.toAccountId, add, "Updated transfer to ${toAcc.name}")
                         }
                     }
                 }
@@ -2029,17 +2612,28 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     accountMap[rawAcc]?.id ?: existingAccounts.firstOrNull()?.id
                 }
 
-                val finalTx = tx.copy(fromAccountId = assignedAccountId)
+                val isIncome = tx.type.equals("INCOME", ignoreCase = true)
+                val finalTx = if (isIncome) {
+                    tx.copy(fromAccountId = null, toAccountId = assignedAccountId)
+                } else {
+                    tx.copy(fromAccountId = assignedAccountId)
+                }
                 repository.insertTransaction(finalTx)
                 importedCount++
 
                 if (assignedAccountId != null) {
+                    val targetAcc = existingAccounts.find { it.id == assignedAccountId }
+                    val convertedAmt = if (targetAcc != null && !finalTx.currency.equals(targetAcc.currency, ignoreCase = true)) {
+                        CurrencyService.convert(finalTx.amount, finalTx.currency, targetAcc.currency)
+                    } else {
+                        finalTx.amount
+                    }
                     val currentDelta = accountBalanceDeltas.getOrDefault(assignedAccountId, 0.0)
                     val delta = when (finalTx.type.uppercase(Locale.ROOT)) {
-                        "INCOME" -> finalTx.amount
-                        "EXPENSE" -> -finalTx.amount
-                        "TRANSFER" -> -finalTx.amount
-                        else -> -finalTx.amount
+                        "INCOME" -> convertedAmt
+                        "EXPENSE" -> -convertedAmt
+                        "TRANSFER" -> -convertedAmt
+                        else -> -convertedAmt
                     }
                     accountBalanceDeltas[assignedAccountId] = currentDelta + delta
                 }
@@ -2076,16 +2670,19 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun deleteTransaction(transaction: TransactionEntity) {
         viewModelScope.launch {
-            // Revert account balances and update linked goals/trends if accounts were associated with this transaction
+            fun conv(amt: Double, txCurr: String, accCurr: String): Double =
+                if (txCurr.equals(accCurr, ignoreCase = true)) amt
+                else CurrencyService.convert(amt, txCurr, accCurr)
+
             when (transaction.type.uppercase()) {
                 "EXPENSE" -> {
                     val payingAccId = transaction.fromAccountId ?: transaction.toAccountId
                     if (payingAccId != null) {
                         val acc = repository.getAccountById(payingAccId) ?: accounts.value.find { it.id == payingAccId }
                         if (acc != null) {
-                            val restored = acc.currentBalance + transaction.amount
-                            repository.updateAccount(acc.copy(currentBalance = restored))
-                            syncAccountChangeToLinkedGoals(payingAccId, transaction.amount, "Revert deleted expense: ${transaction.title}")
+                            val delta = conv(transaction.amount + transaction.transferRateOrFee, transaction.currency, acc.currency)
+                            repository.updateAccount(acc.copy(currentBalance = acc.currentBalance + delta))
+                            syncAccountChangeToLinkedGoals(payingAccId, delta, "Revert deleted expense: ${transaction.title}")
                         }
                     }
                 }
@@ -2094,9 +2691,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     if (receivingAccId != null) {
                         val acc = repository.getAccountById(receivingAccId) ?: accounts.value.find { it.id == receivingAccId }
                         if (acc != null) {
-                            val deducted = acc.currentBalance - transaction.amount
-                            repository.updateAccount(acc.copy(currentBalance = deducted))
-                            syncAccountChangeToLinkedGoals(receivingAccId, -transaction.amount, "Revert deleted income: ${transaction.title}")
+                            val delta = conv(transaction.amount, transaction.currency, acc.currency)
+                            repository.updateAccount(acc.copy(currentBalance = acc.currentBalance - delta))
+                            syncAccountChangeToLinkedGoals(receivingAccId, -delta, "Revert deleted income: ${transaction.title}")
                         }
                     }
                 }
@@ -2104,7 +2701,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     if (transaction.fromAccountId != null) {
                         val fromAcc = repository.getAccountById(transaction.fromAccountId) ?: accounts.value.find { it.id == transaction.fromAccountId }
                         if (fromAcc != null) {
-                            val restore = transaction.amount + transaction.transferRateOrFee
+                            val restore = conv(transaction.amount + transaction.transferRateOrFee, transaction.currency, fromAcc.currency)
                             repository.updateAccount(fromAcc.copy(currentBalance = fromAcc.currentBalance + restore))
                             syncAccountChangeToLinkedGoals(transaction.fromAccountId, restore, "Revert deleted transfer from ${fromAcc.name}")
                         }
@@ -2112,9 +2709,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     if (transaction.toAccountId != null) {
                         val toAcc = repository.getAccountById(transaction.toAccountId) ?: accounts.value.find { it.id == transaction.toAccountId }
                         if (toAcc != null) {
-                            val deduct = toAcc.currentBalance - transaction.amount
-                            repository.updateAccount(toAcc.copy(currentBalance = deduct))
-                            syncAccountChangeToLinkedGoals(transaction.toAccountId, -transaction.amount, "Revert deleted transfer to ${toAcc.name}")
+                            val deduct = conv(transaction.amount, transaction.currency, toAcc.currency)
+                            repository.updateAccount(toAcc.copy(currentBalance = toAcc.currentBalance - deduct))
+                            syncAccountChangeToLinkedGoals(transaction.toAccountId, -deduct, "Revert deleted transfer to ${toAcc.name}")
                         }
                     }
                 }
@@ -2123,6 +2720,38 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             repository.deleteTransaction(transaction)
             showMessage("Transaction deleted & account balance updated")
             refreshAiReport()
+        }
+    }
+
+    /**
+     * Re-inserts a recently deleted transaction (Swipe-to-Undo) and reapplies its account balance impact.
+     */
+    fun restoreDeletedTransaction(transaction: TransactionEntity) {
+        recordComprehensiveTransaction(
+            title = transaction.title,
+            amount = transaction.amount,
+            currency = transaction.currency,
+            type = transaction.type,
+            category = transaction.category,
+            subcategory = transaction.subcategory,
+            dateMillis = transaction.dateMillis,
+            notes = transaction.notes,
+            fromAccountId = transaction.fromAccountId,
+            toAccountId = transaction.toAccountId,
+            transferRateOrFee = transaction.transferRateOrFee,
+            rawSharedText = transaction.rawSharedText,
+            isAutoParsed = transaction.isAutoParsed,
+            receiptPath = transaction.receiptPath
+        )
+    }
+
+    /**
+     * Re-inserts a recently deleted note/reminder (Swipe-to-Undo).
+     */
+    fun restoreDeletedNote(note: JournalNoteEntity) {
+        viewModelScope.launch {
+            repository.insertNote(note.copy(id = 0))
+            showMessage("Restored '${note.title}'")
         }
     }
 
@@ -2139,7 +2768,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // Comprehensive Transaction Entry (Income, Expense, Transfer with Account Balance Sync)
+    // Comprehensive Transaction Entry (Income, Expense, Transfer with Multi-Currency Account Balance Sync)
     fun recordComprehensiveTransaction(
         title: String,
         amount: Double,
@@ -2152,25 +2781,32 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         fromAccountId: Long? = null,
         toAccountId: Long? = null,
         transferRateOrFee: Double = 0.0,
-        rawSharedText: String? = null
+        rawSharedText: String? = null,
+        isAutoParsed: Boolean = false,
+        receiptPath: String? = null
     ) {
         viewModelScope.launch {
+            fun toAccCurrency(amt: Double, accCurrency: String): Double {
+                return if (currency.equals(accCurrency, ignoreCase = true)) amt
+                else CurrencyService.convert(amt, currency, accCurrency)
+            }
             when (type.uppercase()) {
                 "TRANSFER" -> {
                     if (fromAccountId != null && toAccountId != null && fromAccountId != toAccountId) {
                         val fromAcc = repository.getAccountById(fromAccountId) ?: accounts.value.find { it.id == fromAccountId }
                         val toAcc = repository.getAccountById(toAccountId) ?: accounts.value.find { it.id == toAccountId }
 
-                        val totalDebit = amount + transferRateOrFee
                         if (fromAcc != null) {
+                            val totalDebit = toAccCurrency(amount + transferRateOrFee, fromAcc.currency)
                             val newFromBal = fromAcc.currentBalance - totalDebit
                             repository.updateAccount(fromAcc.copy(currentBalance = newFromBal))
                             syncAccountChangeToLinkedGoals(fromAccountId, -totalDebit, "Transfer out to ${toAcc?.name ?: "account"}", dateMillis)
                         }
                         if (toAcc != null) {
-                            val newToBal = toAcc.currentBalance + amount
+                            val creditAmt = toAccCurrency(amount, toAcc.currency)
+                            val newToBal = toAcc.currentBalance + creditAmt
                             repository.updateAccount(toAcc.copy(currentBalance = newToBal))
-                            syncAccountChangeToLinkedGoals(toAccountId, amount, "Transfer in from ${fromAcc?.name ?: "account"}", dateMillis)
+                            syncAccountChangeToLinkedGoals(toAccountId, creditAmt, "Transfer in from ${fromAcc?.name ?: "account"}", dateMillis)
                         }
 
                         val defaultTransferTitle = if (fromAcc != null && toAcc != null) {
@@ -2190,9 +2826,11 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                                 dateMillis = dateMillis,
                                 notes = if (transferRateOrFee > 0) "$notes (Fee: $currency$transferRateOrFee)".trim() else notes,
                                 rawSharedText = rawSharedText,
+                                isAutoParsed = isAutoParsed,
                                 fromAccountId = fromAccountId,
                                 toAccountId = toAccountId,
-                                transferRateOrFee = transferRateOrFee
+                                transferRateOrFee = transferRateOrFee,
+                                receiptPath = receiptPath
                             )
                         )
                         triggerSyncAnimation(
@@ -2212,9 +2850,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                         val acc = repository.getAccountById(targetAccId) ?: accounts.value.find { it.id == targetAccId }
                         if (acc != null) {
                             payingAccName = acc.name
-                            val newBal = acc.currentBalance - amount
+                            val debitAmt = toAccCurrency(amount + transferRateOrFee, acc.currency)
+                            val newBal = acc.currentBalance - debitAmt
                             repository.updateAccount(acc.copy(currentBalance = newBal))
-                            syncAccountChangeToLinkedGoals(targetAccId, -amount, "Expense debit: ${title.ifBlank { category }}", dateMillis)
+                            syncAccountChangeToLinkedGoals(targetAccId, -debitAmt, "Expense debit: ${title.ifBlank { category }}", dateMillis)
                         }
                     }
 
@@ -2229,9 +2868,11 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                             dateMillis = dateMillis,
                             notes = notes,
                             rawSharedText = rawSharedText,
+                            isAutoParsed = isAutoParsed,
                             fromAccountId = targetAccId,
                             toAccountId = null,
-                            transferRateOrFee = 0.0
+                            transferRateOrFee = transferRateOrFee,
+                            receiptPath = receiptPath
                         )
                     )
                     triggerSyncAnimation(
@@ -2247,9 +2888,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                         val acc = repository.getAccountById(targetAccId) ?: accounts.value.find { it.id == targetAccId }
                         if (acc != null) {
                             receivingAccName = acc.name
-                            val newBal = acc.currentBalance + amount
+                            val creditAmt = toAccCurrency(amount, acc.currency)
+                            val newBal = acc.currentBalance + creditAmt
                             repository.updateAccount(acc.copy(currentBalance = newBal))
-                            syncAccountChangeToLinkedGoals(targetAccId, amount, "Income deposit: ${title.ifBlank { category }}", dateMillis)
+                            syncAccountChangeToLinkedGoals(targetAccId, creditAmt, "Income deposit: ${title.ifBlank { category }}", dateMillis)
                         }
                     }
 
@@ -2264,9 +2906,11 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                             dateMillis = dateMillis,
                             notes = notes,
                             rawSharedText = rawSharedText,
+                            isAutoParsed = isAutoParsed,
                             fromAccountId = null,
                             toAccountId = targetAccId,
-                            transferRateOrFee = 0.0
+                            transferRateOrFee = 0.0,
+                            receiptPath = receiptPath
                         )
                     )
                     triggerSyncAnimation(
@@ -2280,13 +2924,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     if (targetFrom != null) {
                         val acc = repository.getAccountById(targetFrom) ?: accounts.value.find { it.id == targetFrom }
                         if (acc != null) {
-                            repository.updateAccount(acc.copy(currentBalance = acc.currentBalance - amount))
+                            repository.updateAccount(acc.copy(currentBalance = acc.currentBalance - toAccCurrency(amount, acc.currency)))
                         }
                     }
                     if (toAccountId != null) {
                         val acc = repository.getAccountById(toAccountId) ?: accounts.value.find { it.id == toAccountId }
                         if (acc != null) {
-                            repository.updateAccount(acc.copy(currentBalance = acc.currentBalance + amount))
+                            repository.updateAccount(acc.copy(currentBalance = acc.currentBalance + toAccCurrency(amount, acc.currency)))
                         }
                     }
                     repository.insertTransaction(
@@ -2300,9 +2944,11 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                             dateMillis = dateMillis,
                             notes = notes,
                             rawSharedText = rawSharedText,
+                            isAutoParsed = isAutoParsed,
                             fromAccountId = targetFrom,
                             toAccountId = toAccountId,
-                            transferRateOrFee = transferRateOrFee
+                            transferRateOrFee = transferRateOrFee,
+                            receiptPath = receiptPath
                         )
                     )
                 }
@@ -2310,48 +2956,54 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
             showMessage("Transaction saved successfully & account balance updated!")
             refreshAiReport()
-            if (_isCloudSyncEnabled.value) {
-                triggerLocalBackup(isAuto = true)
+            if (_isCloudSyncEnabled.value || backupSystemConfig.value.isAutoBackupEnabled) {
+                BackupSyncScheduler.scheduleDebouncedSync(getApplication())
             }
         }
     }
 
-    // Recalculates and strictly aligns every account balance with its initial balance + income - expenses + transfers
+    // Recalculates and strictly aligns every account balance with multi-currency conversion
     fun recalculateAndSyncAllAccountBalances() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             val allTxs = repository.getAllTransactionsList()
             val allAccs = repository.getAllAccountsList()
             if (allAccs.isEmpty()) return@launch
 
             allAccs.forEach { acc ->
+                fun conv(amt: Double, txCurr: String): Double =
+                    if (txCurr.equals(acc.currency, ignoreCase = true)) amt
+                    else CurrencyService.convert(amt, txCurr, acc.currency)
+
                 val totalIncome = allTxs.filter {
                     it.type.equals("INCOME", ignoreCase = true) &&
                     (it.toAccountId == acc.id || (it.toAccountId == null && it.fromAccountId == acc.id))
-                }.sumOf { it.amount }
+                }.sumOf { conv(it.amount, it.currency) }
 
                 val totalExpense = allTxs.filter {
                     it.type.equals("EXPENSE", ignoreCase = true) &&
                     (it.fromAccountId == acc.id || (it.fromAccountId == null && it.toAccountId == acc.id))
-                }.sumOf { it.amount }
+                }.sumOf { conv(it.amount + it.transferRateOrFee, it.currency) }
 
                 val transfersIn = allTxs.filter {
                     it.type.equals("TRANSFER", ignoreCase = true) && it.toAccountId == acc.id
-                }.sumOf { it.amount }
+                }.sumOf { conv(it.amount, it.currency) }
 
                 val transfersOut = allTxs.filter {
                     it.type.equals("TRANSFER", ignoreCase = true) && it.fromAccountId == acc.id
-                }.sumOf { it.amount + it.transferRateOrFee }
+                }.sumOf { conv(it.amount + it.transferRateOrFee, it.currency) }
 
                 val expectedBalance = acc.initialBalance + totalIncome - totalExpense + transfersIn - transfersOut
                 if (Math.abs(acc.currentBalance - expectedBalance) > 0.001) {
                     repository.updateAccount(acc.copy(currentBalance = expectedBalance))
                 }
             }
-            showMessage("Account balances verified & synchronized!")
-            triggerSyncAnimation(
-                title = "Ledger Reconciled",
-                subtitle = "All accounts verified & synchronized with ledger"
-            )
+            withContext(Dispatchers.Main) {
+                showMessage("Account balances verified & synchronized!")
+                triggerSyncAnimation(
+                    title = "Ledger Reconciled",
+                    subtitle = "All accounts verified & synchronized with ledger"
+                )
+            }
         }
     }
 
@@ -2652,13 +3304,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         percentageRate: Double = 0.0
     ) {
         viewModelScope.launch {
-            // Generate AI summary of the rates guide
+            val sym = CurrencyService.getSymbol(baseCurrency.value)
             val summary = if (percentageRate > 0 && defaultFee > 0) {
-                "Base fee: \$$defaultFee plus $percentageRate% volume markup."
+                "Base fee: $sym$defaultFee plus $percentageRate% volume markup."
             } else if (percentageRate > 0) {
                 "Variable fee: $percentageRate% per transfer volume."
             } else if (defaultFee > 0) {
-                "Flat fee: \$$defaultFee per transfer settlement."
+                "Flat fee: $sym$defaultFee per transfer settlement."
             } else {
                 "Zero-fee transfer rule."
             }
@@ -2692,8 +3344,65 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         val guide = guides.first()
         val calculatedFee = guide.defaultFee + (amount * (guide.percentageRate / 100.0))
         val roundedFee = Math.round(calculatedFee * 100.0) / 100.0
-        val explanation = "AI Suggestion (${guide.title}): Base \$${guide.defaultFee} + ${guide.percentageRate}% = \$$roundedFee"
+        val sym = CurrencyService.getSymbol(baseCurrency.value)
+        val explanation = "AI Suggestion (${guide.title}): Base $sym${guide.defaultFee} + ${guide.percentageRate}% = $sym$roundedFee"
         return Pair(roundedFee, explanation)
+    }
+
+    // Official Tiered Transfer Tariff Schedules (Vodacom M-Pesa & CRDB Bank)
+    private val tariffPrefs by lazy { TransferTariffPreferences(getApplication()) }
+    private val _tariffSchedules = MutableStateFlow(tariffPrefs.loadSchedules())
+    val tariffSchedules: StateFlow<List<TariffSchedule>> = _tariffSchedules.asStateFlow()
+
+    fun saveTariffTier(scheduleId: String, tier: TariffTier) {
+        val updated = _tariffSchedules.value.map { schedule ->
+            if (schedule.id != scheduleId) {
+                schedule
+            } else {
+                val existingIndex = schedule.tiers.indexOfFirst { it.id == tier.id }
+                val newTiers = if (existingIndex >= 0) {
+                    schedule.tiers.toMutableList().apply { set(existingIndex, tier) }
+                } else {
+                    schedule.tiers + tier
+                }.sortedBy { it.fromAmount }
+                schedule.copy(tiers = newTiers)
+            }
+        }
+        tariffPrefs.saveSchedules(updated)
+        _tariffSchedules.value = updated
+        showMessage("Tariff tier saved")
+    }
+
+    fun deleteTariffTier(scheduleId: String, tierId: String) {
+        val updated = _tariffSchedules.value.map { schedule ->
+            if (schedule.id != scheduleId) {
+                schedule
+            } else {
+                schedule.copy(tiers = schedule.tiers.filterNot { it.id == tierId })
+            }
+        }
+        tariffPrefs.saveSchedules(updated)
+        _tariffSchedules.value = updated
+        showMessage("Tariff tier removed")
+    }
+
+    fun resetTariffSchedulesToDefault() {
+        val defaults = tariffPrefs.resetToDefaults()
+        _tariffSchedules.value = defaults
+        showMessage("Restored official Vodacom M-Pesa & CRDB Bank tariffs")
+    }
+
+    fun suggestTariffFees(
+        fromAccount: AccountEntity?,
+        toAccount: AccountEntity?,
+        amount: Double
+    ): List<TariffMatchResult> {
+        return TransferTariffMatcher.suggestForTransfer(
+            schedules = _tariffSchedules.value,
+            fromAccount = fromAccount,
+            toAccount = toAccount,
+            amount = amount
+        )
     }
 
     // Budget Actions
@@ -3090,7 +3799,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         content: String,
         tag: String,
         dueDateMillis: Long? = null,
-        reminderAmount: Double? = null
+        reminderAmount: Double? = null,
+        activityType: String = "EXPENSE",
+        linkedGoalId: Long? = null
     ) {
         viewModelScope.launch {
             repository.insertNote(
@@ -3099,7 +3810,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     content = content,
                     tag = tag,
                     dueDateMillis = dueDateMillis,
-                    reminderAmount = reminderAmount
+                    reminderAmount = reminderAmount,
+                    activityType = activityType,
+                    linkedGoalId = linkedGoalId
                 )
             )
             showMessage("Entry saved to records")
@@ -3167,28 +3880,12 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         currency: String = baseCurrency.value,
         category: String = "Home Utilities",
         subcategory: String = "",
-        expenseGroup: String = "Family",
         recurrenceType: String = "MONTHLY",
         customIntervalDays: Int = 30,
         nextDueDateMillis: Long = System.currentTimeMillis(),
-        notes: String = "",
-        addToReminders: Boolean = false
+        notes: String = ""
     ) {
         viewModelScope.launch {
-            val normalizedGroup = com.example.domain.NextExpenseOrganizer.normalizeGroup(expenseGroup)
-            var linkedReminderId: Long? = null
-            if (addToReminders) {
-                linkedReminderId = repository.insertNote(
-                    JournalNoteEntity(
-                        title = "Upcoming: $title",
-                        content = if (notes.isNotBlank()) notes else "Planned upcoming expense ($normalizedGroup) of ${CurrencyService.formatDisplayAmount(amount, currency)}",
-                        tag = "REMINDER",
-                        dueDateMillis = nextDueDateMillis,
-                        reminderAmount = amount,
-                        activityType = "EXPENSE"
-                    )
-                )
-            }
             repository.insertNextExpense(
                 NextExpenseEntity(
                     title = title,
@@ -3196,16 +3893,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     currency = currency,
                     category = category,
                     subcategory = subcategory,
-                    expenseGroup = normalizedGroup,
                     recurrenceType = recurrenceType,
                     customIntervalDays = customIntervalDays,
                     nextDueDateMillis = nextDueDateMillis,
-                    isAddedToReminders = addToReminders,
-                    linkedReminderId = linkedReminderId,
                     notes = notes
                 )
             )
-            showMessage("Upcoming expense '$title' added under $normalizedGroup!")
+            showMessage("Upcoming expense '$title' added to Planner!")
         }
     }
 
@@ -3394,13 +4088,12 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun performCloudBackup(onComplete: (String) -> Unit) {
-        triggerLocalBackup(isAuto = false) { success ->
-            if (success) {
-                onComplete("Encrypted cloud sync completed. Safe backup verified under #GRACED.")
-                showMessage("Cloud & Device Backup complete! Data safely secured.")
-            } else {
-                onComplete("Backup encountered an error.")
-            }
+        performUnifiedBackup(
+            destination = BackupDestination.GOOGLE_DRIVE,
+            isAuto = false,
+            isSilent = false
+        ) { res ->
+            onComplete(res.message)
         }
     }
 
@@ -3513,24 +4206,25 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun clearAppCacheAndTempData(context: android.content.Context): String {
-        var freedFiles = 0
-        var freedBytes = 0L
-        try {
-            // 1. Clean cache dir
-            context.cacheDir.listFiles()?.forEach { file ->
-                if (file.isFile && (file.name.endsWith(".xls") || file.name.endsWith(".csv") || file.name.endsWith(".json"))) {
-                    freedBytes += file.length()
-                    if (file.delete()) freedFiles++
+        viewModelScope.launch(Dispatchers.IO) {
+            var freedFiles = 0
+            var freedBytes = 0L
+            try {
+                context.cacheDir.listFiles()?.forEach { file ->
+                    if (file.isFile && (file.name.endsWith(".xls") || file.name.endsWith(".csv") || file.name.endsWith(".json") || file.name.endsWith(".db") || file.name.endsWith(".bin"))) {
+                        freedBytes += file.length()
+                        if (file.delete()) freedFiles++
+                    }
                 }
+                val cleanedOld = com.example.domain.LocalBackupService.cleanupOldSafetyBackups(context)
+                freedFiles += cleanedOld
+            } catch (_: Exception) {}
+            val kb = freedBytes / 1024
+            withContext(Dispatchers.Main) {
+                showMessage("Cleared $freedFiles temporary cache files ($kb KB freed)!")
             }
-            // 2. Clean old safety backups older than 7 days
-            val cleanedOld = com.example.domain.LocalBackupService.cleanupOldSafetyBackups(context)
-            freedFiles += cleanedOld
-        } catch (_: Exception) {}
-        val kb = freedBytes / 1024
-        val msg = "Cleared $freedFiles temporary cache files ($kb KB freed)!"
-        showMessage(msg)
-        return msg
+        }
+        return "Cleaning temporary cache files..."
     }
 
     fun resetAllFinancialData(

@@ -35,6 +35,20 @@ data class BudgetHistoryItem(
 
 object BudgetEvaluator {
 
+    private val NON_ALPHANUMERIC_REGEX = Regex("[^a-z0-9]")
+
+    private val monthKeyFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM", Locale.US)
+    }
+
+    private val monthLabelFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MMM yyyy", Locale.US)
+    }
+
+    private fun formatMonthKey(date: Date): String = monthKeyFormatter.get()!!.format(date)
+
+    private fun formatMonthLabel(date: Date): String = monthLabelFormatter.get()!!.format(date)
+
     fun normalize(name: String): String {
         return name.lowercase(Locale.US)
             .replace("&", "and")
@@ -42,7 +56,7 @@ object BudgetEvaluator {
             .replace("beverages", "food")
             .replace("housing", "home")
             .replace("utilities", "home")
-            .replace(Regex("[^a-z0-9]"), "")
+            .replace(NON_ALPHANUMERIC_REGEX, "")
     }
 
     fun isExpenseTransaction(tx: TransactionEntity): Boolean {
@@ -58,11 +72,11 @@ object BudgetEvaluator {
         val bCat = budget.category.trim()
         val bSub = budget.subcategory.trim()
 
-        // 1. If budget is scoped to a specific subcategory
+        // 1. If budget is scoped to a specific subcategory, NEVER fall through to parent category
         if (bSub.isNotBlank() && !bSub.equals("All", ignoreCase = true) && !bSub.equals("All Subcategories", ignoreCase = true)) {
             val subMatched = txSub.equals(bSub, ignoreCase = true) ||
                     txCat.equals(bSub, ignoreCase = true) ||
-                    normalize(txSub) == normalize(bSub) ||
+                    (txSub.isNotBlank() && normalize(txSub) == normalize(bSub)) ||
                     tx.title.contains(bSub, ignoreCase = true)
 
             val catMatched = bCat.isBlank() ||
@@ -70,7 +84,7 @@ object BudgetEvaluator {
                     normalize(txCat) == normalize(bCat) ||
                     matchesCategorySynonyms(txCat, bCat)
 
-            if (subMatched && catMatched) return true
+            return subMatched && catMatched
         }
 
         // 2. Budget is for an entire category
@@ -110,10 +124,15 @@ object BudgetEvaluator {
         val isEnt2 = c2.contains("Entertain", ignoreCase = true) || c2.contains("Leisure", ignoreCase = true)
         if (isEnt1 && isEnt2) return true
 
-        // Personal Care synonyms
-        val isPers1 = c1.contains("Personal", ignoreCase = true) || c1.contains("Grooming", ignoreCase = true) || c1.contains("Health", ignoreCase = true)
-        val isPers2 = c2.contains("Personal", ignoreCase = true) || c2.contains("Grooming", ignoreCase = true) || c2.contains("Health", ignoreCase = true)
+        // Personal Care synonyms (strictly separate from Healthcare)
+        val isPers1 = c1.contains("Personal", ignoreCase = true) || c1.contains("Grooming", ignoreCase = true) || c1.contains("Beauty", ignoreCase = true) || c1.contains("Salon", ignoreCase = true)
+        val isPers2 = c2.contains("Personal", ignoreCase = true) || c2.contains("Grooming", ignoreCase = true) || c2.contains("Beauty", ignoreCase = true) || c2.contains("Salon", ignoreCase = true)
         if (isPers1 && isPers2) return true
+
+        // Healthcare synonyms (strictly separate from Personal Care)
+        val isHealth1 = c1.contains("Health", ignoreCase = true) || c1.contains("Medical", ignoreCase = true) || c1.contains("Pharmacy", ignoreCase = true) || c1.contains("Clinic", ignoreCase = true) || c1.contains("Hospital", ignoreCase = true)
+        val isHealth2 = c2.contains("Health", ignoreCase = true) || c2.contains("Medical", ignoreCase = true) || c2.contains("Pharmacy", ignoreCase = true) || c2.contains("Clinic", ignoreCase = true) || c2.contains("Hospital", ignoreCase = true)
+        if (isHealth1 && isHealth2) return true
 
         return false
     }
@@ -124,13 +143,12 @@ object BudgetEvaluator {
         baseCurrency: String,
         monthKey: String? = null
     ): Double {
-        val dateFormat = SimpleDateFormat("yyyy-MM", Locale.US)
-        val targetMonth = monthKey ?: budget.monthYearKey.ifBlank { dateFormat.format(Date()) }
+        val targetMonth = monthKey ?: budget.monthYearKey.ifBlank { formatMonthKey(Date()) }
 
         val matching = transactions.filter { tx ->
             if (!matches(tx, budget)) return@filter false
             if (targetMonth.isNotBlank()) {
-                val txMonth = dateFormat.format(Date(tx.dateMillis))
+                val txMonth = formatMonthKey(Date(tx.dateMillis))
                 txMonth == targetMonth
             } else {
                 true
@@ -145,11 +163,10 @@ object BudgetEvaluator {
         budget: BudgetEntity,
         monthKey: String? = null
     ): List<TransactionEntity> {
-        val dateFormat = SimpleDateFormat("yyyy-MM", Locale.US)
         return transactions.filter { tx ->
             if (!matches(tx, budget)) return@filter false
             if (monthKey != null && monthKey.isNotBlank()) {
-                val txMonth = dateFormat.format(Date(tx.dateMillis))
+                val txMonth = formatMonthKey(Date(tx.dateMillis))
                 txMonth == monthKey
             } else {
                 true
@@ -163,50 +180,33 @@ object BudgetEvaluator {
         baseCurrency: String,
         timeFrameMonths: Int = 6
     ): List<BudgetHistoryItem> {
-        val monthFormat = SimpleDateFormat("MMM yyyy", Locale.US)
-        val keyFormat = SimpleDateFormat("yyyy-MM", Locale.US)
         val result = mutableListOf<BudgetHistoryItem>()
 
-        val calendar = Calendar.getInstance()
-
-        // Generate backwards from current month
+        // Generate backwards from current month using real recorded transactions only
         val monthsToGen = (0 until timeFrameMonths).reversed()
         for (offset in monthsToGen) {
             val cal = Calendar.getInstance().apply {
                 add(Calendar.MONTH, -offset)
             }
-            val mKey = keyFormat.format(cal.time)
-            val mName = monthFormat.format(cal.time)
+            val mKey = formatMonthKey(cal.time)
+            val mName = formatMonthLabel(cal.time)
 
-            // Transactions strictly in this calendar month
             val monthTxs = transactions.filter { tx ->
-                matches(tx, budget) && keyFormat.format(Date(tx.dateMillis)) == mKey
+                matches(tx, budget) && formatMonthKey(Date(tx.dateMillis)) == mKey
             }
 
             val actualSpent = monthTxs.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
             val limit = budget.monthlyLimit
-
-            val effSpent = if (monthTxs.isNotEmpty() || offset == 0) {
-                actualSpent
-            } else {
-                // If past sample month had no entries in test container, provide a realistic baseline variation
-                when ((offset + budget.id.toInt()) % 4) {
-                    0 -> limit * 0.72
-                    1 -> limit * 0.88
-                    2 -> limit * 1.04
-                    else -> limit * 0.65
-                }
-            }
 
             result.add(
                 BudgetHistoryItem(
                     monthName = mName,
                     monthKey = mKey,
                     limit = limit,
-                    spent = effSpent,
-                    isWithinBudget = effSpent <= limit,
-                    variance = effSpent - limit,
-                    utilizationPercent = if (limit > 0) ((effSpent / limit) * 100).toInt() else 0,
+                    spent = actualSpent,
+                    isWithinBudget = actualSpent <= limit,
+                    variance = actualSpent - limit,
+                    utilizationPercent = if (limit > 0) ((actualSpent / limit) * 100).toInt() else 0,
                     transactionCount = monthTxs.size
                 )
             )

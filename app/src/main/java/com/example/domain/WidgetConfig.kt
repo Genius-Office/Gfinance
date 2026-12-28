@@ -21,7 +21,10 @@ enum class WidgetGreenColor(val id: String, val displayName: String, val hexColo
     FOREST_GREEN("forest_green", "Forest Green (Classic)", 0xFF1B5E20, 0xFF2E7D32),
     EMERALD("emerald", "Emerald Green (Vibrant)", 0xFF2E7D32, 0xFF388E3C),
     NEON_MINT("neon_mint", "Mint Green (Bright)", 0xFF00C853, 0xFF00E676),
-    DEEP_JADE("deep_jade", "Deep Jade (Subtle)", 0xFF004D40, 0xFF00695C)
+    DEEP_JADE("deep_jade", "Deep Jade (Subtle)", 0xFF004D40, 0xFF00695C),
+    DARK_GREEN("dark_green", "Dark Green", 0xFF0B3B24, 0xFF14532D),
+    DARK_NAVY("dark_navy", "Dark Navy", 0xFF0F2540, 0xFF1A3A5F),
+    CUSTOM("custom", "Custom Color", 0xFF1E3A8A, 0xFF2563EB)
 }
 
 enum class WidgetButtonSize(val id: String, val displayName: String, val sizeDp: Int) {
@@ -36,6 +39,7 @@ data class WidgetConfig(
     val transparencyPercent: Int = 90, // 20% to 100% opacity
     val selectedIconId: String = "plus",
     val colorTheme: WidgetGreenColor = WidgetGreenColor.FOREST_GREEN,
+    val customColorHex: Long = 0xFF1E3A8A,
     val buttonSize: WidgetButtonSize = WidgetButtonSize.STANDARD,
     val defaultAccountId: Long = 0L,
     val defaultAccountName: String = "Default Account",
@@ -49,6 +53,24 @@ data class WidgetConfig(
 ) {
     val alphaFloat: Float
         get() = (transparencyPercent.coerceIn(20, 100) / 100f)
+
+    val resolvedColorHex: Long
+        get() = if (colorTheme == WidgetGreenColor.CUSTOM) {
+            (customColorHex and 0x00FFFFFFL) or 0xFF000000L
+        } else {
+            colorTheme.hexColor
+        }
+
+    val resolvedContainerColorHex: Long
+        get() = if (colorTheme == WidgetGreenColor.CUSTOM) {
+            val base = resolvedColorHex
+            val r = (((base shr 16) and 0xFFL) * 1.15f).toInt().coerceIn(0, 255).toLong()
+            val g = (((base shr 8) and 0xFFL) * 1.15f).toInt().coerceIn(0, 255).toLong()
+            val b = ((base and 0xFFL) * 1.15f).toInt().coerceIn(0, 255).toLong()
+            0xFF000000L or (r shl 16) or (g shl 8) or b
+        } else {
+            colorTheme.containerColor
+        }
 }
 
 object WidgetIconRegistry {

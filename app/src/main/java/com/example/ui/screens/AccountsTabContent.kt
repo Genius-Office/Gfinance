@@ -223,10 +223,13 @@ fun AccountsTabContent(
 
                     Button(
                         onClick = { isReorderMode = false },
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ForestGreenPrimary,
+                            contentColor = PureWhite
+                        ),
                         shape = RoundedCornerShape(6.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        modifier = Modifier.height(30.dp)
+                        modifier = Modifier.height(34.dp)
                     ) {
                         Text("Done", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = PureWhite)
                     }
@@ -244,7 +247,7 @@ fun AccountsTabContent(
         ) {
             Text(
                 text = "${accounts.size} Accounts • ${groupedAccounts.size} Groups",
-                color = SlateGrey500,
+                color = SlateGrey400,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -258,26 +261,26 @@ fun AccountsTabContent(
                             Toast.makeText(context, "Reorder mode enabled. Tap arrows to rearrange items.", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
                         imageVector = if (isReorderMode) Icons.Default.Check else Icons.Default.SwapVert,
                         contentDescription = "Reorder Accounts",
                         tint = if (isReorderMode) MintAccent else SlateGrey400,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
                 // Stats Button
                 IconButton(
                     onClick = onOpenStats,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.BarChart,
                         contentDescription = "Total Statistics",
                         tint = SlateGrey400,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
@@ -285,13 +288,13 @@ fun AccountsTabContent(
                 Box {
                     IconButton(
                         onClick = { showOptionsMenu = true },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
                             contentDescription = "Accounts Menu",
                             tint = SlateGrey400,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
 
@@ -301,7 +304,7 @@ fun AccountsTabContent(
                     ) {
                         DropdownMenuItem(
                             text = { Text("Add New Account") },
-                            leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, tint = ForestGreenPrimary) },
+                            leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                             onClick = {
                                 showOptionsMenu = false
                                 showAddAccountDialog = true
@@ -313,7 +316,7 @@ fun AccountsTabContent(
                                 Icon(
                                     if (showHiddenAccounts) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                                     contentDescription = null,
-                                    tint = NavyPrimary
+                                    tint = MaterialTheme.colorScheme.secondary
                                 )
                             },
                             onClick = {
@@ -323,7 +326,7 @@ fun AccountsTabContent(
                         )
                         DropdownMenuItem(
                             text = { Text(if (isReorderMode) "Exit Reorder Mode" else "Reorder Accounts & Groups") },
-                            leadingIcon = { Icon(Icons.Default.SwapVert, contentDescription = null, tint = MintAccent) },
+                            leadingIcon = { Icon(Icons.Default.SwapVert, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                             onClick = {
                                 isReorderMode = !isReorderMode
                                 showOptionsMenu = false
@@ -368,7 +371,10 @@ fun AccountsTabContent(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            ) {
                                 if (isReorderMode) {
                                     IconButton(
                                         onClick = { viewModel.moveAccountGroupOrder(groupName, moveUp = true) },
@@ -401,7 +407,9 @@ fun AccountsTabContent(
                                     text = groupName,
                                     color = Color(0xFFECEFF1),
                                     fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
@@ -422,136 +430,137 @@ fun AccountsTabContent(
                 items(accList, key = { it.id }) { acc ->
                     val accIndexInGroup = accList.indexOf(acc)
 
-                    Surface(
-                        color = DarkNavyBackground,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .combinedClickable(
-                                onClick = { onSelectAccount(acc) },
-                                onLongClick = {
-                                    isReorderMode = true
-                                    Toast.makeText(context, "Reorder mode active for ${acc.name}", Toast.LENGTH_SHORT).show()
-                                }
-                            )
-                            .testTag("account_item_${acc.id}")
-                    ) {
-                        Row(
+                    Column(modifier = Modifier.animateItem()) {
+                        Surface(
+                            color = DarkNavyBackground,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .combinedClickable(
+                                    onClick = { onSelectAccount(acc) },
+                                    onLongClick = {
+                                        isReorderMode = true
+                                        Toast.makeText(context, "Reorder mode active for ${acc.name}", Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                                .testTag("account_item_${acc.id}")
                         ) {
-                            // Left side: Name & subtle status icons
                             Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f, fill = false)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (isReorderMode) {
-                                    IconButton(
-                                        onClick = { viewModel.moveAccountOrder(acc.id, moveUp = true) },
-                                        enabled = accIndexInGroup > 0,
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.KeyboardArrowUp,
-                                            contentDescription = "Move account up",
-                                            tint = if (accIndexInGroup > 0) MintAccent else Color.DarkGray,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { viewModel.moveAccountOrder(acc.id, moveUp = false) },
-                                        enabled = accIndexInGroup < accList.size - 1,
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.KeyboardArrowDown,
-                                            contentDescription = "Move account down",
-                                            tint = if (accIndexInGroup < accList.size - 1) MintAccent else Color.DarkGray,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                }
-
-                                if (acc.isHidden) {
-                                    Icon(
-                                        imageVector = Icons.Default.VisibilityOff,
-                                        contentDescription = "Hidden Account",
-                                        tint = SlateGrey500,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                }
-
-                                Text(
-                                    text = acc.name,
-                                    color = if (acc.isHidden) SlateGrey500 else Color(0xFFF1F5F9),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-
-                                if (acc.isExcludedFromWealth) {
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "(Excluded)",
-                                        color = SlateGrey500,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                            }
-
-                            // Right side: Balance with /= suffix
-                            val balanceText = if (acc.currentBalance == 0.0) {
-                                "0/="
-                            } else if (acc.currentBalance < 0) {
-                                "-${String.format(Locale.US, "%,.0f", Math.abs(acc.currentBalance))}/="
-                            } else {
-                                "${String.format(Locale.US, "%,.0f", acc.currentBalance)}/="
-                            }
-
-                            val balanceColor = when {
-                                acc.currentBalance > 0 -> Color(0xFF64B5F6) // Clear bright blue matching screenshot
-                                acc.currentBalance < 0 -> Color(0xFFEF9A9A) // Soft red
-                                else -> Color(0xFF90A4AE) // Neutral grey for 0/=
-                            }
-
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = balanceText,
-                                    color = balanceColor,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-
-                                // Quick options trigger
-                                IconButton(
-                                    onClick = { accountToManage = acc },
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .padding(start = 4.dp)
+                                // Left side: Name & subtle status icons
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.MoreVert,
-                                        contentDescription = "Account Settings",
-                                        tint = SlateGrey600,
-                                        modifier = Modifier.size(14.dp)
+                                    if (isReorderMode) {
+                                        IconButton(
+                                            onClick = { viewModel.moveAccountOrder(acc.id, moveUp = true) },
+                                            enabled = accIndexInGroup > 0,
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.KeyboardArrowUp,
+                                                contentDescription = "Move account up",
+                                                tint = if (accIndexInGroup > 0) MintAccent else SlateGrey600,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { viewModel.moveAccountOrder(acc.id, moveUp = false) },
+                                            enabled = accIndexInGroup < accList.size - 1,
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.KeyboardArrowDown,
+                                                contentDescription = "Move account down",
+                                                tint = if (accIndexInGroup < accList.size - 1) MintAccent else SlateGrey600,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                    }
+
+                                    if (acc.isHidden) {
+                                        Icon(
+                                            imageVector = Icons.Default.VisibilityOff,
+                                            contentDescription = "Hidden Account",
+                                            tint = SlateGrey400,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+
+                                    Text(
+                                        text = acc.name,
+                                        color = if (acc.isHidden) SlateGrey400 else Color(0xFFF1F5F9),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
+
+                                    if (acc.isExcludedFromWealth) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "(Excluded)",
+                                            color = SlateGrey400,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+
+                                // Right side: Balance with /= suffix
+                                val balanceText = if (acc.currentBalance == 0.0) {
+                                    "0/="
+                                } else if (acc.currentBalance < 0) {
+                                    "-${String.format(Locale.US, "%,.0f", Math.abs(acc.currentBalance))}/="
+                                } else {
+                                    "${String.format(Locale.US, "%,.0f", acc.currentBalance)}/="
+                                }
+
+                                val balanceColor = when {
+                                    acc.currentBalance > 0 -> Color(0xFF64B5F6)
+                                    acc.currentBalance < 0 -> Color(0xFFEF9A9A)
+                                    else -> SlateGrey400
+                                }
+
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = balanceText,
+                                        color = balanceColor,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+
+                                    // Quick options trigger (enlarged tap target & readable SlateGrey400 tint)
+                                    IconButton(
+                                        onClick = { accountToManage = acc },
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.MoreVert,
+                                            contentDescription = "Account Settings",
+                                            tint = SlateGrey400,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // Subtle separator line beneath each account
-                    HorizontalDivider(
-                        color = Color.White.copy(alpha = 0.05f),
-                        thickness = 0.6.dp,
-                        modifier = Modifier.padding(start = 16.dp)
-                    )
+                        // Subtle separator line beneath each account
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.05f),
+                            thickness = 0.6.dp,
+                            modifier = Modifier.padding(start = 16.dp)
+                        )
+                    }
                 }
 
                 // Spacing divider between groups
@@ -570,7 +579,9 @@ fun AccountsTabContent(
                 Text(
                     text = acc.name,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             },
             text = {
@@ -579,7 +590,7 @@ fun AccountsTabContent(
                         text = "Current Balance: ${if (acc.currentBalance == 0.0) "0/=" else "${String.format(Locale.US, "%,.0f", acc.currentBalance)}/="}",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = ForestGreenPrimary
+                        color = MaterialTheme.colorScheme.primary
                     )
 
                     HorizontalDivider()
@@ -599,7 +610,7 @@ fun AccountsTabContent(
                             Text(
                                 text = if (!acc.isExcludedFromWealth) "Contributes to overall Assets calculation" else "Excluded from Total Assets calculation",
                                 fontSize = 11.sp,
-                                color = SlateGrey500
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(
@@ -628,7 +639,7 @@ fun AccountsTabContent(
                             Text(
                                 text = if (acc.isHidden) "Tap to unhide and restore to overview" else "Hide from normal accounts overview",
                                 fontSize = 11.sp,
-                                color = SlateGrey500
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(
@@ -689,7 +700,7 @@ fun AccountsTabContent(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Text("Select Account Group:", fontSize = 12.sp, color = SlateGrey500)
+                    Text("Select Account Group:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         availableGroups.chunked(2).forEach { rowGroups ->
                             Row(
@@ -710,7 +721,13 @@ fun AccountsTabContent(
 
                     OutlinedTextField(
                         value = newBalanceStr,
-                        onValueChange = { newBalanceStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        onValueChange = { input ->
+                            val filtered = input.filter { ch -> ch.isDigit() || ch == '.' }
+                            val dotIdx = filtered.indexOf('.')
+                            newBalanceStr = if (dotIdx >= 0) {
+                                filtered.substring(0, dotIdx + 1) + filtered.substring(dotIdx + 1).replace(".", "")
+                            } else filtered
+                        },
                         label = { Text("Initial Balance ($baseCurrency)") },
                         placeholder = { Text("0") },
                         singleLine = true,
@@ -733,9 +750,12 @@ fun AccountsTabContent(
                         }
                         showAddAccountDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestGreenPrimary,
+                        contentColor = PureWhite
+                    )
                 ) {
-                    Text("Create Account")
+                    Text("Create Account", color = PureWhite)
                 }
             },
             dismissButton = {

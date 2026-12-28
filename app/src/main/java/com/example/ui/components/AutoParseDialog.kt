@@ -1,11 +1,12 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -13,53 +14,87 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.example.domain.ParsedTransactionResult
-import com.example.domain.SmartExpenseParser
+import com.example.data.local.AccountEntity
+import com.example.domain.CurrencyService
+import com.example.domain.SmsDetectionResult
+import com.example.domain.SmsParseAction
+import com.example.domain.SmsSensorConfig
+import com.example.domain.SmsTransactionParser
 import com.example.ui.theme.*
+import java.util.Locale
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AutoParseDialog(
     initialText: String = "",
+    initialSender: String = "",
+    initialReceivedAtMillis: Long = 0L,
+    accounts: List<AccountEntity> = emptyList(),
+    availableCategories: List<String> = emptyList(),
+    parseFunction: (rawText: String, sender: String, receivedAtMillis: Long) -> SmsDetectionResult = { text, sender, ts ->
+        SmsTransactionParser.parseSms(
+            senderAddress = sender,
+            smsBody = text,
+            config = SmsSensorConfig(filterBySenders = sender.isNotBlank(), filterByKeywords = false),
+            fallbackCurrency = "TZS",
+            receivedAtMillis = if (ts > 0L) ts else System.currentTimeMillis()
+        )
+    },
     onDismiss: () -> Unit,
-    onConfirm: (title: String, amount: Double, currency: String, type: String, category: String, subcategory: String, notes: String, rawText: String) -> Unit
+    onConfirmResult: (result: SmsDetectionResult, rawText: String) -> Unit
 ) {
+    val financeColors = LocalFinanceColors.current
     var rawInputText by remember { mutableStateOf(initialText) }
-    var parsedResult by remember { mutableStateOf<ParsedTransactionResult?>(null) }
+    var senderInput by remember { mutableStateOf(initialSender) }
+    var parsedResult by remember { mutableStateOf<SmsDetectionResult?>(null) }
 
     // Editable fields initialized from parse result
     var title by remember { mutableStateOf("") }
     var amountStr by remember { mutableStateOf("") }
-    var currency by remember { mutableStateOf("USD") }
+    var feeStr by remember { mutableStateOf("") }
+    var currency by remember { mutableStateOf("TZS") }
     var type by remember { mutableStateOf("EXPENSE") }
-    var category by remember { mutableStateOf("Food & Beverages") }
-    var subcategory by remember { mutableStateOf("Groceries") }
+    var category by remember { mutableStateOf("Others") }
+    var subcategory by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
+    var fromAccountId by remember { mutableStateOf<Long?>(accounts.firstOrNull()?.id) }
+    var toAccountId by remember { mutableStateOf<Long?>(accounts.getOrNull(1)?.id ?: accounts.firstOrNull()?.id) }
 
-    val categories = listOf(
+    val fallbackCategories = listOf(
         "Food & Beverages", "Home Utilities", "Personal Care", "Transportation",
         "Entertainment & Leisure", "Primary Salary", "Bonuses", "Side Hustle",
-        "Investments", "Goals & Milestones", "Other Expenses"
+        "Investments", "Goals & Milestones", "Other Expenses", "Other Income", "Others"
     )
-    val types = listOf("EXPENSE", "INCOME", "SAVINGS_TRANSFER", "INVESTMENT")
+    val categories = remember(availableCategories, category) {
+        (availableCategories.ifEmpty { fallbackCategories } + category).distinct()
+    }
+    val types = listOf("EXPENSE", "INCOME", "TRANSFER")
 
-    // Automatically parse when initial text is provided
-    LaunchedEffect(initialText) {
+    fun applyParsed(res: SmsDetectionResult) {
+        parsedResult = res
+        title = res.cleanTitle.ifBlank { res.counterpartyName }
+        amountStr = if (res.amount > 0) String.format(Locale.US, "%.2f", res.amount) else ""
+        feeStr = if (res.fee > 0) String.format(Locale.US, "%.2f", res.fee) else ""
+        currency = res.currency.ifBlank { "TZS" }
+        type = res.type.uppercase(Locale.ROOT).let { if (it in types) it else "EXPENSE" }
+        category = res.category.ifBlank { "Others" }
+        subcategory = res.subcategory
+        notes = res.note
+        fromAccountId = res.fromAccountId ?: fromAccountId ?: accounts.firstOrNull()?.id
+        toAccountId = res.toAccountId ?: toAccountId ?: accounts.getOrNull(1)?.id ?: accounts.firstOrNull()?.id
+    }
+
+    LaunchedEffect(initialText, initialSender) {
         if (initialText.isNotBlank()) {
-            val res = SmartExpenseParser.parse(initialText)
-            parsedResult = res
-            title = res.title
-            amountStr = if (res.amount > 0) String.format("%.2f", res.amount) else ""
-            currency = res.currency
-            type = res.type
-            category = res.category
-            notes = "Auto-parsed from shared/copied text"
+            val res = parseFunction(initialText, initialSender, initialReceivedAtMillis)
+            applyParsed(res)
         }
     }
 
@@ -86,26 +121,48 @@ fun AutoParseDialog(
                         Icon(
                             imageVector = Icons.Default.AutoAwesome,
                             contentDescription = null,
-                            tint = ForestGreenPrimary
+                            tint = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Smart Auto-Parser",
+                            text = "Smart SMS Parser",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "Close")
+                    IconButton(onClick = onDismiss, modifier = Modifier.minimumInteractiveComponentSize()) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
                 Text(
-                    text = "Paste any SMS alert, receipt, or transaction notification. Information will be automatically detected and categorized.",
+                    text = "Paste or share any SMS receipt. Parsed on-device using GFinance's transaction rules.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = SlateGrey500,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 6.dp)
+                )
+
+                OutlinedTextField(
+                    value = senderInput,
+                    onValueChange = {
+                        senderInput = it
+                        if (rawInputText.length > 5) {
+                            applyParsed(parseFunction(rawInputText, it, initialReceivedAtMillis))
+                        }
+                    },
+                    label = { Text("Sender ID (optional)") },
+                    placeholder = { Text("e.g. MPESA, CRDB, SELCOM, MIXX BY YAS") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .testTag("auto_parse_sender"),
+                    shape = RoundedCornerShape(10.dp)
                 )
 
                 OutlinedTextField(
@@ -113,97 +170,102 @@ fun AutoParseDialog(
                     onValueChange = {
                         rawInputText = it
                         if (it.length > 5) {
-                            val res = SmartExpenseParser.parse(it)
-                            parsedResult = res
-                            title = res.title
-                            amountStr = if (res.amount > 0) String.format("%.2f", res.amount) else ""
-                            currency = res.currency
-                            type = res.type
-                            category = res.category
+                            applyParsed(parseFunction(it, senderInput, initialReceivedAtMillis))
                         }
                     },
                     label = { Text("Pasted/Shared Text or SMS") },
-                    placeholder = { Text("e.g. Paid $45.50 at Starbucks on Sep 22") },
+                    placeholder = { Text("e.g. Confirmed. Tsh 15,000 paid to SHOPPERS...") },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(100.dp)
+                        .height(104.dp)
                         .testTag("auto_parse_input"),
                     shape = RoundedCornerShape(10.dp)
                 )
 
-                // Quick sample buttons for testing
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    AssistChip(
-                        onClick = {
-                            val sample = "Debit Alert: USD 52.80 spent at Starbucks on Sep 23"
-                            rawInputText = sample
-                            val res = SmartExpenseParser.parse(sample)
-                            parsedResult = res
-                            title = res.title
-                            amountStr = String.format("%.2f", res.amount)
-                            currency = res.currency
-                            type = res.type
-                            category = res.category
-                        },
-                        label = { Text("Coffee SMS", fontSize = 11.sp) },
-                        leadingIcon = { Icon(Icons.Default.LocalCafe, null, modifier = Modifier.size(14.dp)) }
-                    )
-                    AssistChip(
-                        onClick = {
-                            val sample = "Received $3,200 salary deposit from Employer Corp"
-                            rawInputText = sample
-                            val res = SmartExpenseParser.parse(sample)
-                            parsedResult = res
-                            title = res.title
-                            amountStr = String.format("%.2f", res.amount)
-                            currency = res.currency
-                            type = res.type
-                            category = res.category
-                        },
-                        label = { Text("Salary SMS", fontSize = 11.sp) },
-                        leadingIcon = { Icon(Icons.Default.AttachMoney, null, modifier = Modifier.size(14.dp)) }
-                    )
-                }
-
-                if (parsedResult != null) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
+                // Status / Flag Banner
+                parsedResult?.let { res ->
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val isIgnored = !res.isMatched || res.action == SmsParseAction.IGNORE
+                    val isRed = isIgnored || res.needsCheck
+                    val bannerColor = when {
+                        isIgnored -> financeColors.expenseContainer
+                        isRed -> financeColors.expenseContainer
+                        else -> financeColors.positiveContainer
+                    }
+                    val bannerTint = if (isRed) financeColors.expense else financeColors.positive
                     Surface(
-                        color = PaleGreenContainer.copy(alpha = 0.5f),
-                        shape = RoundedCornerShape(8.dp),
+                        color = bannerColor,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, bannerTint.copy(alpha = 0.6f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = Modifier.padding(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Icon(
-                                Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = ForestGreenPrimary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Fields auto-extracted! Review & confirm below:",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = DarkGreenContainer
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(
+                                    imageVector = if (isRed) Icons.Default.Flag else Icons.Default.CheckCircle,
+                                    contentDescription = if (isRed) "Needs check" else "Verified",
+                                    tint = bannerTint,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = when {
+                                        isIgnored -> "Ignored: ${res.reason}"
+                                        res.action == SmsParseAction.MERGE -> "Will merge with existing #${res.mergeWithId}"
+                                        res.needsCheck -> "Needs Check — review highlighted details"
+                                        else -> "High confidence (${(res.confidence * 100).toInt()}%) — ready to save"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = bannerTint
+                                )
+                            }
+                            if (res.checkNote.isNotBlank()) {
+                                Text(
+                                    text = res.checkNote,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            if (res.balanceGap != null && abs(res.balanceGap) > 0.01) {
+                                Text(
+                                    text = "Balance gap detected: ${CurrencyService.format(res.balanceGap, res.currency)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = bannerTint
+                                )
+                            }
+                            if (res.possibleDuplicateOf != null) {
+                                Text(
+                                    text = "Possible duplicate of entry #${res.possibleDuplicateOf}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontSize = 11.sp,
+                                    color = bannerTint
+                                )
+                            }
+                            if (res.referenceCode.isNotBlank() || res.provider.isNotBlank()) {
+                                Text(
+                                    text = listOfNotNull(
+                                        res.provider.takeIf { it.isNotBlank() },
+                                        res.referenceCode.takeIf { it.isNotBlank() }?.let { "Ref: $it" }
+                                    ).joinToString(" • "),
+                                    fontSize = 10.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
 
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
-                        label = { Text("Title / Merchant") },
+                        label = { Text("Title / Counterparty") },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("auto_parse_title"),
@@ -218,19 +280,40 @@ fun AutoParseDialog(
                     ) {
                         OutlinedTextField(
                             value = amountStr,
-                            onValueChange = { amountStr = it },
+                            onValueChange = { input ->
+                                val filtered = input.filter { ch -> ch.isDigit() || ch == '.' }
+                                val dotIdx = filtered.indexOf('.')
+                                amountStr = if (dotIdx >= 0) {
+                                    filtered.substring(0, dotIdx + 1) + filtered.substring(dotIdx + 1).replace(".", "")
+                                } else filtered
+                            },
                             label = { Text("Amount") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier
-                                .weight(1f)
+                                .weight(1.2f)
                                 .testTag("auto_parse_amount"),
                             singleLine = true
                         )
                         OutlinedTextField(
+                            value = feeStr,
+                            onValueChange = { input ->
+                                val filtered = input.filter { ch -> ch.isDigit() || ch == '.' }
+                                val dotIdx = filtered.indexOf('.')
+                                feeStr = if (dotIdx >= 0) {
+                                    filtered.substring(0, dotIdx + 1) + filtered.substring(dotIdx + 1).replace(".", "")
+                                } else filtered
+                            },
+                            label = { Text("Fee") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(0.9f),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
                             value = currency,
-                            onValueChange = { currency = it.uppercase() },
-                            label = { Text("Currency") },
+                            onValueChange = { currency = it.uppercase(Locale.ROOT) },
+                            label = { Text("Curr") },
                             modifier = Modifier
-                                .width(95.dp)
+                                .width(78.dp)
                                 .testTag("auto_parse_currency"),
                             singleLine = true
                         )
@@ -238,12 +321,12 @@ fun AutoParseDialog(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Type selection with user-specified color coding
                     Text(
                         text = "Transaction Type",
                         style = MaterialTheme.typography.labelSmall,
-                        color = SlateGrey500
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -252,19 +335,19 @@ fun AutoParseDialog(
                             val isSel = type == t
                             val (chipBg, chipContent, chipBorder) = when (t) {
                                 "INCOME" -> Triple(
-                                    if (isSel) ClassificationIncomeBlue else ClassificationIncomeBg,
-                                    if (isSel) PureWhite else ClassificationIncomeBlue,
-                                    ClassificationIncomeBlue
+                                    if (isSel) ClassificationIncomeBlue else financeColors.incomeContainer,
+                                    if (isSel) PureWhite else financeColors.income,
+                                    financeColors.income
                                 )
                                 "EXPENSE" -> Triple(
-                                    if (isSel) ClassificationExpenseRed else ClassificationExpenseBg,
-                                    if (isSel) PureWhite else ClassificationExpenseRed,
-                                    ClassificationExpenseRed
+                                    if (isSel) ClassificationExpenseRed else financeColors.expenseContainer,
+                                    if (isSel) PureWhite else financeColors.expense,
+                                    financeColors.expense
                                 )
                                 else -> Triple(
-                                    if (isSel) ClassificationTransferBadgeBg else PureWhite,
-                                    if (isSel) PureWhite else SlateGrey700,
-                                    if (isSel) PureWhite else SlateGrey300
+                                    if (isSel) SlateGrey700 else MaterialTheme.colorScheme.surfaceVariant,
+                                    if (isSel) PureWhite else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                                 )
                             }
                             Surface(
@@ -273,15 +356,16 @@ fun AutoParseDialog(
                                 border = BorderStroke(if (isSel) 2.dp else 1.dp, chipBorder),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .minimumInteractiveComponentSize()
                                     .clickable { type = t }
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
+                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
                                 ) {
                                     Text(
-                                        text = t.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() },
-                                        fontSize = 11.sp,
+                                        text = t.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() },
+                                        fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = chipContent
                                     )
@@ -290,27 +374,84 @@ fun AutoParseDialog(
                         }
                     }
 
+                    // Account pickers when accounts are available
+                    if (accounts.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        if (type == "TRANSFER" || type == "EXPENSE") {
+                            Text(
+                                text = if (type == "TRANSFER") "From Account" else "Paying Account",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                accounts.forEach { acc ->
+                                    FilterChip(
+                                        selected = fromAccountId == acc.id,
+                                        onClick = { fromAccountId = acc.id },
+                                        label = { Text(acc.name, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                        }
+                        if (type == "TRANSFER" || type == "INCOME") {
+                            Text(
+                                text = if (type == "TRANSFER") "To Account" else "Receiving Account",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                accounts.forEach { acc ->
+                                    FilterChip(
+                                        selected = toAccountId == acc.id,
+                                        onClick = { toAccountId = acc.id },
+                                        label = { Text(acc.name, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Category selection
                     Text(
                         text = "Category: $category",
                         style = MaterialTheme.typography.labelSmall,
-                        color = SlateGrey500
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    ScrollableTabRow(
-                        selectedTabIndex = categories.indexOf(category).coerceAtLeast(0),
-                        edgePadding = 0.dp,
-                        divider = {}
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        categories.forEachIndexed { _, cat ->
-                            Tab(
+                        categories.forEach { cat ->
+                            FilterChip(
                                 selected = category == cat,
                                 onClick = { category = cat },
-                                text = { Text(cat, fontSize = 11.sp) }
+                                label = { Text(cat, fontSize = 11.sp) }
                             )
                         }
                     }
+
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("Note / Service") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -323,29 +464,38 @@ fun AutoParseDialog(
                         Text("Cancel")
                     }
                     Spacer(modifier = Modifier.width(8.dp))
+                    val parsedAmt = amountStr.toDoubleOrNull() ?: 0.0
                     Button(
                         onClick = {
-                            val parsedAmt = amountStr.toDoubleOrNull() ?: 0.0
-                            if (parsedAmt > 0) {
-                                onConfirm(
-                                    title,
-                                    parsedAmt,
-                                    currency,
-                                    type,
-                                    category,
-                                    subcategory,
-                                    notes,
-                                    rawInputText
-                                )
-                            }
+                            val base = parsedResult ?: parseFunction(rawInputText, senderInput, initialReceivedAtMillis)
+                            val confirmed = base.copy(
+                                isMatched = true,
+                                action = if (base.action == SmsParseAction.IGNORE) SmsParseAction.ADD else base.action,
+                                cleanTitle = title.ifBlank { base.cleanTitle },
+                                amount = parsedAmt,
+                                fee = feeStr.toDoubleOrNull() ?: 0.0,
+                                currency = currency.ifBlank { base.currency },
+                                type = type,
+                                category = category.ifBlank { "Others" },
+                                subcategory = subcategory,
+                                note = notes,
+                                fromAccountId = if (type == "INCOME") null else fromAccountId,
+                                toAccountId = if (type == "EXPENSE") null else toAccountId,
+                                needsCheck = false, // User explicitly reviewed & saved
+                                checkNote = ""
+                            )
+                            onConfirmResult(confirmed, rawInputText)
                         },
-                        enabled = (amountStr.toDoubleOrNull() ?: 0.0) > 0,
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                        enabled = parsedAmt > 0,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ForestGreenPrimary,
+                            contentColor = PureWhite
+                        ),
                         modifier = Modifier.testTag("auto_parse_confirm_button")
                     ) {
                         Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Save Transaction")
+                        Text("Save & Verify")
                     }
                 }
             }

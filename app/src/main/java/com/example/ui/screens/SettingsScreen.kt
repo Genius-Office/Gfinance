@@ -1,10 +1,15 @@
 package com.example.ui.screens
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,15 +19,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,33 +37,28 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.fragment.app.FragmentActivity
 import com.example.data.local.AccountEntity
-import com.example.data.local.AllocationBucketEntity
 import com.example.data.local.AllocationGroupEntity
 import com.example.data.local.AllocationSubdivisionEntity
 import com.example.data.local.CustomCategoryEntity
 import com.example.data.local.TransactionEntity
 import com.example.data.local.TransferRateGuideEntity
 import com.example.domain.AllocationStrategyFramework
+import com.example.domain.AppMode
 import com.example.domain.CategoryRegistry
 import com.example.domain.CurrencyService
 import com.example.domain.ExcelDataService
-import com.example.ui.AllocationGroupWithSubdivisions
+import com.example.domain.TransferTariffMatcher
 import com.example.ui.FinanceViewModel
-import com.example.ui.components.GracedFooter
 import com.example.ui.screens.security.SecuritySettingsDetailView
-import androidx.fragment.app.FragmentActivity
 import com.example.ui.screens.settings.*
 import com.example.ui.theme.*
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,19 +73,17 @@ fun SettingsScreen(
     val baseCurrency by viewModel.baseCurrency.collectAsState()
     val currentLanguage by viewModel.currentLanguage.collectAsState()
     val customCategories by viewModel.customCategories.collectAsState()
-    val allocationBuckets by viewModel.allocationBuckets.collectAsState()
     val allocationGroupsWithSubdivisions by viewModel.allocationGroupsWithSubdivisions.collectAsState()
     val allocationGroups by viewModel.allocationGroups.collectAsState()
     val frameworks by viewModel.frameworks.collectAsState()
     val allocationPlan by viewModel.allocationPlan.collectAsState()
     val transferRateGuides by viewModel.transferRateGuides.collectAsState()
-    val transactions by viewModel.transactions.collectAsState()
-    val budgets by viewModel.budgets.collectAsState()
-    val goals by viewModel.goals.collectAsState()
-    val notes by viewModel.notes.collectAsState()
-    val dashboardPrefs by viewModel.dashboardPrefs.collectAsState()
+    val tariffSchedules by viewModel.tariffSchedules.collectAsState()
+    val appMode by viewModel.appMode.collectAsState()
+
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
+    val colorScheme = MaterialTheme.colorScheme
+    val animationsEnabled = LocalAnimationsEnabled.current
 
     var showFrameworkEditorDialog by remember { mutableStateOf(false) }
     var frameworkToEdit by remember { mutableStateOf<AllocationStrategyFramework?>(null) }
@@ -92,7 +91,6 @@ fun SettingsScreen(
     // Dialog states for ADD
     var showAddAccountDialog by remember { mutableStateOf(false) }
     var showAddCategoryDialog by remember { mutableStateOf(false) }
-    var showAddBucketDialog by remember { mutableStateOf(false) }
     var showAddAllocationDialog by remember { mutableStateOf(false) }
     var preselectedGroupIdForSubdivision by remember { mutableStateOf<Long?>(null) }
     var showAddRateGuideDialog by remember { mutableStateOf(false) }
@@ -100,7 +98,6 @@ fun SettingsScreen(
 
     // Dialog states for EDIT / RENAME / DELETE
     var accountToEdit by remember { mutableStateOf<AccountEntity?>(null) }
-    var bucketToEdit by remember { mutableStateOf<AllocationBucketEntity?>(null) }
     var groupToEdit by remember { mutableStateOf<AllocationGroupEntity?>(null) }
     var subdivisionToEdit by remember { mutableStateOf<AllocationSubdivisionEntity?>(null) }
     var groupToDelete by remember { mutableStateOf<AllocationGroupEntity?>(null) }
@@ -108,26 +105,18 @@ fun SettingsScreen(
     var categoryToEdit by remember { mutableStateOf<CustomCategoryEntity?>(null) }
     var rateGuideToEdit by remember { mutableStateOf<TransferRateGuideEntity?>(null) }
 
-    // Active dropdown target
-    var activeAccountMenuId by remember { mutableStateOf<Long?>(null) }
-    var activeBucketMenuId by remember { mutableStateOf<Long?>(null) }
-    var activeGroupMenuId by remember { mutableStateOf<Long?>(null) }
-    var activeSubdivisionMenuId by remember { mutableStateOf<Long?>(null) }
-    var activeCategoryMenuId by remember { mutableStateOf<Long?>(null) }
-    var activeRateGuideMenuId by remember { mutableStateOf<Long?>(null) }
-    var expandedAllocationGroupIds by remember { mutableStateOf(setOf<Long>()) }
-
     val currencySymbol = CurrencyService.getSymbol(baseCurrency)
     val totalAccountWealth = accounts.sumOf {
         CurrencyService.convert(it.currentBalance, it.currency, baseCurrency)
     }
 
-    // Default currency list with TZS (TSh) as the first default currency as explicitly requested
     val currencyList = listOf("TZS", "USD", "EUR", "GBP", "KES", "UGX", "RWF", "CAD", "AUD", "INR", "NGN", "ZAR", "CHF")
 
-    // Group accounts by group
-    val appMode by viewModel.appMode.collectAsState()
-    var currentSection by remember { mutableStateOf<SettingsSection?>(null) }
+    // Persist active Settings section across rotation & theme changes
+    var currentSectionName by rememberSaveable { mutableStateOf<String?>(null) }
+    val currentSection = remember(currentSectionName) {
+        currentSectionName?.let { name -> runCatching { SettingsSection.valueOf(name) }.getOrNull() }
+    }
 
     LaunchedEffect(currentSection) {
         viewModel.setSettingsSubPageActive(currentSection != null)
@@ -141,238 +130,258 @@ fun SettingsScreen(
 
     BackHandler(enabled = isActive) {
         if (currentSection != null) {
-            currentSection = null
+            currentSectionName = null
         } else {
             onBack()
         }
     }
 
-    if (currentSection == null) {
-        SettingsMenuScreen(
-            baseCurrency = baseCurrency,
-            accountsCount = accounts.size,
-            currentLanguage = currentLanguage,
-            appMode = appMode,
-            onSelectSetting = { currentSection = it },
-            viewModel = viewModel,
-            modifier = modifier
-        )
-    } else {
-        val section = currentSection!!
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .background(SlateGrey50)
-        ) {
-            // Space-saving sub-page header with dark green background
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(DarkGreenContainer)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = { currentSection = null },
-                    modifier = Modifier
-                        .size(38.dp)
-                        .testTag("settings_detail_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back to Settings",
-                        tint = PureWhite,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = section.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = PureWhite,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (appMode != com.example.domain.AppMode.PRO || section == SettingsSection.APP_MODE) {
-                        Text(
-                            text = section.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = PureWhite.copy(alpha = 0.85f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+    AnimatedContent(
+        targetState = currentSection,
+        transitionSpec = {
+            if (!animationsEnabled) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else if (targetState != null) {
+                (slideInHorizontally(animationSpec = tween(220)) { it / 3 } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(animationSpec = tween(180)) { -it / 4 } + fadeOut(tween(180)))
+            } else {
+                (slideInHorizontally(animationSpec = tween(220)) { -it / 3 } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(animationSpec = tween(180)) { it / 4 } + fadeOut(tween(180)))
             }
-            HorizontalDivider(color = ForestGreenPrimary.copy(alpha = 0.35f), thickness = 1.dp)
-
-            Box(
+        },
+        label = "settings_section_transition",
+        modifier = modifier.fillMaxSize()
+    ) { section ->
+        if (section == null) {
+            SettingsMenuScreen(
+                baseCurrency = baseCurrency,
+                accountsCount = accounts.size,
+                currentLanguage = currentLanguage,
+                appMode = appMode,
+                onSelectSetting = { currentSectionName = it.name },
+                viewModel = viewModel
+            )
+        } else {
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .weight(1f)
+                    .background(colorScheme.background)
             ) {
-                when (section) {
-                    SettingsSection.DEFAULT_BASE_CURRENCY -> {
-                        DefaultBaseCurrencyDetailView(
-                            baseCurrency = baseCurrency,
-                            currencySymbol = currencySymbol,
-                            currencyList = currencyList,
-                            onSelectCurrency = { newCurr ->
-                                viewModel.setBaseCurrency(newCurr)
-                            }
+                // Space-saving sub-page header with dark navy blue background blending with settings windows
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(DarkNavyBackground)
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { currentSectionName = null },
+                        modifier = Modifier.testTag("settings_detail_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back to Settings",
+                            tint = PureWhite,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
-                    SettingsSection.APP_MODE -> {
-                        AppModeDetailView(
-                            viewModel = viewModel
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when (section) {
+                                SettingsSection.ANIMATIONS_AND_VISUAL_EFFECTS -> "Appearance, Theme & Motion"
+                                SettingsSection.BACKUP_AND_RESTORE -> "Cloud Backup & Restore"
+                                else -> section.title
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = PureWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        if (appMode != AppMode.PRO || section == SettingsSection.APP_MODE) {
+                            Text(
+                                text = section.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SlateGrey300,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    SettingsSection.WIDGET_CUSTOMIZATION -> {
-                        WidgetSettingsDetailView(
-                            viewModel = viewModel
-                        )
-                    }
-                    SettingsSection.AUTO_ENTRIES_SMS_SENSOR -> {
-                        AutoEntriesSmsSensorDetailView(
-                            viewModel = viewModel
-                        )
-                    }
-                    SettingsSection.ACCOUNTS_AND_GROUPINGS -> {
-                        AccountsGroupingsDetailView(
-                            accounts = accounts,
-                            baseCurrency = baseCurrency,
-                            currencySymbol = currencySymbol,
-                            totalAccountWealth = totalAccountWealth,
-                            onAddAccount = { showAddAccountDialog = true },
-                            onEditAccount = { accountToEdit = it },
-                            onDeleteAccount = { viewModel.deleteAccount(it) },
-                            onTransfer = { showTransferDialog = true },
-                            accountGroupOrder = accountGroupOrder,
-                            onMoveAccount = { id, up -> viewModel.moveAccountOrder(id, up) },
-                            onMoveAccountGroup = { grp, up -> viewModel.moveAccountGroupOrder(grp, up) },
-                            onResetAccountOrder = { viewModel.resetAccountOrder() },
-                            onResetAccountGroupOrder = { viewModel.resetAccountGroupOrder() }
-                        )
-                    }
-                    SettingsSection.ALLOCATION_AND_STRATEGY_FRAMEWORK -> {
-                        AllocationFrameworkDetailView(
-                            frameworks = frameworks,
-                            allocationPlan = allocationPlan,
-                            allocationGroupsWithSubdivisions = allocationGroupsWithSubdivisions,
-                            baseCurrency = baseCurrency,
-                            onSelectFramework = { viewModel.selectFramework(it) },
-                            onCreateFramework = {
-                                frameworkToEdit = null
-                                showFrameworkEditorDialog = true
-                            },
-                            onEditFramework = { fw ->
-                                frameworkToEdit = fw
-                                showFrameworkEditorDialog = true
-                            },
-                            onDeleteFramework = { fwId ->
-                                viewModel.deleteFramework(fwId)
-                            },
-                            onResetFrameworks = {
-                                viewModel.resetFrameworksToDefault()
-                            },
-                            onAddAllocationGroup = {
-                                preselectedGroupIdForSubdivision = null
-                                showAddAllocationDialog = true
-                            },
-                            onAddSubdivision = { groupId ->
-                                preselectedGroupIdForSubdivision = groupId
-                                showAddAllocationDialog = true
-                            },
-                            onEditGroup = { groupToEdit = it },
-                            onEditSubdivision = { subdivisionToEdit = it },
-                            onDeleteGroup = { groupToDelete = it },
-                            onDeleteSubdivision = { subdivisionToDelete = it }
-                        )
-                    }
-                    SettingsSection.CATEGORIES_AND_SUB_CATEGORIES -> {
-                        CategoriesSubcategoriesDetailView(
-                            customCategories = customCategories,
-                            onAddCategory = { showAddCategoryDialog = true },
-                            onEditCategory = { categoryToEdit = it },
-                            onAddSubcategoryToCustom = { cat, sub ->
-                                val updated = if (cat.subcategoriesCsv.isBlank()) sub else "${cat.subcategoriesCsv}, $sub"
-                                viewModel.updateCustomCategory(cat.copy(subcategoriesCsv = updated))
-                            },
-                            onAddSubcategoryToStandard = { standardCat, sub ->
-                                val existing = customCategories.firstOrNull { it.name.equals(standardCat, ignoreCase = true) }
-                                if (existing != null) {
-                                    val currentList = existing.subcategoriesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
-                                    if (!currentList.contains(sub)) {
-                                        val updatedCsv = (currentList + sub).joinToString(", ")
-                                        viewModel.updateCustomCategory(existing.copy(subcategoriesCsv = updatedCsv))
-                                    }
-                                } else {
-                                    val presetSubs = CategoryRegistry.getDefaultSubcategories(standardCat)
-                                    val allSubs = (presetSubs + sub).distinct()
-                                    viewModel.addCustomCategory(
-                                        name = standardCat,
-                                        type = if (CategoryRegistry.incomeCategories.containsKey(standardCat)) "INCOME" else "EXPENSE",
-                                        subcategories = allSubs
-                                    )
+                }
+                HorizontalDivider(color = DarkNavyBorder, thickness = 1.dp)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .weight(1f)
+                ) {
+                    when (section) {
+                        SettingsSection.DEFAULT_BASE_CURRENCY -> {
+                            DefaultBaseCurrencyDetailView(
+                                baseCurrency = baseCurrency,
+                                currencySymbol = currencySymbol,
+                                currencyList = currencyList,
+                                onSelectCurrency = { newCurr ->
+                                    viewModel.setBaseCurrency(newCurr)
                                 }
-                            },
-                            onMoveCategory = { isExpense, catName, up, currOrder ->
-                                viewModel.moveCategoryOrder(isExpense, catName, up, currOrder)
-                            },
-                            onMoveSubcategory = { catName, subName, up, currSubs ->
-                                viewModel.moveSubcategoryOrder(catName, subName, up, currSubs)
-                            },
-                            onResetCategoryOrder = { isExpense ->
-                                viewModel.resetCategoryOrder(isExpense)
-                            },
-                            onResetSubcategoryOrder = { catName ->
-                                viewModel.resetSubcategoryOrder(catName)
-                            }
-                        )
-                    }
-                    SettingsSection.TRANSFER_RATES_GUIDE_AND_AI -> {
-                        TransferRatesGuideAiDetailView(
-                            transferRateGuides = transferRateGuides,
-                            currencySymbol = currencySymbol,
-                            baseCurrency = baseCurrency,
-                            onAddGuide = { showAddRateGuideDialog = true },
-                            onEditGuide = { rateGuideToEdit = it },
-                            onDeleteGuide = { viewModel.deleteTransferRateGuide(it) }
-                        )
-                    }
-                    SettingsSection.LANGUAGE_SETTINGS -> {
-                        LanguageSettingsDetailView(
-                            currentLanguage = currentLanguage,
-                            onSelectLanguage = { newLang ->
-                                viewModel.setAppLanguage(newLang)
-                            }
-                        )
-                    }
-                    SettingsSection.SECURITY_AND_APP_LOCK -> {
-                        SecuritySettingsDetailView(
-                            activity = context as? FragmentActivity
-                        )
-                    }
-                    SettingsSection.ANIMATIONS_AND_VISUAL_EFFECTS -> {
-                        AnimationsVisualEffectsDetailView(
-                            viewModel = viewModel
-                        )
-                    }
-                    SettingsSection.ENTRY_REMINDERS -> {
-                        EntryRemindersDetailView()
-                    }
-                    SettingsSection.BACKUP_AND_RESTORE -> {
-                        LocalBackupDetailView(
-                            viewModel = viewModel
-                        )
+                            )
+                        }
+                        SettingsSection.APP_MODE -> {
+                            AppModeDetailView(
+                                viewModel = viewModel
+                            )
+                        }
+                        SettingsSection.WIDGET_CUSTOMIZATION -> {
+                            WidgetSettingsDetailView(
+                                viewModel = viewModel
+                            )
+                        }
+                        SettingsSection.AUTO_ENTRIES_SMS_SENSOR -> {
+                            AutoEntriesSmsSensorDetailView(
+                                viewModel = viewModel
+                            )
+                        }
+                        SettingsSection.ACCOUNTS_AND_GROUPINGS -> {
+                            AccountsGroupingsDetailView(
+                                accounts = accounts,
+                                baseCurrency = baseCurrency,
+                                currencySymbol = currencySymbol,
+                                totalAccountWealth = totalAccountWealth,
+                                onAddAccount = { showAddAccountDialog = true },
+                                onEditAccount = { accountToEdit = it },
+                                onDeleteAccount = { viewModel.deleteAccount(it) },
+                                onTransfer = { showTransferDialog = true },
+                                accountGroupOrder = accountGroupOrder,
+                                onMoveAccount = { id, up -> viewModel.moveAccountOrder(id, up) },
+                                onMoveAccountGroup = { grp, up -> viewModel.moveAccountGroupOrder(grp, up) },
+                                onResetAccountOrder = { viewModel.resetAccountOrder() },
+                                onResetAccountGroupOrder = { viewModel.resetAccountGroupOrder() }
+                            )
+                        }
+                        SettingsSection.ALLOCATION_AND_STRATEGY_FRAMEWORK -> {
+                            AllocationFrameworkDetailView(
+                                frameworks = frameworks,
+                                allocationPlan = allocationPlan,
+                                allocationGroupsWithSubdivisions = allocationGroupsWithSubdivisions,
+                                baseCurrency = baseCurrency,
+                                onSelectFramework = { viewModel.selectFramework(it) },
+                                onCreateFramework = {
+                                    frameworkToEdit = null
+                                    showFrameworkEditorDialog = true
+                                },
+                                onEditFramework = { fw ->
+                                    frameworkToEdit = fw
+                                    showFrameworkEditorDialog = true
+                                },
+                                onDeleteFramework = { fwId ->
+                                    viewModel.deleteFramework(fwId)
+                                },
+                                onResetFrameworks = {
+                                    viewModel.resetFrameworksToDefault()
+                                },
+                                onAddAllocationGroup = {
+                                    preselectedGroupIdForSubdivision = null
+                                    showAddAllocationDialog = true
+                                },
+                                onAddSubdivision = { groupId ->
+                                    preselectedGroupIdForSubdivision = groupId
+                                    showAddAllocationDialog = true
+                                },
+                                onEditGroup = { groupToEdit = it },
+                                onEditSubdivision = { subdivisionToEdit = it },
+                                onDeleteGroup = { groupToDelete = it },
+                                onDeleteSubdivision = { subdivisionToDelete = it }
+                            )
+                        }
+                        SettingsSection.CATEGORIES_AND_SUB_CATEGORIES -> {
+                            CategoriesSubcategoriesDetailView(
+                                customCategories = customCategories,
+                                onAddCategory = { showAddCategoryDialog = true },
+                                onEditCategory = { categoryToEdit = it },
+                                onAddSubcategoryToCustom = { cat, sub ->
+                                    val updated = if (cat.subcategoriesCsv.isBlank()) sub else "${cat.subcategoriesCsv}, $sub"
+                                    viewModel.updateCustomCategory(cat.copy(subcategoriesCsv = updated))
+                                },
+                                onAddSubcategoryToStandard = { standardCat, sub ->
+                                    val existing = customCategories.firstOrNull { it.name.equals(standardCat, ignoreCase = true) }
+                                    if (existing != null) {
+                                        val currentList = existing.subcategoriesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                                        if (!currentList.contains(sub)) {
+                                            val updatedCsv = (currentList + sub).joinToString(", ")
+                                            viewModel.updateCustomCategory(existing.copy(subcategoriesCsv = updatedCsv))
+                                        }
+                                    } else {
+                                        val presetSubs = CategoryRegistry.getDefaultSubcategories(standardCat)
+                                        val allSubs = (presetSubs + sub).distinct()
+                                        viewModel.addCustomCategory(
+                                            name = standardCat,
+                                            type = if (CategoryRegistry.incomeCategories.containsKey(standardCat)) "INCOME" else "EXPENSE",
+                                            subcategories = allSubs
+                                        )
+                                    }
+                                },
+                                onMoveCategory = { isExpense, catName, up, currOrder ->
+                                    viewModel.moveCategoryOrder(isExpense, catName, up, currOrder)
+                                },
+                                onMoveSubcategory = { catName, subName, up, currSubs ->
+                                    viewModel.moveSubcategoryOrder(catName, subName, up, currSubs)
+                                },
+                                onResetCategoryOrder = { isExpense ->
+                                    viewModel.resetCategoryOrder(isExpense)
+                                },
+                                onResetSubcategoryOrder = { catName ->
+                                    viewModel.resetSubcategoryOrder(catName)
+                                }
+                            )
+                        }
+                        SettingsSection.TRANSFER_RATES_GUIDE_AND_AI -> {
+                            TransferRatesGuideAiDetailView(
+                                transferRateGuides = transferRateGuides,
+                                tariffSchedules = tariffSchedules,
+                                currencySymbol = currencySymbol,
+                                baseCurrency = baseCurrency,
+                                onAddGuide = { showAddRateGuideDialog = true },
+                                onEditGuide = { rateGuideToEdit = it },
+                                onDeleteGuide = { viewModel.deleteTransferRateGuide(it) },
+                                onSaveTariffTier = { schedId, tier -> viewModel.saveTariffTier(schedId, tier) },
+                                onDeleteTariffTier = { schedId, tierId -> viewModel.deleteTariffTier(schedId, tierId) },
+                                onResetTariffSchedules = { viewModel.resetTariffSchedulesToDefault() }
+                            )
+                        }
+                        SettingsSection.LANGUAGE_SETTINGS -> {
+                            LanguageSettingsDetailView(
+                                currentLanguage = currentLanguage,
+                                onSelectLanguage = { newLang ->
+                                    viewModel.setAppLanguage(newLang)
+                                }
+                            )
+                        }
+                        SettingsSection.SECURITY_AND_APP_LOCK -> {
+                            SecuritySettingsDetailView(
+                                activity = context as? FragmentActivity
+                            )
+                        }
+                        SettingsSection.ANIMATIONS_AND_VISUAL_EFFECTS -> {
+                            AnimationsVisualEffectsDetailView(
+                                viewModel = viewModel
+                            )
+                        }
+                        SettingsSection.ENTRY_REMINDERS -> {
+                            EntryRemindersDetailView()
+                        }
+                        SettingsSection.BACKUP_AND_RESTORE -> {
+                            LocalBackupDetailView(
+                                viewModel = viewModel
+                            )
+                        }
                     }
                 }
             }
         }
     }
-
 
     // ================= MODAL: ADD ACCOUNT WITH GROUP SUPPORT =================
     if (showAddAccountDialog) {
@@ -507,9 +516,12 @@ fun SettingsScreen(
         val targetGroup = groupToDelete!!
         AlertDialog(
             onDismissRequest = { groupToDelete = null },
-            title = { Text("Delete Allocation Group", fontWeight = FontWeight.Bold, color = SlateGrey900) },
+            title = { Text("Delete Allocation Group", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
             text = {
-                Text("Are you sure you want to delete '${targetGroup.name}' and all of its subdivisions? This cannot be undone.", color = SlateGrey700)
+                Text(
+                    text = "Are you sure you want to delete '${targetGroup.name}' and all of its subdivisions? This cannot be undone.",
+                    color = colorScheme.onSurfaceVariant
+                )
             },
             confirmButton = {
                 Button(
@@ -517,13 +529,21 @@ fun SettingsScreen(
                         viewModel.deleteAllocationGroup(targetGroup)
                         groupToDelete = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ExpenseRed)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CrimsonExpense,
+                        contentColor = PureWhite
+                    )
                 ) {
-                    Text("Delete Group & Subdivisions", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text("Delete Group & Subdivisions", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { groupToDelete = null }) { Text("Cancel", color = SlateGrey700) }
+                TextButton(
+                    onClick = { groupToDelete = null },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
+                ) {
+                    Text("Cancel")
+                }
             }
         )
     }
@@ -533,9 +553,12 @@ fun SettingsScreen(
         val targetSub = subdivisionToDelete!!
         AlertDialog(
             onDismissRequest = { subdivisionToDelete = null },
-            title = { Text("Delete Subdivision", fontWeight = FontWeight.Bold, color = SlateGrey900) },
+            title = { Text("Delete Subdivision", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
             text = {
-                Text("Are you sure you want to remove the subdivision '${targetSub.name}'?", color = SlateGrey700)
+                Text(
+                    text = "Are you sure you want to remove the subdivision '${targetSub.name}'?",
+                    color = colorScheme.onSurfaceVariant
+                )
             },
             confirmButton = {
                 Button(
@@ -543,38 +566,21 @@ fun SettingsScreen(
                         viewModel.deleteAllocationSubdivision(targetSub)
                         subdivisionToDelete = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ExpenseRed)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CrimsonExpense,
+                        contentColor = PureWhite
+                    )
                 ) {
-                    Text("Delete Subdivision", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text("Delete Subdivision", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { subdivisionToDelete = null }) { Text("Cancel", color = SlateGrey700) }
-            }
-        )
-    }
-
-    // Legacy fallback dialogs for allocation bucket
-    if (showAddBucketDialog) {
-        AddAllocationBucketDialog(
-            currencySymbol = currencySymbol,
-            onDismiss = { showAddBucketDialog = false },
-            onConfirm = { name, mode, value, notes ->
-                viewModel.addAllocationBucket(name, mode, value, notes)
-                showAddBucketDialog = false
-            }
-        )
-    }
-
-    if (bucketToEdit != null) {
-        val targetBucket = bucketToEdit!!
-        EditAllocationBucketDialog(
-            bucket = targetBucket,
-            currencySymbol = currencySymbol,
-            onDismiss = { bucketToEdit = null },
-            onConfirm = { updated ->
-                viewModel.updateAllocationBucket(updated)
-                bucketToEdit = null
+                TextButton(
+                    onClick = { subdivisionToDelete = null },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
+                ) {
+                    Text("Cancel")
+                }
             }
         )
     }
@@ -621,31 +627,36 @@ private fun AddAccountDialog(
     onDismiss: () -> Unit,
     onConfirm: (name: String, group: String, type: String, currency: String, initialBal: Double) -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     var name by remember { mutableStateOf("") }
     var selectedGroup by remember { mutableStateOf("Banks") }
     var customGroup by remember { mutableStateOf("") }
     var type by remember { mutableStateOf("CHECKING") }
-    var currency by remember { mutableStateOf(baseCurrency) }
+    val currency by remember { mutableStateOf(baseCurrency) }
     var initialBalStr by remember { mutableStateOf("") }
 
     val presetGroups = listOf("Banks", "Investments", "Cash", "Mobile Money", "Savings")
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Financial Account", fontWeight = FontWeight.Bold, color = SlateGrey900) },
+        title = { Text("Add Financial Account", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Account Name *") },
                     placeholder = { Text("e.g. CRDB Bank, NMB Vault, M-Pesa") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("add_account_name_input")
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("add_account_name_input")
                 )
 
-                // Group selector
-                Text("Account Group (Optional Grouping)", fontSize = 12.sp, color = SlateGrey700, fontWeight = FontWeight.Medium)
+                Text("Account Group (Optional Grouping)", fontSize = 12.sp, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -659,7 +670,13 @@ private fun AddAccountDialog(
                                 selectedGroup = g
                                 customGroup = ""
                             },
-                            label = { Text(g, fontSize = 11.sp) }
+                            label = { Text(g, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = colorScheme.surfaceVariant,
+                                labelColor = colorScheme.onSurface,
+                                selectedContainerColor = colorScheme.primaryContainer,
+                                selectedLabelColor = colorScheme.onPrimaryContainer
+                            )
                         )
                     }
                 }
@@ -672,14 +689,24 @@ private fun AddAccountDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Type selector
-                Text("Account Classification", fontSize = 12.sp, color = SlateGrey700, fontWeight = FontWeight.Medium)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Account Classification", fontSize = 12.sp, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     listOf("CHECKING", "SAVINGS", "INVESTMENT", "CASH").forEach { t ->
                         FilterChip(
                             selected = type == t,
                             onClick = { type = t },
-                            label = { Text(t, fontSize = 11.sp) }
+                            label = { Text(t, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = colorScheme.surfaceVariant,
+                                labelColor = colorScheme.onSurface,
+                                selectedContainerColor = colorScheme.primaryContainer,
+                                selectedLabelColor = colorScheme.onPrimaryContainer
+                            )
                         )
                     }
                 }
@@ -691,7 +718,9 @@ private fun AddAccountDialog(
                     placeholder = { Text("0.00") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("add_account_balance_input")
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("add_account_balance_input")
                 )
             }
         },
@@ -705,13 +734,21 @@ private fun AddAccountDialog(
                     }
                 },
                 enabled = name.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestGreenPrimary,
+                    contentColor = PureWhite
+                )
             ) {
-                Text("Add Account", color = PureWhite, fontWeight = FontWeight.Bold)
+                Text("Add Account", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = SlateGrey700) }
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
+            ) {
+                Text("Cancel")
+            }
         }
     )
 }
@@ -722,18 +759,25 @@ private fun EditAccountDialog(
     onDismiss: () -> Unit,
     onConfirm: (AccountEntity) -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     var name by remember { mutableStateOf(account.name) }
     var group by remember { mutableStateOf(account.group) }
-    var type by remember { mutableStateOf(account.type) }
+    val type by remember { mutableStateOf(account.type) }
     var balanceStr by remember { mutableStateOf(String.format(Locale.US, "%.2f", account.currentBalance)) }
+    var phoneNumbersCsv by remember { mutableStateOf(account.phoneNumbersCsv) }
+    var accountNumbersCsv by remember { mutableStateOf(account.accountNumbersCsv) }
+    var smsSenderIdsCsv by remember { mutableStateOf(account.smsSenderIdsCsv) }
 
     val presetGroups = listOf("Banks", "Investments", "Cash", "Mobile Money", "Savings")
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit / Rename Account", fontWeight = FontWeight.Bold, color = SlateGrey900) },
+        title = { Text("Edit / Rename Account", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -742,7 +786,7 @@ private fun EditAccountDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text("Group:", fontSize = 12.sp, color = SlateGrey700, fontWeight = FontWeight.Medium)
+                Text("Group:", fontSize = 12.sp, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -753,7 +797,13 @@ private fun EditAccountDialog(
                         FilterChip(
                             selected = group == g,
                             onClick = { group = g },
-                            label = { Text(g, fontSize = 11.sp) }
+                            label = { Text(g, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = colorScheme.surfaceVariant,
+                                labelColor = colorScheme.onSurface,
+                                selectedContainerColor = colorScheme.primaryContainer,
+                                selectedLabelColor = colorScheme.onPrimaryContainer
+                            )
                         )
                     }
                 }
@@ -774,6 +824,33 @@ private fun EditAccountDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                HorizontalDivider()
+                Text("SMS Auto-Detection Links (comma-separated)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.primary)
+                OutlinedTextField(
+                    value = phoneNumbersCsv,
+                    onValueChange = { phoneNumbersCsv = it },
+                    label = { Text("Phone Numbers") },
+                    placeholder = { Text("e.g. 0712345678, 255712345678", fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = accountNumbersCsv,
+                    onValueChange = { accountNumbersCsv = it },
+                    label = { Text("Account Numbers / Last 4") },
+                    placeholder = { Text("e.g. 0152345678900, 4829", fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = smsSenderIdsCsv,
+                    onValueChange = { smsSenderIdsCsv = it },
+                    label = { Text("SMS Sender IDs") },
+                    placeholder = { Text("e.g. M-PESA, MPESA, CRDB", fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         },
         confirmButton = {
@@ -784,17 +861,28 @@ private fun EditAccountDialog(
                         name = name.ifBlank { account.name },
                         group = group.ifBlank { "General" },
                         type = type,
-                        currentBalance = bal
+                        currentBalance = bal,
+                        phoneNumbersCsv = phoneNumbersCsv.trim(),
+                        accountNumbersCsv = accountNumbersCsv.trim(),
+                        smsSenderIdsCsv = smsSenderIdsCsv.trim()
                     )
                     onConfirm(updated)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestGreenPrimary,
+                    contentColor = PureWhite
+                )
             ) {
-                Text("Save Changes", color = PureWhite, fontWeight = FontWeight.Bold)
+                Text("Save Changes", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = SlateGrey700) }
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
+            ) {
+                Text("Cancel")
+            }
         }
     )
 }
@@ -804,32 +892,38 @@ private fun AddCategoryDialog(
     onDismiss: () -> Unit,
     onConfirm: (name: String, type: String, subcategories: List<String>) -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
     var name by remember { mutableStateOf("") }
     var type by remember { mutableStateOf("EXPENSE") }
     var subcategoriesInput by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Custom Category", fontWeight = FontWeight.Bold, color = SlateGrey900) },
+        title = { Text("Add Custom Category", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = type == "EXPENSE",
                         onClick = { type = "EXPENSE" },
-                        label = { Text("Expense Category (Red)") },
+                        label = { Text("Expense") },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ClassificationExpenseBg,
-                            selectedLabelColor = ClassificationExpenseRed
+                            containerColor = colorScheme.surfaceVariant,
+                            labelColor = colorScheme.onSurface,
+                            selectedContainerColor = financeColors.expenseContainer,
+                            selectedLabelColor = financeColors.expense
                         )
                     )
                     FilterChip(
                         selected = type == "INCOME",
                         onClick = { type = "INCOME" },
-                        label = { Text("Income Category (Blue)") },
+                        label = { Text("Income") },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ClassificationIncomeBg,
-                            selectedLabelColor = ClassificationIncomeBlue
+                            containerColor = colorScheme.surfaceVariant,
+                            labelColor = colorScheme.onSurface,
+                            selectedContainerColor = financeColors.incomeContainer,
+                            selectedLabelColor = financeColors.income
                         )
                     )
                 }
@@ -862,13 +956,21 @@ private fun AddCategoryDialog(
                     }
                 },
                 enabled = name.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestGreenPrimary,
+                    contentColor = PureWhite
+                )
             ) {
-                Text("Add Category", color = PureWhite, fontWeight = FontWeight.Bold)
+                Text("Add Category", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = SlateGrey700) }
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
+            ) {
+                Text("Cancel")
+            }
         }
     )
 }
@@ -881,6 +983,8 @@ private fun EditCategoryDialog(
     onConfirm: (CustomCategoryEntity) -> Unit,
     onDelete: ((CustomCategoryEntity) -> Unit)? = null
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
     var name by remember { mutableStateOf(category.name) }
     var type by remember { mutableStateOf(category.type) }
     var subcategoriesInput by remember { mutableStateOf(category.subcategoriesCsv) }
@@ -901,7 +1005,7 @@ private fun EditCategoryDialog(
                 Text(
                     text = "Edit / Rename Category",
                     fontWeight = FontWeight.Bold,
-                    color = SlateGrey900
+                    color = colorScheme.onSurface
                 )
                 if (onDelete != null) {
                     IconButton(
@@ -911,7 +1015,7 @@ private fun EditCategoryDialog(
                         Icon(
                             Icons.Default.DeleteOutline,
                             contentDescription = "Delete Category",
-                            tint = ExpenseRed,
+                            tint = financeColors.expense,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -927,12 +1031,24 @@ private fun EditCategoryDialog(
                     FilterChip(
                         selected = type == "EXPENSE",
                         onClick = { type = "EXPENSE" },
-                        label = { Text("Expense Category") }
+                        label = { Text("Expense") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = colorScheme.surfaceVariant,
+                            labelColor = colorScheme.onSurface,
+                            selectedContainerColor = financeColors.expenseContainer,
+                            selectedLabelColor = financeColors.expense
+                        )
                     )
                     FilterChip(
                         selected = type == "INCOME",
                         onClick = { type = "INCOME" },
-                        label = { Text("Income Category") }
+                        label = { Text("Income") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = colorScheme.surfaceVariant,
+                            labelColor = colorScheme.onSurface,
+                            selectedContainerColor = financeColors.incomeContainer,
+                            selectedLabelColor = financeColors.income
+                        )
                     )
                 }
 
@@ -948,10 +1064,9 @@ private fun EditCategoryDialog(
                     text = "Subcategories (${currentSubcategories.size}):",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    color = SlateGrey800
+                    color = colorScheme.onSurface
                 )
 
-                // Subcategory chips with remove button
                 if (currentSubcategories.isNotEmpty()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -961,14 +1076,14 @@ private fun EditCategoryDialog(
                         currentSubcategories.forEach { sub ->
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = SlateGrey100,
-                                border = BorderStroke(1.dp, SlateGrey300)
+                                color = colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, financeColors.cardBorder)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(sub, fontSize = 12.sp, color = SlateGrey900)
+                                    Text(sub, fontSize = 12.sp, color = colorScheme.onSurface)
                                     Spacer(modifier = Modifier.width(4.dp))
                                     IconButton(
                                         onClick = {
@@ -980,7 +1095,7 @@ private fun EditCategoryDialog(
                                         Icon(
                                             Icons.Default.Close,
                                             contentDescription = "Remove $sub",
-                                            tint = SlateGrey600,
+                                            tint = colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(12.dp)
                                         )
                                     }
@@ -990,7 +1105,6 @@ private fun EditCategoryDialog(
                     }
                 }
 
-                // Quick add subcategory field
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1012,7 +1126,10 @@ private fun EditCategoryDialog(
                                 newSubcategoryText = ""
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NavyPrimary,
+                            contentColor = PureWhite
+                        ),
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
@@ -1039,13 +1156,21 @@ private fun EditCategoryDialog(
                     )
                     onConfirm(updated)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestGreenPrimary,
+                    contentColor = PureWhite
+                )
             ) {
-                Text("Save Changes", color = PureWhite, fontWeight = FontWeight.Bold)
+                Text("Save Changes", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = SlateGrey700) }
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
+            ) {
+                Text("Cancel")
+            }
         }
     )
 }
@@ -1058,8 +1183,10 @@ private fun AddAllocationStructureDialog(
     onConfirmGroup: (name: String, percentage: Double, colorHex: String, notes: String) -> Unit,
     onConfirmSubdivision: (groupId: Long, name: String, percentageOfGroup: Double, flatAmount: Double, notes: String) -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
     var selectedTab by remember {
-        mutableIntStateOf(if (preselectedGroupId != null || (availableGroups.isNotEmpty() && preselectedGroupId != null)) 1 else 0)
+        mutableIntStateOf(if (preselectedGroupId != null) 1 else 0)
     }
 
     var groupName by remember { mutableStateOf("") }
@@ -1090,32 +1217,34 @@ private fun AddAllocationStructureDialog(
             Text(
                 text = if (selectedTab == 0) "Add Allocation Group" else "Add Subdivision within Group",
                 fontWeight = FontWeight.Bold,
-                color = SlateGrey900
+                color = colorScheme.onSurface
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Segmented tab selector
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(SlateGrey100, RoundedCornerShape(8.dp))
+                        .background(colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Surface(
                         onClick = { selectedTab = 0 },
                         shape = RoundedCornerShape(6.dp),
-                        color = if (selectedTab == 0) PureWhite else Color.Transparent,
+                        color = if (selectedTab == 0) colorScheme.surface else Color.Transparent,
                         shadowElevation = if (selectedTab == 0) 1.dp else 0.dp,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
                             text = "New Group",
                             fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal,
-                            color = if (selectedTab == 0) SlateGrey900 else SlateGrey600,
+                            color = if (selectedTab == 0) colorScheme.onSurface else colorScheme.onSurfaceVariant,
                             fontSize = 12.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            textAlign = TextAlign.Center,
                             modifier = Modifier.padding(vertical = 8.dp)
                         )
                     }
@@ -1127,16 +1256,22 @@ private fun AddAllocationStructureDialog(
                             }
                         },
                         shape = RoundedCornerShape(6.dp),
-                        color = if (selectedTab == 1) PureWhite else Color.Transparent,
+                        color = if (selectedTab == 1) colorScheme.surface else Color.Transparent,
                         shadowElevation = if (selectedTab == 1) 1.dp else 0.dp,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
                             text = "New Subdivision",
                             fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal,
-                            color = if (availableGroups.isEmpty()) SlateGrey400 else (if (selectedTab == 1) SlateGrey900 else SlateGrey600),
+                            color = if (availableGroups.isEmpty()) {
+                                colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                            } else if (selectedTab == 1) {
+                                colorScheme.onSurface
+                            } else {
+                                colorScheme.onSurfaceVariant
+                            },
                             fontSize = 12.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            textAlign = TextAlign.Center,
                             modifier = Modifier.padding(vertical = 8.dp)
                         )
                     }
@@ -1161,13 +1296,13 @@ private fun AddAllocationStructureDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Text("Accent Theme Color", fontSize = 12.sp, color = SlateGrey700, fontWeight = FontWeight.Medium)
+                    Text("Accent Theme Color", fontSize = 12.sp, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         presetColors.forEach { (hex, _) ->
-                            val color = try { Color(android.graphics.Color.parseColor(hex)) } catch (e: Exception) { ForestGreenPrimary }
+                            val color = try { Color(android.graphics.Color.parseColor(hex)) } catch (_: Exception) { ForestGreenPrimary }
                             Box(
                                 modifier = Modifier
                                     .size(32.dp)
@@ -1175,7 +1310,7 @@ private fun AddAllocationStructureDialog(
                                     .background(color)
                                     .clickable { groupColorHex = hex }
                                     .then(
-                                        if (groupColorHex == hex) Modifier.border(2.5.dp, SlateGrey900, CircleShape) else Modifier
+                                        if (groupColorHex == hex) Modifier.border(2.5.dp, colorScheme.onSurface, CircleShape) else Modifier
                                     )
                             )
                         }
@@ -1191,7 +1326,7 @@ private fun AddAllocationStructureDialog(
                     )
                 } else {
                     if (availableGroups.isEmpty()) {
-                        Text("Please create at least one allocation group first.", color = ExpenseRed, fontSize = 12.sp)
+                        Text("Please create at least one allocation group first.", color = financeColors.expense, fontSize = 12.sp)
                     } else {
                         val currentGroup = availableGroups.find { it.id == selectedGroupId } ?: availableGroups.first()
 
@@ -1248,7 +1383,7 @@ private fun AddAllocationStructureDialog(
                             Text(
                                 text = "Equivalent to ${String.format(Locale.US, "%.1f", totalShare)}% of your total income.",
                                 fontSize = 11.sp,
-                                color = ForestGreenPrimary,
+                                color = colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -1275,9 +1410,12 @@ private fun AddAllocationStructureDialog(
                         }
                     },
                     enabled = groupName.isNotBlank() && (groupPercentageStr.toDoubleOrNull() ?: 0.0) > 0,
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestGreenPrimary,
+                        contentColor = PureWhite
+                    )
                 ) {
-                    Text("Save Group", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text("Save Group", fontWeight = FontWeight.Bold)
                 }
             } else {
                 Button(
@@ -1288,14 +1426,22 @@ private fun AddAllocationStructureDialog(
                         }
                     },
                     enabled = subName.isNotBlank() && (subPercentageStr.toDoubleOrNull() ?: 0.0) > 0 && selectedGroupId > 0,
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestGreenPrimary,
+                        contentColor = PureWhite
+                    )
                 ) {
-                    Text("Save Subdivision", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text("Save Subdivision", fontWeight = FontWeight.Bold)
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = SlateGrey700) }
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
+            ) {
+                Text("Cancel")
+            }
         }
     )
 }
@@ -1306,6 +1452,7 @@ private fun EditAllocationGroupDialog(
     onDismiss: () -> Unit,
     onConfirm: (AllocationGroupEntity) -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     var name by remember { mutableStateOf(group.name) }
     var percentageStr by remember { mutableStateOf(group.targetPercentage.toString()) }
     var notes by remember { mutableStateOf(group.notes) }
@@ -1322,7 +1469,7 @@ private fun EditAllocationGroupDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit Allocation Group", fontWeight = FontWeight.Bold, color = SlateGrey900) },
+        title = { Text("Edit Allocation Group", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -1342,13 +1489,13 @@ private fun EditAllocationGroupDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text("Theme Color", fontSize = 12.sp, color = SlateGrey700, fontWeight = FontWeight.Medium)
+                Text("Theme Color", fontSize = 12.sp, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     presetColors.forEach { (hex, _) ->
-                        val color = try { Color(android.graphics.Color.parseColor(hex)) } catch (e: Exception) { ForestGreenPrimary }
+                        val color = try { Color(android.graphics.Color.parseColor(hex)) } catch (_: Exception) { ForestGreenPrimary }
                         Box(
                             modifier = Modifier
                                 .size(32.dp)
@@ -1356,7 +1503,7 @@ private fun EditAllocationGroupDialog(
                                 .background(color)
                                 .clickable { colorHex = hex }
                                 .then(
-                                    if (colorHex == hex) Modifier.border(2.5.dp, SlateGrey900, CircleShape) else Modifier
+                                    if (colorHex == hex) Modifier.border(2.5.dp, colorScheme.onSurface, CircleShape) else Modifier
                                 )
                         )
                     }
@@ -1380,13 +1527,21 @@ private fun EditAllocationGroupDialog(
                     }
                 },
                 enabled = name.isNotBlank() && (percentageStr.toDoubleOrNull() ?: 0.0) > 0,
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestGreenPrimary,
+                    contentColor = PureWhite
+                )
             ) {
-                Text("Save Changes", color = PureWhite, fontWeight = FontWeight.Bold)
+                Text("Save Changes", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = SlateGrey700) }
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
+            ) {
+                Text("Cancel")
+            }
         }
     )
 }
@@ -1398,6 +1553,7 @@ private fun EditAllocationSubdivisionDialog(
     onDismiss: () -> Unit,
     onConfirm: (AllocationSubdivisionEntity) -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     var name by remember { mutableStateOf(subdivision.name) }
     var percentageStr by remember { mutableStateOf(subdivision.percentageOfGroup.toString()) }
     var notes by remember { mutableStateOf(subdivision.notes) }
@@ -1408,7 +1564,7 @@ private fun EditAllocationSubdivisionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit Subdivision", fontWeight = FontWeight.Bold, color = SlateGrey900) },
+        title = { Text("Edit Subdivision", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (availableGroups.isNotEmpty()) {
@@ -1465,7 +1621,7 @@ private fun EditAllocationSubdivisionDialog(
                     Text(
                         text = "Equivalent to ${String.format(Locale.US, "%.1f", totalShare)}% of total income.",
                         fontSize = 11.sp,
-                        color = ForestGreenPrimary,
+                        color = colorScheme.primary,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -1488,169 +1644,21 @@ private fun EditAllocationSubdivisionDialog(
                     }
                 },
                 enabled = name.isNotBlank() && (percentageStr.toDoubleOrNull() ?: 0.0) > 0,
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestGreenPrimary,
+                    contentColor = PureWhite
+                )
             ) {
-                Text("Save Changes", color = PureWhite, fontWeight = FontWeight.Bold)
+                Text("Save Changes", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = SlateGrey700) }
-        }
-    )
-}
-
-@Composable
-private fun AddAllocationBucketDialog(
-    currencySymbol: String,
-    onDismiss: () -> Unit,
-    onConfirm: (name: String, mode: String, value: Double, notes: String) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var mode by remember { mutableStateOf("PERCENTAGE") }
-    var valueStr by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add Allocation Strategy Target", fontWeight = FontWeight.Bold, color = SlateGrey900) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = mode == "PERCENTAGE",
-                        onClick = { mode = "PERCENTAGE" },
-                        label = { Text("Percentage (%)") }
-                    )
-                    FilterChip(
-                        selected = mode == "FLAT_AMOUNT",
-                        onClick = { mode = "FLAT_AMOUNT" },
-                        label = { Text("Flat Rate ($currencySymbol)") }
-                    )
-                }
-
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Bucket Name *") },
-                    placeholder = { Text("e.g. Emergency Reserve, Tithe, Growth Vault") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = valueStr,
-                    onValueChange = { valueStr = it },
-                    label = { Text(if (mode == "PERCENTAGE") "Percentage (e.g. 20) *" else "Flat Amount (e.g. 50000) *") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = { Text("Description / Strategy Notes") },
-                    placeholder = { Text("e.g. Swept immediately upon paycheck") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val parsedVal = valueStr.toDoubleOrNull() ?: 0.0
-                    if (name.isNotBlank() && parsedVal > 0) {
-                        onConfirm(name, mode, parsedVal, notes)
-                    }
-                },
-                enabled = name.isNotBlank() && (valueStr.toDoubleOrNull() ?: 0.0) > 0,
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
             ) {
-                Text("Save Target", color = PureWhite, fontWeight = FontWeight.Bold)
+                Text("Cancel")
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = SlateGrey700) }
-        }
-    )
-}
-
-@Composable
-private fun EditAllocationBucketDialog(
-    bucket: AllocationBucketEntity,
-    currencySymbol: String,
-    onDismiss: () -> Unit,
-    onConfirm: (AllocationBucketEntity) -> Unit
-) {
-    var name by remember { mutableStateOf(bucket.name) }
-    var mode by remember { mutableStateOf(bucket.mode) }
-    var valueStr by remember { mutableStateOf(bucket.value.toString()) }
-    var notes by remember { mutableStateOf(bucket.notes) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Edit / Rename Strategy Target", fontWeight = FontWeight.Bold, color = SlateGrey900) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = mode == "PERCENTAGE",
-                        onClick = { mode = "PERCENTAGE" },
-                        label = { Text("Percentage (%)") }
-                    )
-                    FilterChip(
-                        selected = mode == "FLAT_AMOUNT",
-                        onClick = { mode = "FLAT_AMOUNT" },
-                        label = { Text("Flat Rate ($currencySymbol)") }
-                    )
-                }
-
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Bucket Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = valueStr,
-                    onValueChange = { valueStr = it },
-                    label = { Text(if (mode == "PERCENTAGE") "Percentage" else "Flat Amount") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = { Text("Strategy Notes") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val parsedVal = valueStr.toDoubleOrNull() ?: bucket.value
-                    val updated = bucket.copy(
-                        name = name.ifBlank { bucket.name },
-                        mode = mode,
-                        value = parsedVal,
-                        notes = notes
-                    )
-                    onConfirm(updated)
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
-            ) {
-                Text("Save Changes", color = PureWhite, fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = SlateGrey700) }
         }
     )
 }
@@ -1661,6 +1669,7 @@ private fun AddTransferRateGuideDialog(
     onDismiss: () -> Unit,
     onConfirm: (title: String, content: String, defaultFee: Double, percentageRate: Double) -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     var title by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
     var defaultFeeStr by remember { mutableStateOf("") }
@@ -1668,13 +1677,13 @@ private fun AddTransferRateGuideDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Transfer Rates Guide & AI", fontWeight = FontWeight.Bold, color = SlateGrey900) },
+        title = { Text("Transfer Rates Guide & AI", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "Input or paste your transfer fees schedule. AI will use these rules to suggest fees during data entry.",
                     fontSize = 12.sp,
-                    color = SlateGrey700
+                    color = colorScheme.onSurfaceVariant
                 )
 
                 OutlinedTextField(
@@ -1725,13 +1734,21 @@ private fun AddTransferRateGuideDialog(
                     }
                 },
                 enabled = title.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestGreenPrimary,
+                    contentColor = PureWhite
+                )
             ) {
-                Text("Save Guide", color = PureWhite, fontWeight = FontWeight.Bold)
+                Text("Save Guide", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = SlateGrey700) }
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
+            ) {
+                Text("Cancel")
+            }
         }
     )
 }
@@ -1743,6 +1760,7 @@ private fun EditTransferRateGuideDialog(
     onDismiss: () -> Unit,
     onConfirm: (TransferRateGuideEntity) -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     var title by remember { mutableStateOf(guide.title) }
     var content by remember { mutableStateOf(guide.rawContent) }
     var defaultFeeStr by remember { mutableStateOf(guide.defaultFee.toString()) }
@@ -1750,7 +1768,7 @@ private fun EditTransferRateGuideDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit / Update Rate Guide", fontWeight = FontWeight.Bold, color = SlateGrey900) },
+        title = { Text("Edit / Update Rate Guide", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -1800,13 +1818,21 @@ private fun EditTransferRateGuideDialog(
                     )
                     onConfirm(updated)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestGreenPrimary,
+                    contentColor = PureWhite
+                )
             ) {
-                Text("Save Changes", color = PureWhite, fontWeight = FontWeight.Bold)
+                Text("Save Changes", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = SlateGrey700) }
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
+            ) {
+                Text("Cancel")
+            }
         }
     )
 }
@@ -1817,61 +1843,258 @@ private fun DirectTransferDialog(
     accounts: List<AccountEntity>,
     onDismiss: () -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
+
     var fromAccountId by remember { mutableStateOf<Long?>(accounts.firstOrNull()?.id) }
-    var toAccountId by remember { mutableStateOf<Long?>(accounts.getOrNull(1)?.id) }
+    var toAccountId by remember {
+        mutableStateOf<Long?>(accounts.firstOrNull { it.id != accounts.firstOrNull()?.id }?.id)
+    }
+    var fromExpanded by remember { mutableStateOf(false) }
+    var toExpanded by remember { mutableStateOf(false) }
     var amountStr by remember { mutableStateOf("") }
     var feeStr by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
 
     val fromAccount = accounts.find { it.id == fromAccountId }
     val toAccount = accounts.find { it.id == toAccountId }
+    val sameAccountError = fromAccountId != null && fromAccountId == toAccountId
+    val tariffSchedules by viewModel.tariffSchedules.collectAsState()
+    val parsedAmount = amountStr.replace(",", "").toDoubleOrNull() ?: 0.0
+    val suggestedFees = remember(tariffSchedules, fromAccount, toAccount, parsedAmount) {
+        if (parsedAmount > 0.0) {
+            TransferTariffMatcher.suggestForTransfer(tariffSchedules, fromAccount, toAccount, parsedAmount)
+        } else emptyList()
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Transfer Between Accounts", fontWeight = FontWeight.Bold, color = SlateGrey900) },
+        title = { Text("Transfer Between Accounts", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "From: ${fromAccount?.name ?: "Select"} (${String.format(Locale.US, "%,.2f", fromAccount?.currentBalance ?: 0.0)})",
-                    fontSize = 12.sp,
-                    color = SlateGrey800,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    "To: ${toAccount?.name ?: "Select"} (${String.format(Locale.US, "%,.2f", toAccount?.currentBalance ?: 0.0)})",
-                    fontSize = 12.sp,
-                    color = SlateGrey800,
-                    fontWeight = FontWeight.Medium
-                )
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (accounts.size < 2) {
+                    Text(
+                        text = "You need at least two accounts to perform an inter-account transfer.",
+                        fontSize = 12.5.sp,
+                        color = financeColors.warning
+                    )
+                } else {
+                    // FROM Account Dropdown Selector
+                    Text("From Account *", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, financeColors.cardBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { fromExpanded = true }
+                                .testTag("transfer_from_account_selector")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = fromAccount?.name ?: "Select source account",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp,
+                                        color = colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    fromAccount?.let { acc ->
+                                        Text(
+                                            text = "Balance: ${acc.currency} ${String.format(Locale.US, "%,.2f", acc.currentBalance)}",
+                                            fontSize = 11.sp,
+                                            color = colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = "Select From Account", tint = colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = fromExpanded,
+                            onDismissRequest = { fromExpanded = false }
+                        ) {
+                            accounts.forEach { acc ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(acc.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                "${acc.currency} ${String.format(Locale.US, "%,.2f", acc.currentBalance)}",
+                                                fontSize = 11.sp,
+                                                color = colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        fromAccountId = acc.id
+                                        if (toAccountId == acc.id) {
+                                            toAccountId = accounts.firstOrNull { it.id != acc.id }?.id
+                                        }
+                                        fromExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
 
-                OutlinedTextField(
-                    value = amountStr,
-                    onValueChange = { amountStr = it },
-                    label = { Text("Transfer Amount *") },
-                    placeholder = { Text("0.00") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    // TO Account Dropdown Selector (excludes currently chosen From Account)
+                    Text("To Account *", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, if (sameAccountError) colorScheme.error else financeColors.cardBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { toExpanded = true }
+                                .testTag("transfer_to_account_selector")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = toAccount?.name ?: "Select destination account",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp,
+                                        color = colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    toAccount?.let { acc ->
+                                        Text(
+                                            text = "Balance: ${acc.currency} ${String.format(Locale.US, "%,.2f", acc.currentBalance)}",
+                                            fontSize = 11.sp,
+                                            color = colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = "Select To Account", tint = colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = toExpanded,
+                            onDismissRequest = { toExpanded = false }
+                        ) {
+                            accounts.filter { it.id != fromAccountId }.forEach { acc ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(acc.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                "${acc.currency} ${String.format(Locale.US, "%,.2f", acc.currentBalance)}",
+                                                fontSize = 11.sp,
+                                                color = colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        toAccountId = acc.id
+                                        toExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
 
-                OutlinedTextField(
-                    value = feeStr,
-                    onValueChange = { feeStr = it },
-                    label = { Text("Transfer Fee (Optional)") },
-                    placeholder = { Text("0.00") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    if (sameAccountError) {
+                        Text(
+                            text = "Source and destination accounts must be different.",
+                            fontSize = 11.5.sp,
+                            color = colorScheme.error
+                        )
+                    }
 
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Transfer Note") },
-                    placeholder = { Text("e.g. Monthly Savings Sweep") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    OutlinedTextField(
+                        value = amountStr,
+                        onValueChange = { amountStr = it },
+                        label = { Text("Transfer Amount *") },
+                        placeholder = { Text("0.00") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = feeStr,
+                        onValueChange = { feeStr = it },
+                        label = { Text("Transfer Fee (Optional)") },
+                        placeholder = { Text("0.00") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (suggestedFees.isNotEmpty()) {
+                        val currencySym = CurrencyService.getSymbol(fromAccount?.currency ?: "TZS")
+                        Text(
+                            text = "Suggested Tariff Fees (tap to apply for this entry only)",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colorScheme.primary
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            suggestedFees.take(5).forEach { match ->
+                                val feeFormatted = if (match.totalFee == 0.0) "Free"
+                                else "$currencySym${String.format(Locale.US, "%,.0f", match.totalFee)}"
+                                AssistChip(
+                                    onClick = {
+                                        feeStr = if (match.totalFee % 1.0 == 0.0) {
+                                            match.totalFee.toLong().toString()
+                                        } else {
+                                            match.totalFee.toString()
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "${match.schedule.rail.shortTitle}: $feeFormatted",
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    border = if (match.isRecommendedRoute) {
+                                        BorderStroke(1.dp, colorScheme.primary)
+                                    } else {
+                                        BorderStroke(1.dp, financeColors.cardBorder)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it },
+                        label = { Text("Transfer Note") },
+                        placeholder = { Text("e.g. Monthly Savings Sweep") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         },
         confirmButton = {
@@ -1879,7 +2102,7 @@ private fun DirectTransferDialog(
             val fee = feeStr.toDoubleOrNull() ?: 0.0
             Button(
                 onClick = {
-                    if (fromAccountId != null && toAccountId != null && amt > 0) {
+                    if (fromAccountId != null && toAccountId != null && fromAccountId != toAccountId && amt > 0) {
                         viewModel.recordComprehensiveTransaction(
                             title = "Transfer: ${fromAccount?.name} → ${toAccount?.name}",
                             amount = amt,
@@ -1895,14 +2118,22 @@ private fun DirectTransferDialog(
                         onDismiss()
                     }
                 },
-                enabled = fromAccountId != null && toAccountId != null && amt > 0,
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                enabled = accounts.size >= 2 && fromAccountId != null && toAccountId != null && !sameAccountError && amt > 0,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestGreenPrimary,
+                    contentColor = PureWhite
+                )
             ) {
-                Text("Execute Transfer", color = PureWhite, fontWeight = FontWeight.Bold)
+                Text("Execute Transfer", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = SlateGrey700) }
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
+            ) {
+                Text("Cancel")
+            }
         }
     )
 }
@@ -1915,6 +2146,8 @@ fun ImportPreviewDialog(
     onDismiss: () -> Unit,
     onConfirmImport: (List<TransactionEntity>) -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
     var selectedTargetAccountId by remember { mutableStateOf<Long?>(null) }
     val transactions = parseResult.transactions
 
@@ -1924,14 +2157,14 @@ fun ImportPreviewDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = ForestGreenPrimary.copy(alpha = 0.12f),
+                    color = colorScheme.primary.copy(alpha = 0.14f),
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Default.TableChart,
                             contentDescription = null,
-                            tint = ForestGreenPrimary,
+                            tint = colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -1942,12 +2175,12 @@ fun ImportPreviewDialog(
                         text = "Extract Entries into Personal Info",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = SlateGrey900
+                        color = colorScheme.onSurface
                     )
                     Text(
                         text = parseResult.fileName,
                         style = MaterialTheme.typography.bodySmall,
-                        color = SlateGrey600
+                        color = colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -1959,11 +2192,10 @@ fun ImportPreviewDialog(
                     .heightIn(max = 420.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Summary pill
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = PaleGreenContainer.copy(alpha = 0.6f),
-                    border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.25f)),
+                    color = colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.3f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1976,18 +2208,18 @@ fun ImportPreviewDialog(
                                 text = "${transactions.size} Records Detected",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
-                                color = DarkGreenContainer
+                                color = colorScheme.onPrimaryContainer
                             )
                             Text(
                                 text = "${parseResult.detectedCategories.size} Categories • ${parseResult.detectedAccounts.size} Accounts",
                                 fontSize = 12.sp,
-                                color = SlateGrey700
+                                color = colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                             )
                         }
                         Text(
                             text = "✓ Any missing categories, subcategories, or accounts from this file will be automatically added to your database.",
                             fontSize = 11.sp,
-                            color = ForestGreenPrimary,
+                            color = colorScheme.onPrimaryContainer,
                             lineHeight = 15.sp
                         )
                     }
@@ -1997,11 +2229,10 @@ fun ImportPreviewDialog(
                     Text(
                         text = parseResult.warningMessages.first(),
                         fontSize = 11.sp,
-                        color = WarningAmber
+                        color = financeColors.warning
                     )
                 }
 
-                // Target Account Selector
                 if (accounts.isNotEmpty()) {
                     var showAccountDropdown by remember { mutableStateOf(false) }
                     val targetAccount = accounts.find { it.id == selectedTargetAccountId }
@@ -2011,14 +2242,16 @@ fun ImportPreviewDialog(
                             text = "Link to Account (Optional)",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = SlateGrey700
+                            color = colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Box {
                             OutlinedButton(
                                 onClick = { showAccountDropdown = true },
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(8.dp)
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, financeColors.cardBorder),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.onSurface)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -2028,9 +2261,12 @@ fun ImportPreviewDialog(
                                     Text(
                                         text = targetAccount?.let { "${it.name} (${it.currency})" } ?: "Keep Original / Standard",
                                         fontSize = 13.sp,
-                                        color = SlateGrey800
+                                        color = colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 6.dp)
                                     )
-                                    Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                                    Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = colorScheme.onSurfaceVariant)
                                 }
                             }
                             DropdownMenu(
@@ -2046,7 +2282,7 @@ fun ImportPreviewDialog(
                                 )
                                 accounts.forEach { acc ->
                                     DropdownMenuItem(
-                                        text = { Text("${acc.name} (${acc.currency})") },
+                                        text = { Text("${acc.name} (${acc.currency})", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         onClick = {
                                             selectedTargetAccountId = acc.id
                                             showAccountDropdown = false
@@ -2062,16 +2298,15 @@ fun ImportPreviewDialog(
                     text = "Preview of Attached Records:",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = SlateGrey800
+                    color = colorScheme.onSurface
                 )
 
-                // Scrollable preview list
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                         .clip(RoundedCornerShape(8.dp))
-                        .border(1.dp, SlateGrey200, RoundedCornerShape(8.dp))
+                        .border(1.dp, financeColors.cardBorder, RoundedCornerShape(8.dp))
                         .padding(4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -2079,7 +2314,7 @@ fun ImportPreviewDialog(
                         val isIncome = tx.type.equals("INCOME", ignoreCase = true)
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = SlateGrey100,
+                            color = colorScheme.surfaceVariant,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -2092,20 +2327,21 @@ fun ImportPreviewDialog(
                                         text = tx.title,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = SlateGrey900,
-                                        maxLines = 1
+                                        color = colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "${tx.category}${if (tx.subcategory.isNotBlank()) " • ${tx.subcategory}" else ""}",
                                         fontSize = 10.sp,
-                                        color = SlateGrey600
+                                        color = colorScheme.onSurfaceVariant
                                     )
                                 }
                                 Text(
                                     text = String.format(Locale.US, "%,.2f", tx.amount),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isIncome) ClassificationIncomeBlue else ClassificationExpenseRed
+                                    color = if (isIncome) financeColors.income else financeColors.expense
                                 )
                             }
                         }
@@ -2116,7 +2352,7 @@ fun ImportPreviewDialog(
                             Text(
                                 text = "+ ${transactions.size - 20} more records in attached sheet",
                                 fontSize = 11.sp,
-                                color = SlateGrey600,
+                                color = colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(8.dp)
                             )
                         }
@@ -2134,19 +2370,24 @@ fun ImportPreviewDialog(
                     }
                     onConfirmImport(finalTransactions)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestGreenPrimary,
+                    contentColor = PureWhite
+                ),
                 shape = RoundedCornerShape(8.dp),
                 enabled = transactions.isNotEmpty(),
                 modifier = Modifier.testTag("confirm_import_button")
             ) {
-                Text("Add to Personal Info (${transactions.size})", color = PureWhite, fontWeight = FontWeight.Bold)
+                Text("Add to Personal Info (${transactions.size})", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = SlateGrey700)
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
+            ) {
+                Text("Cancel")
             }
         }
     )
 }
-

@@ -6,8 +6,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -20,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import com.example.data.local.AccountEntity
 import com.example.data.local.TransactionEntity
@@ -57,9 +60,18 @@ fun AccountDetailScreen(
     }
 
     var selectedPeriodTab by remember { mutableStateOf("Monthly") } // Daily, Monthly, Annually
-    val calendar = remember { Calendar.getInstance().apply { set(2026, Calendar.SEPTEMBER, 1) } }
+    val calendar = remember {
+        Calendar.getInstance().apply {
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+    }
     var selectedMonthYear by remember { mutableStateOf(calendar.clone() as Calendar) }
     val monthYearFormat = remember { SimpleDateFormat("MMM yyyy", Locale.US) }
+    val dateGroupFormat = remember { SimpleDateFormat("dd EEE MM.yyyy", Locale.US) }
 
     var showAddTxDialog by remember { mutableStateOf(false) }
     var showEditAccountDialog by remember { mutableStateOf(false) }
@@ -104,8 +116,7 @@ fun AccountDetailScreen(
     // Group transactions by date
     val groupedByDate = remember(accountTransactions) {
         accountTransactions.groupBy { tx ->
-            val cal = Calendar.getInstance().apply { timeInMillis = tx.dateMillis }
-            SimpleDateFormat("dd EEE MM.yyyy", Locale.US).format(cal.time)
+            dateGroupFormat.format(Date(tx.dateMillis))
         }
     }
 
@@ -124,7 +135,8 @@ fun AccountDetailScreen(
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 1,
-                            modifier = Modifier.weight(1f, fill = false)
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false).padding(end = 6.dp)
                         )
 
                         // Month switcher: < Sept 2026 >
@@ -202,7 +214,7 @@ fun AccountDetailScreen(
                         ) {
                             Text(
                                 text = period,
-                                color = if (isSelected) Color.White else Color.Gray,
+                                color = if (isSelected) Color.White else SlateGrey400,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                 fontSize = 13.sp
                             )
@@ -233,13 +245,16 @@ fun AccountDetailScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = latestAccount.name,
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Surface(
@@ -251,7 +266,11 @@ fun AccountDetailScreen(
                                             color = MintAccent,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .widthIn(max = 110.dp)
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
                                         )
                                     }
                                 }
@@ -363,7 +382,7 @@ fun AccountDetailScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column {
-                                Text("Activity Statement", fontSize = 11.sp, color = Color.Gray)
+                                Text("Activity Statement", fontSize = 11.sp, color = SlateGrey400)
                                 Text("Selected Horizon Breakdown", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                             }
                         }
@@ -376,7 +395,7 @@ fun AccountDetailScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Inflows", color = Color.Gray, fontSize = 11.sp)
+                                Text("Inflows", color = SlateGrey400, fontSize = 11.sp)
                                 Text(
                                     CurrencyService.formatDisplayAmount(depositTotal, latestAccount.currency, withSuffixSlashEquals = true),
                                     color = Color(0xFF90CAF9),
@@ -385,7 +404,7 @@ fun AccountDetailScreen(
                                 )
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Outflows", color = Color.Gray, fontSize = 11.sp)
+                                Text("Outflows", color = SlateGrey400, fontSize = 11.sp)
                                 Text(
                                     CurrencyService.formatDisplayAmount(withdrawalTotal, latestAccount.currency, withSuffixSlashEquals = true),
                                     color = Color(0xFFEF9A9A),
@@ -394,7 +413,7 @@ fun AccountDetailScreen(
                                 )
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Net", color = Color.Gray, fontSize = 11.sp)
+                                Text("Net", color = SlateGrey400, fontSize = 11.sp)
                                 Text(
                                     "${if (netTotal < 0) "-" else ""}${CurrencyService.formatDisplayAmount(Math.abs(netTotal), latestAccount.currency, withSuffixSlashEquals = true)}",
                                     color = if (netTotal >= 0) Color(0xFF90CAF9) else Color(0xFFEF9A9A),
@@ -403,7 +422,7 @@ fun AccountDetailScreen(
                                 )
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Balance", color = Color.Gray, fontSize = 11.sp)
+                                Text("Balance", color = SlateGrey400, fontSize = 11.sp)
                                 Text(
                                     CurrencyService.formatDisplayAmount(latestAccount.currentBalance, latestAccount.currency, withSuffixSlashEquals = true),
                                     color = if (latestAccount.currentBalance > 0) Color(0xFF64B5F6) else Color.White,
@@ -425,12 +444,12 @@ fun AccountDetailScreen(
                             .padding(32.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("No entries recorded for this account period.", color = Color.Gray, fontSize = 13.sp)
+                        Text("No entries recorded for this account period.", color = SlateGrey400, fontSize = 13.sp)
                     }
                 }
             } else {
                 groupedByDate.forEach { (dateStr, entries) ->
-                    item {
+                    item(key = "acc_date_header_$dateStr") {
                         // Date Header bar: Day | Date | Total Income / Expense
                         val dayDeposit = entries.filter {
                             (it.type.equals("INCOME", ignoreCase = true) && (it.toAccountId == latestAccount.id || (it.toAccountId == null && it.fromAccountId == latestAccount.id))) ||
@@ -472,7 +491,7 @@ fun AccountDetailScreen(
                         }
                     }
 
-                    items(entries) { tx ->
+                    items(entries, key = { it.id }) { tx ->
                         Surface(
                             color = DarkNavyCard,
                             shape = RoundedCornerShape(6.dp),
@@ -544,12 +563,18 @@ fun AccountDetailScreen(
         var editBalance by remember { mutableStateOf(latestAccount.currentBalance.toString()) }
         var isHidden by remember { mutableStateOf(latestAccount.isHidden) }
         var isExcluded by remember { mutableStateOf(latestAccount.isExcludedFromWealth) }
+        var phoneNumbersCsv by remember { mutableStateOf(latestAccount.phoneNumbersCsv) }
+        var accountNumbersCsv by remember { mutableStateOf(latestAccount.accountNumbersCsv) }
+        var smsSenderIdsCsv by remember { mutableStateOf(latestAccount.smsSenderIdsCsv) }
 
         AlertDialog(
             onDismissRequest = { showEditAccountDialog = false },
             title = { Text("Account Preferences") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     OutlinedTextField(
                         value = editName,
                         onValueChange = { editName = it },
@@ -561,6 +586,33 @@ fun AccountDetailScreen(
                         value = editBalance,
                         onValueChange = { editBalance = it },
                         label = { Text("Current Balance") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    HorizontalDivider()
+                    Text("SMS Auto-Detection Links (comma-separated)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                    OutlinedTextField(
+                        value = phoneNumbersCsv,
+                        onValueChange = { phoneNumbersCsv = it },
+                        label = { Text("Phone Numbers") },
+                        placeholder = { Text("e.g. 0712345678, 255712345678", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = accountNumbersCsv,
+                        onValueChange = { accountNumbersCsv = it },
+                        label = { Text("Account Numbers / Last 4") },
+                        placeholder = { Text("e.g. 0152345678900, 4829", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = smsSenderIdsCsv,
+                        onValueChange = { smsSenderIdsCsv = it },
+                        label = { Text("SMS Sender IDs") },
+                        placeholder = { Text("e.g. M-PESA, MPESA, CRDB", fontSize = 12.sp) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -592,7 +644,10 @@ fun AccountDetailScreen(
                             name = editName.trim().ifBlank { latestAccount.name },
                             currentBalance = bal,
                             isHidden = isHidden,
-                            isExcludedFromWealth = isExcluded
+                            isExcludedFromWealth = isExcluded,
+                            phoneNumbersCsv = phoneNumbersCsv.trim(),
+                            accountNumbersCsv = accountNumbersCsv.trim(),
+                            smsSenderIdsCsv = smsSenderIdsCsv.trim()
                         )
                     )
                     showEditAccountDialog = false

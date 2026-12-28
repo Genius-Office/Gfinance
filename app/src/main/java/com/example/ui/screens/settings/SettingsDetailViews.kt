@@ -1,11 +1,5 @@
 package com.example.ui.screens.settings
 
-import android.accounts.AccountManager
-import android.content.Context
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,13 +29,8 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.*
 import com.example.domain.*
 import com.example.ui.AllocationGroupWithSubdivisions
-import com.example.ui.DashboardPreferences
-import com.example.ui.FinanceViewModel
 import com.example.ui.IncomeAllocationPlan
 import com.example.ui.theme.*
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 // =========================================================================
@@ -56,27 +45,32 @@ fun DefaultBaseCurrencyDetailView(
     onSelectCurrency: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var calcAmountInput by remember { mutableStateOf("100000") }
     var calcSourceCurrency by remember { mutableStateOf(if (baseCurrency == "TZS") "USD" else "TZS") }
 
-    Column(modifier = modifier.fillMaxSize().background(SlateGrey50)) {
-        // Design Tabs
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colorScheme.background)
+    ) {
         TabRow(
             selectedTabIndex = selectedTab,
-            containerColor = PureWhite,
-            contentColor = ForestGreenPrimary
+            containerColor = colorScheme.surface,
+            contentColor = colorScheme.primary
         ) {
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Currency Selection", fontWeight = FontWeight.Bold) },
+                text = { Text("Currency Selection", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.Paid, contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Live Converter Calculator", fontWeight = FontWeight.Bold) },
+                text = { Text("Live Converter Calculator", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
         }
@@ -95,19 +89,26 @@ fun DefaultBaseCurrencyDetailView(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(18.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
-                                Text("Active Base Currency", color = PureWhite.copy(alpha = 0.8f), fontSize = 12.sp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Active Base Currency", color = PureWhite.copy(alpha = 0.85f), fontSize = 12.sp)
                                 Text(
                                     text = if (baseCurrency == "TZS") "TZS (Tanzanian Shilling)" else baseCurrency,
                                     color = PureWhite,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 18.sp
                                 )
-                                Text("Symbol: $currencySymbol", color = EmeraldGreenLight, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(
+                                    text = "Symbol: $currencySymbol",
+                                    color = PaleGreenContainer,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
                             }
                             Surface(
                                 shape = CircleShape,
@@ -126,11 +127,10 @@ fun DefaultBaseCurrencyDetailView(
                     Text(
                         text = "Global calculations, dashboard summaries, budget metrics, and pie chart breakdowns are automatically calculated in your selected base currency.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = SlateGrey700
+                        color = colorScheme.onSurfaceVariant
                     )
                 }
 
-                // Currency Grid/List
                 items(currencyList) { curr ->
                     val isSelected = baseCurrency == curr
                     Surface(
@@ -140,24 +140,29 @@ fun DefaultBaseCurrencyDetailView(
                             .clickable { onSelectCurrency(curr) }
                             .testTag("currency_option_$curr"),
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) PaleGreenContainer else PureWhite,
-                        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) ForestGreenPrimary else SlateGrey200)
+                        color = if (isSelected) colorScheme.primaryContainer else colorScheme.surface,
+                        border = BorderStroke(
+                            if (isSelected) 1.5.dp else 1.dp,
+                            if (isSelected) colorScheme.primary else financeColors.cardBorder
+                        )
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = if (isSelected) ForestGreenPrimary else SlateGrey100,
+                                    color = if (isSelected) ForestGreenPrimary else colorScheme.surfaceVariant,
                                     modifier = Modifier.size(36.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
                                             text = CurrencyService.getSymbol(curr),
-                                            color = if (isSelected) PureWhite else SlateGrey800,
+                                            color = if (isSelected) PureWhite else colorScheme.onSurface,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp
                                         )
@@ -169,12 +174,12 @@ fun DefaultBaseCurrencyDetailView(
                                         text = if (curr == "TZS") "TZS (Tanzanian Shilling - TSh)" else curr,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp,
-                                        color = if (isSelected) DarkGreenContainer else SlateGrey900
+                                        color = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface
                                     )
                                     Text(
                                         text = "1 USD ≈ ${CurrencyService.formatDisplayAmount(CurrencyService.convert(1.0, "USD", curr), curr)}",
                                         fontSize = 11.sp,
-                                        color = SlateGrey600
+                                        color = if (isSelected) colorScheme.onPrimaryContainer.copy(alpha = 0.85f) else colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -197,14 +202,14 @@ fun DefaultBaseCurrencyDetailView(
                 // TAB 1: Live Converter Calculator
                 item {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = PureWhite),
+                        colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, SlateGrey200),
+                        border = BorderStroke(1.dp, financeColors.cardBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Text("Real-Time Exchange Rate Calculator", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = SlateGrey900)
-                            Text("Convert any foreign currency into your active base currency ($baseCurrency) using calibrated market exchange rates.", fontSize = 12.sp, color = SlateGrey600)
+                            Text("Real-Time Exchange Rate Calculator", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = colorScheme.onSurface)
+                            Text("Convert any foreign currency into your active base currency ($baseCurrency) using calibrated market exchange rates.", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
 
                             OutlinedTextField(
                                 value = calcAmountInput,
@@ -216,9 +221,11 @@ fun DefaultBaseCurrencyDetailView(
                                 shape = RoundedCornerShape(10.dp)
                             )
 
-                            Text("Select Source Currency:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SlateGrey700)
+                            Text("Select Source Currency:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
                             Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 currencyList.forEach { curr ->
@@ -227,6 +234,8 @@ fun DefaultBaseCurrencyDetailView(
                                         onClick = { calcSourceCurrency = curr },
                                         label = { Text(curr, fontSize = 11.5.sp) },
                                         colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = colorScheme.surfaceVariant,
+                                            labelColor = colorScheme.onSurface,
                                             selectedContainerColor = ForestGreenPrimary,
                                             selectedLabelColor = PureWhite
                                         )
@@ -239,23 +248,23 @@ fun DefaultBaseCurrencyDetailView(
 
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = PaleGreenContainer,
-                                border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.3f)),
+                                color = colorScheme.primaryContainer,
+                                border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.35f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) {
-                                    Text("Converted Equivalent in $baseCurrency:", fontSize = 11.5.sp, color = DarkGreenContainer)
+                                    Text("Converted Equivalent in $baseCurrency:", fontSize = 11.5.sp, color = colorScheme.onPrimaryContainer)
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = CurrencyService.formatDisplayAmount(converted, baseCurrency, withSuffixSlashEquals = true),
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 20.sp,
-                                        color = DarkGreenContainer
+                                        color = colorScheme.onPrimaryContainer
                                     )
                                     Text(
                                         text = "Rate: 1 $calcSourceCurrency = ${CurrencyService.formatDisplayAmount(CurrencyService.convert(1.0, calcSourceCurrency, baseCurrency), baseCurrency)}",
                                         fontSize = 11.sp,
-                                        color = SlateGrey700,
+                                        color = colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                                         modifier = Modifier.padding(top = 4.dp)
                                     )
                                 }
@@ -268,7 +277,7 @@ fun DefaultBaseCurrencyDetailView(
     }
 }
 
-
+// =========================================================================
 // ACCOUNTS & GROUPINGS DETAIL VIEW
 // =========================================================================
 @OptIn(ExperimentalMaterial3Api::class)
@@ -289,6 +298,8 @@ fun AccountsGroupingsDetailView(
     onResetAccountGroupOrder: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
     var selectedGroupFilter by remember { mutableStateOf("All") }
     var showRearrangeAccountsDialog by remember { mutableStateOf(false) }
     var showRearrangeGroupsDialog by remember { mutableStateOf(false) }
@@ -313,10 +324,15 @@ fun AccountsGroupingsDetailView(
         else accounts.filter { it.group.equals(selectedGroupFilter, ignoreCase = true) }
     }
 
-    Column(modifier = modifier.fillMaxSize().background(SlateGrey50)) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colorScheme.background)
+    ) {
         // Wealth Hero Card
         Card(
-            colors = CardDefaults.cardColors(containerColor = SlateGrey900),
+            colors = CardDefaults.cardColors(containerColor = financeColors.heroCardContainer),
+            border = BorderStroke(1.dp, financeColors.heroCardBorder),
             shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -335,9 +351,14 @@ fun AccountsGroupingsDetailView(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = onAddAccount,
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ForestGreenPrimary,
+                            contentColor = PureWhite
+                        ),
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f).testTag("accounts_add_account_button")
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("accounts_add_account_button")
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -348,7 +369,9 @@ fun AccountsGroupingsDetailView(
                         onClick = onTransfer,
                         colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = SlateGrey900),
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f).testTag("settings_quick_transfer_button")
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_quick_transfer_button")
                     ) {
                         Icon(Icons.Default.SyncAlt, contentDescription = null, modifier = Modifier.size(16.dp), tint = SlateGrey900)
                         Spacer(modifier = Modifier.width(6.dp))
@@ -358,30 +381,33 @@ fun AccountsGroupingsDetailView(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Rearrange Actions Row
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = { showRearrangeAccountsDialog = true },
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = PureWhite),
-                        border = BorderStroke(1.dp, SlateGrey600),
+                        border = BorderStroke(1.dp, SlateGrey500),
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f).testTag("rearrange_accounts_button")
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("rearrange_accounts_button")
                     ) {
-                        Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(16.dp), tint = PureWhite)
+                        Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Rearrange Accounts", fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = PureWhite)
+                        Text("Rearrange Accounts", fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                     }
 
                     OutlinedButton(
                         onClick = { showRearrangeGroupsDialog = true },
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = PureWhite),
-                        border = BorderStroke(1.dp, SlateGrey600),
+                        border = BorderStroke(1.dp, SlateGrey500),
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f).testTag("rearrange_groups_button")
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("rearrange_groups_button")
                     ) {
-                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp), tint = PureWhite)
+                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Rearrange Groups", fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = PureWhite)
+                        Text("Rearrange Groups", fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                     }
                 }
             }
@@ -389,7 +415,10 @@ fun AccountsGroupingsDetailView(
 
         // Group Filter Chips
         Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -398,8 +427,19 @@ fun AccountsGroupingsDetailView(
                 FilterChip(
                     selected = isSelected,
                     onClick = { selectedGroupFilter = grp },
-                    label = { Text(grp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal, fontSize = 12.sp) },
+                    label = {
+                        Text(
+                            grp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 150.dp)
+                        )
+                    },
                     colors = FilterChipDefaults.filterChipColors(
+                        containerColor = colorScheme.surfaceVariant,
+                        labelColor = colorScheme.onSurface,
                         selectedContainerColor = ForestGreenPrimary,
                         selectedLabelColor = PureWhite
                     )
@@ -415,7 +455,7 @@ fun AccountsGroupingsDetailView(
             if (filteredAccounts.isEmpty()) {
                 item {
                     Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        Text("No accounts found in this group.", color = SlateGrey600)
+                        Text("No accounts found in this group.", color = colorScheme.onSurfaceVariant)
                     }
                 }
             } else {
@@ -425,39 +465,67 @@ fun AccountsGroupingsDetailView(
 
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = PureWhite,
-                        border = BorderStroke(1.dp, SlateGrey200),
+                        color = colorScheme.surface,
+                        border = BorderStroke(1.dp, financeColors.cardBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = try { Color(android.graphics.Color.parseColor(acc.colorHex)) } catch (e: Exception) { NavyPrimary },
+                                    color = try { Color(android.graphics.Color.parseColor(acc.colorHex)) } catch (_: Exception) { NavyPrimary },
                                     modifier = Modifier.size(12.dp)
                                 ) {}
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(acc.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = SlateGrey900)
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            acc.name,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            color = colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Surface(
                                             shape = RoundedCornerShape(4.dp),
-                                            color = SlateGrey100
+                                            color = colorScheme.surfaceVariant
                                         ) {
-                                            Text(acc.group.ifBlank { "General" }, fontSize = 10.sp, color = SlateGrey700, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+                                            Text(
+                                                text = acc.group.ifBlank { "General" },
+                                                fontSize = 10.sp,
+                                                color = colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier
+                                                    .widthIn(max = 88.dp)
+                                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            )
                                         }
                                         if (accIndex != -1) {
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Surface(
                                                 shape = RoundedCornerShape(4.dp),
-                                                color = PaleGreenContainer.copy(alpha = 0.5f)
+                                                color = colorScheme.primaryContainer
                                             ) {
-                                                Text("#${accIndex + 1}", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = DarkGreenContainer, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
+                                                Text(
+                                                    text = "#${accIndex + 1}",
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                )
                                             }
                                         }
                                     }
@@ -465,7 +533,7 @@ fun AccountsGroupingsDetailView(
                                     Text(
                                         text = "${acc.type} • Initial: ${acc.currency} ${String.format(Locale.US, "%,.2f", acc.initialBalance)}",
                                         fontSize = 11.sp,
-                                        color = SlateGrey600
+                                        color = colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -475,12 +543,12 @@ fun AccountsGroupingsDetailView(
                                     text = "${acc.currency} ${String.format(Locale.US, "%,.2f", acc.currentBalance)}",
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 14.sp,
-                                    color = if (acc.currentBalance >= 0) SlateGrey900 else ExpenseRed
+                                    color = if (acc.currentBalance >= 0) colorScheme.onSurface else financeColors.expense
                                 )
 
                                 Box {
                                     IconButton(onClick = { menuExpanded = true }) {
-                                        Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = SlateGrey600)
+                                        Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = colorScheme.onSurfaceVariant)
                                     }
                                     DropdownMenu(
                                         expanded = menuExpanded,
@@ -514,12 +582,12 @@ fun AccountsGroupingsDetailView(
                                             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Delete Account", color = ExpenseRed) },
+                                            text = { Text("Delete Account", color = financeColors.expense) },
                                             onClick = {
                                                 menuExpanded = false
                                                 onDeleteAccount(acc)
                                             },
-                                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = ExpenseRed) }
+                                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = financeColors.expense) }
                                         )
                                     }
                                 }
@@ -537,9 +605,9 @@ fun AccountsGroupingsDetailView(
             onDismissRequest = { showRearrangeAccountsDialog = false },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.SwapVert, contentDescription = null, tint = ForestGreenPrimary)
+                    Icon(Icons.Default.SwapVert, contentDescription = null, tint = colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Rearrange Accounts", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text("Rearrange Accounts", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = colorScheme.onSurface)
                 }
             },
             text = {
@@ -547,7 +615,7 @@ fun AccountsGroupingsDetailView(
                     Text(
                         "Reorder accounts according to your needs. Use the arrows to move accounts up or down.",
                         fontSize = 12.sp,
-                        color = SlateGrey600,
+                        color = colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 10.dp)
                     )
                     LazyColumn(
@@ -558,8 +626,8 @@ fun AccountsGroupingsDetailView(
                             val idx = accounts.indexOfFirst { it.id == acc.id }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = SlateGrey100,
-                                border = BorderStroke(1.dp, SlateGrey200),
+                                color = colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, financeColors.cardBorder),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -578,9 +646,22 @@ fun AccountsGroupingsDetailView(
                                             }
                                         }
                                         Spacer(modifier = Modifier.width(10.dp))
-                                        Column {
-                                            Text(acc.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = SlateGrey900)
-                                            Text("${acc.group} • ${acc.currency} ${String.format(Locale.US, "%,.2f", acc.currentBalance)}", fontSize = 11.sp, color = SlateGrey600)
+                                        Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                                            Text(
+                                                acc.name,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                color = colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                "${acc.group} • ${acc.currency} ${String.format(Locale.US, "%,.2f", acc.currentBalance)}",
+                                                fontSize = 11.sp,
+                                                color = colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
 
@@ -593,7 +674,7 @@ fun AccountsGroupingsDetailView(
                                             Icon(
                                                 Icons.Default.KeyboardArrowUp,
                                                 contentDescription = "Move Up",
-                                                tint = if (idx > 0) ForestGreenPrimary else SlateGrey300
+                                                tint = if (idx > 0) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                             )
                                         }
                                         IconButton(
@@ -604,7 +685,7 @@ fun AccountsGroupingsDetailView(
                                             Icon(
                                                 Icons.Default.KeyboardArrowDown,
                                                 contentDescription = "Move Down",
-                                                tint = if (idx < accounts.size - 1) ForestGreenPrimary else SlateGrey300
+                                                tint = if (idx < accounts.size - 1) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                             )
                                         }
                                     }
@@ -617,18 +698,20 @@ fun AccountsGroupingsDetailView(
             confirmButton = {
                 Button(
                     onClick = { showRearrangeAccountsDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestGreenPrimary,
+                        contentColor = PureWhite
+                    )
                 ) {
-                    Text("Done")
+                    Text("Done", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(
-                    onClick = {
-                        onResetAccountOrder?.invoke()
-                    }
+                    onClick = { onResetAccountOrder?.invoke() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.primary)
                 ) {
-                    Text("Reset Default", color = SlateGrey600)
+                    Text("Reset Default")
                 }
             }
         )
@@ -641,9 +724,9 @@ fun AccountsGroupingsDetailView(
             onDismissRequest = { showRearrangeGroupsDialog = false },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Tune, contentDescription = null, tint = ForestGreenPrimary)
+                    Icon(Icons.Default.Tune, contentDescription = null, tint = colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Rearrange Account Groups", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text("Rearrange Account Groups", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = colorScheme.onSurface)
                 }
             },
             text = {
@@ -651,7 +734,7 @@ fun AccountsGroupingsDetailView(
                     Text(
                         "Reorder account categories/groups (e.g. Banks, Mobile Money, Cash) according to your needs.",
                         fontSize = 12.sp,
-                        color = SlateGrey600,
+                        color = colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 10.dp)
                     )
                     LazyColumn(
@@ -663,8 +746,8 @@ fun AccountsGroupingsDetailView(
                             val count = accounts.count { it.group.equals(grpName, ignoreCase = true) }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = SlateGrey100,
-                                border = BorderStroke(1.dp, SlateGrey200),
+                                color = colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, financeColors.cardBorder),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -684,8 +767,8 @@ fun AccountsGroupingsDetailView(
                                         }
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column {
-                                            Text(grpName, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = SlateGrey900)
-                                            Text("$count ${if (count == 1) "account" else "accounts"}", fontSize = 11.sp, color = SlateGrey600)
+                                            Text(grpName, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = colorScheme.onSurface)
+                                            Text("$count ${if (count == 1) "account" else "accounts"}", fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
                                         }
                                     }
 
@@ -698,7 +781,7 @@ fun AccountsGroupingsDetailView(
                                             Icon(
                                                 Icons.Default.KeyboardArrowUp,
                                                 contentDescription = "Move Up",
-                                                tint = if (idx > 0) ForestGreenPrimary else SlateGrey300
+                                                tint = if (idx > 0) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                             )
                                         }
                                         IconButton(
@@ -709,7 +792,7 @@ fun AccountsGroupingsDetailView(
                                             Icon(
                                                 Icons.Default.KeyboardArrowDown,
                                                 contentDescription = "Move Down",
-                                                tint = if (idx < nonAllGroups.size - 1) ForestGreenPrimary else SlateGrey300
+                                                tint = if (idx < nonAllGroups.size - 1) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                             )
                                         }
                                     }
@@ -722,18 +805,20 @@ fun AccountsGroupingsDetailView(
             confirmButton = {
                 Button(
                     onClick = { showRearrangeGroupsDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestGreenPrimary,
+                        contentColor = PureWhite
+                    )
                 ) {
-                    Text("Done")
+                    Text("Done", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(
-                    onClick = {
-                        onResetAccountGroupOrder?.invoke()
-                    }
+                    onClick = { onResetAccountGroupOrder?.invoke() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.primary)
                 ) {
-                    Text("Reset Default", color = SlateGrey600)
+                    Text("Reset Default")
                 }
             }
         )
@@ -763,25 +848,31 @@ fun AllocationFrameworkDetailView(
     onDeleteSubdivision: (AllocationSubdivisionEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var expandedGroupIds by remember { mutableStateOf(setOf<Long>()) }
 
-    Column(modifier = modifier.fillMaxSize().background(SlateGrey50)) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colorScheme.background)
+    ) {
         TabRow(
             selectedTabIndex = selectedTab,
-            containerColor = PureWhite,
-            contentColor = ForestGreenPrimary
+            containerColor = colorScheme.surface,
+            contentColor = colorScheme.primary
         ) {
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Framework Rules", fontWeight = FontWeight.Bold) },
+                text = { Text("Framework Rules", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.PieChart, contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Structure & Subdivisions", fontWeight = FontWeight.Bold) },
+                text = { Text("Structure & Subdivisions", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.AccountTree, contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
         }
@@ -792,13 +883,17 @@ fun AllocationFrameworkDetailView(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (selectedTab == 0) {
-                // Active Framework Hero
                 item {
                     val activeFw = allocationPlan.selectedFramework
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = SlateGrey900),
+                        colors = CardDefaults.cardColors(containerColor = financeColors.heroCardContainer),
+                        border = BorderStroke(1.dp, financeColors.heroCardBorder),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onEditFramework(activeFw) }
+                            .testTag("active_framework_card")
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
                             Row(
@@ -806,22 +901,42 @@ fun AllocationFrameworkDetailView(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column {
-                                    Text("Active Strategy Framework", color = SlateGrey300, fontSize = 11.5.sp)
-                                    Text(activeFw.name, color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text("Active Strategy Framework • Tap to edit", color = SlateGrey300, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(activeFw.name, color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                Surface(shape = RoundedCornerShape(6.dp), color = ForestGreenPrimary) {
-                                    Text(activeFw.formulaString, color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Surface(shape = RoundedCornerShape(6.dp), color = ForestGreenPrimary) {
+                                        Text(
+                                            activeFw.formulaString,
+                                            color = PureWhite,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .widthIn(max = 100.dp)
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "Edit active framework",
+                                        tint = SlateGrey300,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
                             }
 
                             Spacer(modifier = Modifier.height(12.dp))
 
-                            // Segment Bars
                             Row(modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))) {
-                                val palette = listOf(ForestGreenPrimary, NavyPrimary, WarningAmber, ExpenseRed, Color(0xFF8B5CF6))
+                                val palette = listOf(MintAccent, IncomeBlueDarkSurface, WarningAmber, ExpenseRedDarkSurface, Color(0xFFA78BFA))
                                 activeFw.segments.forEachIndexed { i, seg ->
-                                    Box(modifier = Modifier.weight(seg.percentage.toFloat()).fillMaxHeight().background(palette.getOrElse(i) { ForestGreenPrimary }))
+                                    Box(modifier = Modifier.weight(seg.percentage.toFloat().coerceAtLeast(0.01f)).fillMaxHeight().background(palette.getOrElse(i) { MintAccent }))
                                 }
                             }
 
@@ -829,12 +944,18 @@ fun AllocationFrameworkDetailView(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 activeFw.segments.forEach { seg ->
-                                    Column {
-                                        Text(seg.name, color = SlateGrey300, fontSize = 10.sp)
-                                        Text("${seg.percentage.toInt()}%", color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            seg.name,
+                                            color = SlateGrey300,
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text("${seg.percentage.toInt()}%", color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
                                     }
                                 }
                             }
@@ -848,10 +969,13 @@ fun AllocationFrameworkDetailView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("AVAILABLE FRAMEWORKS", style = MaterialTheme.typography.labelSmall, color = SlateGrey600, fontWeight = FontWeight.Bold)
+                        Text("AVAILABLE FRAMEWORKS", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
                         Button(
                             onClick = onCreateFramework,
-                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForestGreenPrimary,
+                                contentColor = PureWhite
+                            ),
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.testTag("create_custom_framework_button")
@@ -867,9 +991,13 @@ fun AllocationFrameworkDetailView(
                     val isSelected = fw.id == allocationPlan.selectedFramework.id
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) PaleGreenContainer else PureWhite,
-                        border = BorderStroke(1.dp, if (isSelected) ForestGreenPrimary else SlateGrey200),
-                        modifier = Modifier.fillMaxWidth()
+                        color = if (isSelected) colorScheme.primaryContainer else colorScheme.surface,
+                        border = BorderStroke(1.dp, if (isSelected) colorScheme.primary else financeColors.cardBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onEditFramework(fw) }
+                            .testTag("framework_card_${fw.id}")
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(
@@ -877,37 +1005,66 @@ fun AllocationFrameworkDetailView(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                    Column {
-                                        Text(fw.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = SlateGrey900)
-                                        Text(fw.formulaString, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = ForestGreenPrimary)
-                                    }
+                                Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                                    Text(
+                                        fw.name,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        fw.formulaString,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.5.sp,
+                                        color = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
 
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (!isSelected) {
                                         Button(
                                             onClick = { onSelectFramework(fw) },
-                                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = ForestGreenPrimary,
+                                                contentColor = PureWhite
+                                            ),
                                             shape = RoundedCornerShape(6.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                                         ) {
-                                            Text("Select", fontSize = 11.5.sp)
+                                            Text("Select", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
+                                    IconButton(
+                                        onClick = { onEditFramework(fw) },
+                                        modifier = Modifier.testTag("edit_framework_${fw.id}")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Edit,
+                                            contentDescription = "Edit ${fw.name}",
+                                            tint = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                     if (fw.isCustom) {
-                                        IconButton(onClick = { onEditFramework(fw) }) {
-                                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = SlateGrey600, modifier = Modifier.size(18.dp))
-                                        }
                                         IconButton(onClick = { onDeleteFramework(fw.id) }) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = ExpenseRed, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete ${fw.name}", tint = financeColors.expense, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                 }
                             }
                             if (fw.description.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text(fw.description, fontSize = 11.sp, color = SlateGrey600)
+                                Text(
+                                    fw.description,
+                                    fontSize = 11.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = if (isSelected) colorScheme.onPrimaryContainer.copy(alpha = 0.85f) else colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
@@ -916,11 +1073,12 @@ fun AllocationFrameworkDetailView(
                 item {
                     TextButton(
                         onClick = onResetFrameworks,
+                        colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.primary),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.Restore, contentDescription = null, tint = SlateGrey600)
+                        Icon(Icons.Default.Restore, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Reset Strategy Frameworks to Default", color = SlateGrey600, fontSize = 12.sp)
+                        Text("Reset Strategy Frameworks to Default", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             } else {
@@ -931,19 +1089,20 @@ fun AllocationFrameworkDetailView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("HIERARCHICAL ALLOCATION GROUPS", style = MaterialTheme.typography.labelSmall, color = SlateGrey600, fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Button(
-                                onClick = onAddAllocationGroup,
-                                colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.testTag("add_allocation_group_button")
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Add Group", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                            }
+                        Text("HIERARCHICAL ALLOCATION GROUPS", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                        Button(
+                            onClick = onAddAllocationGroup,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForestGreenPrimary,
+                                contentColor = PureWhite
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.testTag("add_allocation_group_button")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Add Group", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -955,8 +1114,8 @@ fun AllocationFrameworkDetailView(
 
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = PureWhite,
-                        border = BorderStroke(1.dp, SlateGrey200),
+                        color = colorScheme.surface,
+                        border = BorderStroke(1.dp, financeColors.cardBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
@@ -968,41 +1127,58 @@ fun AllocationFrameworkDetailView(
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                     Surface(
                                         shape = CircleShape,
-                                        color = try { Color(android.graphics.Color.parseColor(grp.colorHex)) } catch (e: Exception) { ForestGreenPrimary },
+                                        color = try { Color(android.graphics.Color.parseColor(grp.colorHex)) } catch (_: Exception) { ForestGreenPrimary },
                                         modifier = Modifier.size(12.dp)
                                     ) {}
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        Text(grp.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = SlateGrey900)
-                                        Text("Target: ${grp.targetPercentage}% • ${subs.size} Subdivisions", fontSize = 11.sp, color = SlateGrey600)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            grp.name,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            color = colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            "Target: ${grp.targetPercentage}% • ${subs.size} Subdivisions",
+                                            fontSize = 11.sp,
+                                            color = colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
 
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(onClick = { onAddSubdivision(grp.id) }) {
-                                        Icon(Icons.Default.AddCircleOutline, contentDescription = "Add Sub", tint = ForestGreenPrimary, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.AddCircleOutline, contentDescription = "Add Sub", tint = colorScheme.primary, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(onClick = { onEditGroup(grp) }) {
-                                        Icon(Icons.Default.Edit, contentDescription = "Edit", tint = SlateGrey600, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.Edit, contentDescription = "Edit", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(onClick = { onDeleteGroup(grp) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = ExpenseRed, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = financeColors.expense, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(onClick = {
                                         expandedGroupIds = if (isExpanded) expandedGroupIds - grp.id else expandedGroupIds + grp.id
                                     }) {
-                                        Icon(if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
+                                        Icon(
+                                            imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                            contentDescription = if (isExpanded) "Collapse" else "Expand",
+                                            tint = colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
                             }
 
                             if (isExpanded) {
                                 Spacer(modifier = Modifier.height(10.dp))
-                                HorizontalDivider(color = SlateGrey100)
+                                HorizontalDivider(color = financeColors.cardBorder)
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 if (subs.isEmpty()) {
-                                    Text("No subdivisions yet. Tap '+' above to add one.", fontSize = 11.5.sp, color = SlateGrey500)
+                                    Text("No subdivisions yet. Tap '+' above to add one.", fontSize = 11.5.sp, color = colorScheme.onSurfaceVariant)
                                 } else {
                                     subs.forEach { sub ->
                                         Row(
@@ -1010,25 +1186,37 @@ fun AllocationFrameworkDetailView(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Box(modifier = Modifier.size(6.dp).background(SlateGrey400, CircleShape))
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                            ) {
+                                                Box(modifier = Modifier.size(6.dp).background(colorScheme.onSurfaceVariant, CircleShape))
                                                 Spacer(modifier = Modifier.width(8.dp))
-                                                Column {
-                                                    Text(sub.name, fontWeight = FontWeight.Medium, fontSize = 12.5.sp, color = SlateGrey800)
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        sub.name,
+                                                        fontWeight = FontWeight.Medium,
+                                                        fontSize = 12.5.sp,
+                                                        color = colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
                                                     Text(
                                                         text = if (sub.percentageOfGroup > 0) "${sub.percentageOfGroup}% of group" else "Flat: ${String.format(Locale.US, "%,.0f", sub.flatAmount)}",
                                                         fontSize = 10.5.sp,
-                                                        color = SlateGrey600
+                                                        color = colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
                                             }
 
                                             Row {
-                                                IconButton(onClick = { onEditSubdivision(sub) }, modifier = Modifier.size(24.dp)) {
-                                                    Icon(Icons.Default.Edit, contentDescription = "Edit", tint = SlateGrey500, modifier = Modifier.size(14.dp))
+                                                IconButton(onClick = { onEditSubdivision(sub) }, modifier = Modifier.size(28.dp)) {
+                                                    Icon(Icons.Default.Edit, contentDescription = "Edit", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
                                                 }
-                                                IconButton(onClick = { onDeleteSubdivision(sub) }, modifier = Modifier.size(24.dp)) {
-                                                    Icon(Icons.Default.Close, contentDescription = "Delete", tint = ExpenseRed, modifier = Modifier.size(14.dp))
+                                                IconButton(onClick = { onDeleteSubdivision(sub) }, modifier = Modifier.size(28.dp)) {
+                                                    Icon(Icons.Default.Close, contentDescription = "Delete", tint = financeColors.expense, modifier = Modifier.size(15.dp))
                                                 }
                                             }
                                         }
@@ -1061,6 +1249,9 @@ fun CategoriesSubcategoriesDetailView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
+
     var selectedTab by remember { mutableIntStateOf(0) }
     var expandedCategoryNames by remember { mutableStateOf(setOf<String>()) }
     var newSubcategoryInput by remember { mutableStateOf("") }
@@ -1072,10 +1263,8 @@ fun CategoriesSubcategoriesDetailView(
     val effectiveExpenseCategories = remember(customCategories, refreshOrderTrigger) {
         val map = linkedMapOf<String, List<String>>()
         val orderedNames = CategoryRegistry.getOrderedExpenseCategories(context)
-        
-        // Populate standard categories in customized order
+
         orderedNames.forEach { catName ->
-            val defaultSubs = CategoryRegistry.getDefaultSubcategories(catName)
             val customOverride = customCategories.firstOrNull { it.name.equals(catName, ignoreCase = true) }
             val orderedSubs = CategoryRegistry.getOrderedSubcategories(catName, context)
             if (customOverride != null) {
@@ -1085,7 +1274,6 @@ fun CategoriesSubcategoriesDetailView(
                 map[catName] = orderedSubs
             }
         }
-        // Also include any user-created custom categories of type EXPENSE
         customCategories.filter { it.type.equals("EXPENSE", ignoreCase = true) && !CategoryRegistry.expenseCategories.containsKey(it.name) }.forEach { customCat ->
             val subs = customCat.subcategoriesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
             val orderedSubs = CategoryRegistry.getOrderedSubcategories(customCat.name, context)
@@ -1097,9 +1285,8 @@ fun CategoriesSubcategoriesDetailView(
     val effectiveIncomeCategories = remember(customCategories, refreshOrderTrigger) {
         val map = linkedMapOf<String, List<String>>()
         val orderedNames = CategoryRegistry.getOrderedIncomeCategories(context)
-        
+
         orderedNames.forEach { catName ->
-            val defaultSubs = CategoryRegistry.getDefaultSubcategories(catName)
             val customOverride = customCategories.firstOrNull { it.name.equals(catName, ignoreCase = true) }
             val orderedSubs = CategoryRegistry.getOrderedSubcategories(catName, context)
             if (customOverride != null) {
@@ -1117,26 +1304,30 @@ fun CategoriesSubcategoriesDetailView(
         map
     }
 
-    Column(modifier = modifier.fillMaxSize().background(SlateGrey50)) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colorScheme.background)
+    ) {
         TabRow(
             selectedTabIndex = selectedTab,
-            containerColor = PureWhite,
-            contentColor = ForestGreenPrimary
+            containerColor = colorScheme.surface,
+            contentColor = colorScheme.primary
         ) {
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Expense Categories", fontWeight = FontWeight.Bold) }
+                text = { Text("Expense Categories", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Income Categories", fontWeight = FontWeight.Bold) }
+                text = { Text("Income Categories", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
             )
             Tab(
                 selected = selectedTab == 2,
                 onClick = { selectedTab = 2 },
-                text = { Text("Custom (${customCategories.size})", fontWeight = FontWeight.Bold) }
+                text = { Text("Custom (${customCategories.size})", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
             )
         }
 
@@ -1158,7 +1349,7 @@ fun CategoriesSubcategoriesDetailView(
                             else -> "CUSTOM USER CATEGORIES (${customCategories.size})"
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = SlateGrey600,
+                        color = colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Bold
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1166,18 +1357,23 @@ fun CategoriesSubcategoriesDetailView(
                             OutlinedButton(
                                 onClick = { showRearrangeCategoriesDialog = true },
                                 shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, colorScheme.primary),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.primary),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier.testTag("rearrange_categories_button")
                             ) {
-                                Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(16.dp), tint = ForestGreenPrimary)
+                                Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Rearrange", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = ForestGreenPrimary)
+                                Text("Rearrange", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
                         Button(
                             onClick = onAddCategory,
-                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForestGreenPrimary,
+                                contentColor = PureWhite
+                            ),
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.testTag("add_custom_category_button")
@@ -1201,8 +1397,8 @@ fun CategoriesSubcategoriesDetailView(
 
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = PureWhite,
-                        border = BorderStroke(1.dp, SlateGrey200),
+                        color = colorScheme.surface,
+                        border = BorderStroke(1.dp, financeColors.cardBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
@@ -1215,27 +1411,26 @@ fun CategoriesSubcategoriesDetailView(
                                     Icon(
                                         if (selectedTab == 0) Icons.Default.Category else Icons.Default.TrendingUp,
                                         contentDescription = null,
-                                        tint = if (selectedTab == 0) WarningAmber else ForestGreenPrimary,
+                                        tint = if (selectedTab == 0) financeColors.warning else financeColors.positive,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(catName, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = SlateGrey900)
+                                            Text(catName, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = colorScheme.onSurface)
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Surface(
                                                 shape = RoundedCornerShape(4.dp),
-                                                color = SlateGrey100
+                                                color = colorScheme.surfaceVariant
                                             ) {
-                                                Text("#${catIndex + 1}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = SlateGrey700, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
+                                                Text("#${catIndex + 1}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
                                             }
                                         }
-                                        Text("${subs.size} subcategories", fontSize = 11.sp, color = SlateGrey600)
+                                        Text("${subs.size} subcategories", fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
                                     }
                                 }
 
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    // Move Up / Move Down buttons
                                     IconButton(
                                         onClick = {
                                             if (catIndex > 0) {
@@ -1250,7 +1445,7 @@ fun CategoriesSubcategoriesDetailView(
                                         Icon(
                                             Icons.Default.KeyboardArrowUp,
                                             contentDescription = "Move Category Up",
-                                            tint = if (catIndex > 0) ForestGreenPrimary else SlateGrey300,
+                                            tint = if (catIndex > 0) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -1268,13 +1463,13 @@ fun CategoriesSubcategoriesDetailView(
                                         Icon(
                                             Icons.Default.KeyboardArrowDown,
                                             contentDescription = "Move Category Down",
-                                            tint = if (catIndex < catList.size - 1) ForestGreenPrimary else SlateGrey300,
+                                            tint = if (catIndex < catList.size - 1) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
 
-                                    IconButton(onClick = { activeCategoryForNewSub = catName }, modifier = Modifier.size(30.dp)) {
-                                        Icon(Icons.Default.AddCircleOutline, contentDescription = "Add Sub", tint = ForestGreenPrimary, modifier = Modifier.size(18.dp))
+                                    IconButton(onClick = { activeCategoryForNewSub = if (activeCategoryForNewSub == catName) null else catName }, modifier = Modifier.size(30.dp)) {
+                                        Icon(Icons.Default.AddCircleOutline, contentDescription = "Add Sub", tint = colorScheme.primary, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
                                         onClick = {
@@ -1282,24 +1477,32 @@ fun CategoriesSubcategoriesDetailView(
                                         },
                                         modifier = Modifier.size(30.dp)
                                     ) {
-                                        Icon(if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
+                                        Icon(
+                                            imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                            contentDescription = if (isExpanded) "Collapse" else "Expand",
+                                            tint = colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
                             }
 
                             if (activeCategoryForNewSub == catName) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     OutlinedTextField(
                                         value = newSubcategoryInput,
                                         onValueChange = { newSubcategoryInput = it },
-                                        placeholder = { Text("New subcategory name...", fontSize = 11.sp) },
+                                        placeholder = { Text("New subcategory name...", fontSize = 12.sp) },
                                         singleLine = true,
-                                        modifier = Modifier.weight(1f).height(44.dp),
-                                        shape = RoundedCornerShape(6.dp)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 56.dp),
+                                        shape = RoundedCornerShape(10.dp)
                                     )
                                     Button(
                                         onClick = {
@@ -1310,17 +1513,21 @@ fun CategoriesSubcategoriesDetailView(
                                                 refreshOrderTrigger++
                                             }
                                         },
-                                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
-                                        modifier = Modifier.height(44.dp)
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = ForestGreenPrimary,
+                                            contentColor = PureWhite
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.height(56.dp)
                                     ) {
-                                        Text("Add", fontSize = 11.5.sp)
+                                        Text("Add", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
 
                             if (isExpanded) {
                                 Spacer(modifier = Modifier.height(8.dp))
-                                HorizontalDivider(color = SlateGrey100)
+                                HorizontalDivider(color = financeColors.cardBorder)
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 Row(
@@ -1328,15 +1535,16 @@ fun CategoriesSubcategoriesDetailView(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Subcategories (${subs.size}):", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateGrey700)
+                                    Text("Subcategories (${subs.size}):", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
                                     TextButton(
                                         onClick = { rearrangingSubcategoriesCategory = catName },
+                                        colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.primary),
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                         modifier = Modifier.testTag("rearrange_subs_${catName}")
                                     ) {
-                                        Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(14.dp), tint = ForestGreenPrimary)
+                                        Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(14.dp))
                                         Spacer(modifier = Modifier.width(3.dp))
-                                        Text("Rearrange Order", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ForestGreenPrimary)
+                                        Text("Rearrange Order", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
 
@@ -1350,15 +1558,15 @@ fun CategoriesSubcategoriesDetailView(
                                     subs.forEachIndexed { subIdx, sub ->
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
-                                            color = SlateGrey100,
-                                            border = BorderStroke(1.dp, SlateGrey200)
+                                            color = colorScheme.surfaceVariant,
+                                            border = BorderStroke(1.dp, financeColors.cardBorder)
                                         ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                             ) {
-                                                Text("${subIdx + 1}. ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = SlateGrey500)
-                                                Text(sub, fontSize = 11.5.sp, color = SlateGrey800)
+                                                Text("${subIdx + 1}. ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colorScheme.onSurfaceVariant)
+                                                Text(sub, fontSize = 11.5.sp, color = colorScheme.onSurface)
                                             }
                                         }
                                     }
@@ -1372,7 +1580,7 @@ fun CategoriesSubcategoriesDetailView(
                 if (customCategories.isEmpty()) {
                     item {
                         Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                            Text("No custom categories added yet. Tap 'Add Category' above.", color = SlateGrey600, fontSize = 12.5.sp)
+                            Text("No custom categories added yet. Tap 'Add Category' above.", color = colorScheme.onSurfaceVariant, fontSize = 12.5.sp)
                         }
                     }
                 } else {
@@ -1380,8 +1588,8 @@ fun CategoriesSubcategoriesDetailView(
                         val subList = customCat.subcategoriesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = PureWhite,
-                            border = BorderStroke(1.dp, SlateGrey200),
+                            color = colorScheme.surface,
+                            border = BorderStroke(1.dp, financeColors.cardBorder),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
@@ -1390,33 +1598,40 @@ fun CategoriesSubcategoriesDetailView(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(customCat.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = SlateGrey900)
+                                            Text(customCat.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = colorScheme.onSurface)
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Surface(
                                                 shape = RoundedCornerShape(4.dp),
-                                                color = if (customCat.type == "EXPENSE") PaleGreenContainer else NavyPrimary.copy(alpha = 0.15f)
+                                                color = if (customCat.type == "EXPENSE") financeColors.expenseContainer else financeColors.incomeContainer
                                             ) {
-                                                Text(customCat.type, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (customCat.type == "EXPENSE") DarkGreenContainer else NavyPrimary, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+                                                Text(
+                                                    text = customCat.type,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (customCat.type == "EXPENSE") financeColors.expense else financeColors.income,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                )
                                             }
                                         }
-                                        Text("${subList.size} subcategories", fontSize = 11.sp, color = SlateGrey600)
+                                        Text("${subList.size} subcategories", fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
                                     }
 
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         if (subList.size > 1) {
                                             TextButton(
                                                 onClick = { rearrangingSubcategoriesCategory = customCat.name },
+                                                colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.primary),
                                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                             ) {
-                                                Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(14.dp), tint = ForestGreenPrimary)
+                                                Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(14.dp))
                                                 Spacer(modifier = Modifier.width(2.dp))
-                                                Text("Order", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ForestGreenPrimary)
+                                                Text("Order", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                         IconButton(onClick = { onEditCategory(customCat) }) {
-                                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = SlateGrey600, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                 }
@@ -1428,8 +1643,8 @@ fun CategoriesSubcategoriesDetailView(
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         subList.forEachIndexed { sIdx, sub ->
-                                            Surface(shape = RoundedCornerShape(6.dp), color = SlateGrey100) {
-                                                Text("${sIdx + 1}. $sub", fontSize = 11.sp, color = SlateGrey800, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+                                            Surface(shape = RoundedCornerShape(6.dp), color = colorScheme.surfaceVariant) {
+                                                Text("${sIdx + 1}. $sub", fontSize = 11.sp, color = colorScheme.onSurface, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
                                             }
                                         }
                                     }
@@ -1451,9 +1666,9 @@ fun CategoriesSubcategoriesDetailView(
             onDismissRequest = { showRearrangeCategoriesDialog = false },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.SwapVert, contentDescription = null, tint = ForestGreenPrimary)
+                    Icon(Icons.Default.SwapVert, contentDescription = null, tint = colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Rearrange ${if (isExpense) "Expense" else "Income"} Categories", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Rearrange ${if (isExpense) "Expense" else "Income"} Categories", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = colorScheme.onSurface)
                 }
             },
             text = {
@@ -1461,7 +1676,7 @@ fun CategoriesSubcategoriesDetailView(
                     Text(
                         "Reorder categories according to your needs. This sequence will be reflected across your reports, analytics, and entry pickers.",
                         fontSize = 12.sp,
-                        color = SlateGrey600,
+                        color = colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 10.dp)
                     )
                     LazyColumn(
@@ -1472,8 +1687,8 @@ fun CategoriesSubcategoriesDetailView(
                             val idx = currentCategories.indexOf(catName)
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = SlateGrey100,
-                                border = BorderStroke(1.dp, SlateGrey200),
+                                color = colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, financeColors.cardBorder),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -1492,7 +1707,7 @@ fun CategoriesSubcategoriesDetailView(
                                             }
                                         }
                                         Spacer(modifier = Modifier.width(10.dp))
-                                        Text(catName, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = SlateGrey900)
+                                        Text(catName, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = colorScheme.onSurface)
                                     }
 
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1507,7 +1722,7 @@ fun CategoriesSubcategoriesDetailView(
                                             Icon(
                                                 Icons.Default.KeyboardArrowUp,
                                                 contentDescription = "Move Up",
-                                                tint = if (idx > 0) ForestGreenPrimary else SlateGrey300
+                                                tint = if (idx > 0) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                             )
                                         }
                                         IconButton(
@@ -1521,7 +1736,7 @@ fun CategoriesSubcategoriesDetailView(
                                             Icon(
                                                 Icons.Default.KeyboardArrowDown,
                                                 contentDescription = "Move Down",
-                                                tint = if (idx < currentCategories.size - 1) ForestGreenPrimary else SlateGrey300
+                                                tint = if (idx < currentCategories.size - 1) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                             )
                                         }
                                     }
@@ -1534,9 +1749,12 @@ fun CategoriesSubcategoriesDetailView(
             confirmButton = {
                 Button(
                     onClick = { showRearrangeCategoriesDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestGreenPrimary,
+                        contentColor = PureWhite
+                    )
                 ) {
-                    Text("Done")
+                    Text("Done", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1544,9 +1762,10 @@ fun CategoriesSubcategoriesDetailView(
                     onClick = {
                         onResetCategoryOrder?.invoke(isExpense)
                         refreshOrderTrigger++
-                    }
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.primary)
                 ) {
-                    Text("Reset Default", color = SlateGrey600)
+                    Text("Reset Default")
                 }
             }
         )
@@ -1563,9 +1782,9 @@ fun CategoriesSubcategoriesDetailView(
             onDismissRequest = { rearrangingSubcategoriesCategory = null },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.SwapVert, contentDescription = null, tint = ForestGreenPrimary)
+                    Icon(Icons.Default.SwapVert, contentDescription = null, tint = colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Rearrange Subcategories: $targetCat", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Rearrange Subcategories: $targetCat", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = colorScheme.onSurface)
                 }
             },
             text = {
@@ -1573,7 +1792,7 @@ fun CategoriesSubcategoriesDetailView(
                     Text(
                         "Reorder subcategories for '$targetCat' according to your preference.",
                         fontSize = 12.sp,
-                        color = SlateGrey600,
+                        color = colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 10.dp)
                     )
                     LazyColumn(
@@ -1584,8 +1803,8 @@ fun CategoriesSubcategoriesDetailView(
                             val sIdx = currentSubs.indexOf(subName)
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = SlateGrey100,
-                                border = BorderStroke(1.dp, SlateGrey200),
+                                color = colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, financeColors.cardBorder),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -1604,7 +1823,7 @@ fun CategoriesSubcategoriesDetailView(
                                             }
                                         }
                                         Spacer(modifier = Modifier.width(10.dp))
-                                        Text(subName, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = SlateGrey900)
+                                        Text(subName, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = colorScheme.onSurface)
                                     }
 
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1623,7 +1842,7 @@ fun CategoriesSubcategoriesDetailView(
                                             Icon(
                                                 Icons.Default.KeyboardArrowUp,
                                                 contentDescription = "Move Up",
-                                                tint = if (sIdx > 0) ForestGreenPrimary else SlateGrey300
+                                                tint = if (sIdx > 0) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                             )
                                         }
                                         IconButton(
@@ -1641,7 +1860,7 @@ fun CategoriesSubcategoriesDetailView(
                                             Icon(
                                                 Icons.Default.KeyboardArrowDown,
                                                 contentDescription = "Move Down",
-                                                tint = if (sIdx < currentSubs.size - 1) ForestGreenPrimary else SlateGrey300
+                                                tint = if (sIdx < currentSubs.size - 1) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                             )
                                         }
                                     }
@@ -1654,9 +1873,12 @@ fun CategoriesSubcategoriesDetailView(
             confirmButton = {
                 Button(
                     onClick = { rearrangingSubcategoriesCategory = null },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestGreenPrimary,
+                        contentColor = PureWhite
+                    )
                 ) {
-                    Text("Done")
+                    Text("Done", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1664,9 +1886,10 @@ fun CategoriesSubcategoriesDetailView(
                     onClick = {
                         onResetSubcategoryOrder?.invoke(targetCat)
                         refreshOrderTrigger++
-                    }
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.primary)
                 ) {
-                    Text("Reset Default", color = SlateGrey600)
+                    Text("Reset Default")
                 }
             }
         )
@@ -1680,33 +1903,43 @@ fun CategoriesSubcategoriesDetailView(
 @Composable
 fun TransferRatesGuideAiDetailView(
     transferRateGuides: List<TransferRateGuideEntity>,
+    tariffSchedules: List<TariffSchedule>,
     currencySymbol: String,
     baseCurrency: String,
     onAddGuide: () -> Unit,
     onEditGuide: (TransferRateGuideEntity) -> Unit,
     onDeleteGuide: (TransferRateGuideEntity) -> Unit,
+    onSaveTariffTier: (scheduleId: String, tier: TariffTier) -> Unit,
+    onDeleteTariffTier: (scheduleId: String, tierId: String) -> Unit,
+    onResetTariffSchedules: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var calcTransferAmount by remember { mutableStateOf("50000") }
     var selectedGuideForCalc by remember { mutableStateOf(transferRateGuides.firstOrNull()?.id ?: 0L) }
 
-    Column(modifier = modifier.fillMaxSize().background(SlateGrey50)) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colorScheme.background)
+    ) {
         TabRow(
             selectedTabIndex = selectedTab,
-            containerColor = PureWhite,
-            contentColor = ForestGreenPrimary
+            containerColor = colorScheme.surface,
+            contentColor = colorScheme.primary
         ) {
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Tariff Guides & AI", fontWeight = FontWeight.Bold) },
+                text = { Text("Tariff Guides & AI", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Fee Calculator", fontWeight = FontWeight.Bold) },
+                text = { Text("Fee Calculator", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
         }
@@ -1718,15 +1951,38 @@ fun TransferRatesGuideAiDetailView(
         ) {
             if (selectedTab == 0) {
                 item {
+                    OfficialTransferTariffsSection(
+                        schedules = tariffSchedules,
+                        currencySymbol = currencySymbol,
+                        baseCurrency = baseCurrency,
+                        onSaveTier = onSaveTariffTier,
+                        onDeleteTier = onDeleteTariffTier,
+                        onResetDefaults = onResetTariffSchedules
+                    )
+                }
+
+                item {
+                    HorizontalDivider(color = financeColors.cardBorder, modifier = Modifier.padding(vertical = 4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("MOBILE MONEY & BANK TARIFF GUIDES", style = MaterialTheme.typography.labelSmall, color = SlateGrey600, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "CUSTOM MOBILE MONEY & BANK GUIDES",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
                         Button(
                             onClick = onAddGuide,
-                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForestGreenPrimary,
+                                contentColor = PureWhite
+                            ),
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.testTag("add_rate_guide_button")
@@ -1741,15 +1997,15 @@ fun TransferRatesGuideAiDetailView(
                 if (transferRateGuides.isEmpty()) {
                     item {
                         Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                            Text("No transfer rate guides added yet.", color = SlateGrey600)
+                            Text("No transfer rate guides added yet.", color = colorScheme.onSurfaceVariant)
                         }
                     }
                 } else {
                     items(transferRateGuides) { guide ->
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = PureWhite),
+                            colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, SlateGrey200),
+                            border = BorderStroke(1.dp, financeColors.cardBorder),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1758,23 +2014,23 @@ fun TransferRatesGuideAiDetailView(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                         Surface(
                                             shape = CircleShape,
-                                            color = ForestGreenPrimary.copy(alpha = 0.15f),
+                                            color = colorScheme.primary.copy(alpha = 0.15f),
                                             modifier = Modifier.size(36.dp)
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
-                                                Icon(Icons.Default.NetworkCell, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(18.dp))
+                                                Icon(Icons.Default.NetworkCell, contentDescription = null, tint = colorScheme.primary, modifier = Modifier.size(18.dp))
                                             }
                                         }
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column {
-                                            Text(guide.title, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = SlateGrey900)
+                                            Text(guide.title, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = colorScheme.onSurface)
                                             Text(
                                                 text = if (guide.percentageRate > 0) "${guide.percentageRate}% transaction rate" else "Default fee: $currencySymbol${String.format(Locale.US, "%,.0f", guide.defaultFee)}",
                                                 fontSize = 11.5.sp,
-                                                color = ForestGreenPrimary,
+                                                color = colorScheme.primary,
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                         }
@@ -1782,10 +2038,10 @@ fun TransferRatesGuideAiDetailView(
 
                                     Row {
                                         IconButton(onClick = { onEditGuide(guide) }) {
-                                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = SlateGrey600, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                         }
                                         IconButton(onClick = { onDeleteGuide(guide) }) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = ExpenseRed, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = financeColors.expense, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                 }
@@ -1793,19 +2049,19 @@ fun TransferRatesGuideAiDetailView(
                                 if (guide.aiSummary.isNotBlank()) {
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = PaleGreenContainer.copy(alpha = 0.6f),
+                                        color = colorScheme.primaryContainer,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(modifier = Modifier.padding(10.dp)) {
-                                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = colorScheme.onPrimaryContainer, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(8.dp))
-                                            Text(guide.aiSummary, fontSize = 11.5.sp, color = DarkGreenContainer, lineHeight = 16.sp)
+                                            Text(guide.aiSummary, fontSize = 11.5.sp, color = colorScheme.onPrimaryContainer, lineHeight = 16.sp)
                                         }
                                     }
                                 }
 
                                 if (guide.rawContent.isNotBlank()) {
-                                    Text(guide.rawContent, fontSize = 11.sp, color = SlateGrey600, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                    Text(guide.rawContent, fontSize = 11.sp, color = colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -1814,14 +2070,22 @@ fun TransferRatesGuideAiDetailView(
             } else {
                 // TAB 1: Fee Calculator
                 item {
+                    OfficialFeeCalculatorCard(
+                        schedules = tariffSchedules,
+                        currencySymbol = currencySymbol,
+                        baseCurrency = baseCurrency
+                    )
+                }
+
+                item {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = PureWhite),
+                        colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, SlateGrey200),
+                        border = BorderStroke(1.dp, financeColors.cardBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Text("Transaction Fee Estimator", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = SlateGrey900)
+                            Text("Transaction Fee Estimator", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = colorScheme.onSurface)
 
                             OutlinedTextField(
                                 value = calcTransferAmount,
@@ -1834,9 +2098,11 @@ fun TransferRatesGuideAiDetailView(
                             )
 
                             if (transferRateGuides.isNotEmpty()) {
-                                Text("Select Provider Guide:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SlateGrey700)
+                                Text("Select Provider Guide:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     transferRateGuides.forEach { g ->
@@ -1845,6 +2111,8 @@ fun TransferRatesGuideAiDetailView(
                                             onClick = { selectedGuideForCalc = g.id },
                                             label = { Text(g.title, fontSize = 11.5.sp) },
                                             colors = FilterChipDefaults.filterChipColors(
+                                                containerColor = colorScheme.surfaceVariant,
+                                                labelColor = colorScheme.onSurface,
                                                 selectedContainerColor = ForestGreenPrimary,
                                                 selectedLabelColor = PureWhite
                                             )
@@ -1859,12 +2127,12 @@ fun TransferRatesGuideAiDetailView(
 
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = PaleGreenContainer,
+                                    color = colorScheme.primaryContainer,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("Estimated Fee: $currencySymbol${String.format(Locale.US, "%,.2f", fee)}", fontWeight = FontWeight.Bold, color = DarkGreenContainer, fontSize = 14.sp)
-                                        Text("Total Account Debit: $currencySymbol${String.format(Locale.US, "%,.2f", totalRequired)}", fontWeight = FontWeight.ExtraBold, color = DarkGreenContainer, fontSize = 16.sp)
+                                        Text("Estimated Fee: $currencySymbol${String.format(Locale.US, "%,.2f", fee)}", fontWeight = FontWeight.Bold, color = colorScheme.onPrimaryContainer, fontSize = 14.sp)
+                                        Text("Total Account Debit: $currencySymbol${String.format(Locale.US, "%,.2f", totalRequired)}", fontWeight = FontWeight.ExtraBold, color = colorScheme.onPrimaryContainer, fontSize = 16.sp)
                                     }
                                 }
                             }

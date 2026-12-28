@@ -2,10 +2,14 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,6 +29,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -102,6 +107,12 @@ fun BudgetHistoryScreen(
     }
 
     val darkNavyBlue = Color(0xFF0F172A)
+    val animationsEnabled = LocalAnimationsEnabled.current
+    val animatedCurrentProgress by animateFloatAsState(
+        targetValue = (pct / 100f).coerceIn(0f, 1f),
+        animationSpec = if (animationsEnabled) tween(500) else snap(),
+        label = "currentBudgetProgress"
+    )
 
     Scaffold(
         containerColor = darkNavyBlue,
@@ -167,11 +178,12 @@ fun BudgetHistoryScreen(
         ) {
             // 1. Current Active Month Budget Cap Card
             item {
+                val statusPillColor = if (isExceeded) ExpenseRed else if (isWarning) WarningAmber else ForestGreenPrimary
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = SlateGrey900),
-                    border = BorderStroke(1.dp, SlateGrey800)
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                    border = BorderStroke(1.dp, Color(0xFF334155))
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Row(
@@ -179,7 +191,7 @@ fun BudgetHistoryScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "CURRENT MONTH STATUS",
                                     style = MaterialTheme.typography.labelMedium,
@@ -197,13 +209,15 @@ fun BudgetHistoryScreen(
                                 )
                             }
 
+                            Spacer(modifier = Modifier.width(8.dp))
+
                             Surface(
-                                color = if (isExceeded) ExpenseRed else if (isWarning) WarningAmber else ForestGreenPrimary,
+                                color = statusPillColor,
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
                                     text = if (isExceeded) "OVER LIMIT ($pct%)" else if (isWarning) "WARNING ($pct%)" else "ON TRACK ($pct%)",
-                                    color = PureWhite,
+                                    color = statusPillColor.contrastingInk(),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -241,13 +255,13 @@ fun BudgetHistoryScreen(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         LinearProgressIndicator(
-                            progress = { (pct / 100f).coerceIn(0f, 1f) },
+                            progress = { animatedCurrentProgress },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(8.dp)
                                 .clip(RoundedCornerShape(4.dp)),
-                            color = if (isExceeded) ExpenseRed else if (isWarning) WarningAmber else ForestGreenPrimary,
-                            trackColor = SlateGrey800
+                            color = statusPillColor,
+                            trackColor = Color(0xFF0F172A)
                         )
 
                         Spacer(modifier = Modifier.height(12.dp))
@@ -275,7 +289,10 @@ fun BudgetHistoryScreen(
 
                         Button(
                             onClick = { showEditLimitDialog = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForestGreenPrimary,
+                                contentColor = PureWhite
+                            ),
                             modifier = Modifier.fillMaxWidth().testTag("open_budget_edit_button")
                         ) {
                             Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -530,7 +547,7 @@ fun BudgetHistoryScreen(
                                         color = SlateGrey400
                                     )
                                     if (tx.notes.isNotBlank()) {
-                                        Text(tx.notes, fontSize = 10.5.sp, color = SlateGrey500)
+                                        Text(tx.notes, fontSize = 10.5.sp, color = SlateGrey400)
                                     }
                                 }
                                 Text(
@@ -633,7 +650,7 @@ fun BudgetHistoryScreen(
                     Text(
                         text = "Modify the monthly cap and alert warning threshold for '${currentBudget.category}${if (currentBudget.subcategory.isNotBlank()) " • ${currentBudget.subcategory}" else ""}'.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = SlateGrey600
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = newLimitStr,
@@ -665,7 +682,10 @@ fun BudgetHistoryScreen(
                         }
                         showEditLimitDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestGreenPrimary,
+                        contentColor = PureWhite
+                    )
                 ) {
                     Text("Save Changes")
                 }
@@ -689,9 +709,37 @@ fun ProperBudgetBarChart(
 ) {
     if (history.isEmpty()) return
 
-    Canvas(modifier = modifier.clickable {
-        // Fallback click
-    }) {
+    val animationsEnabled = LocalAnimationsEnabled.current
+    var hasEntered by remember(history.size) { mutableStateOf(!animationsEnabled) }
+    LaunchedEffect(history) {
+        hasEntered = true
+    }
+    val barGrowth by animateFloatAsState(
+        targetValue = if (hasEntered) 1f else 0f,
+        animationSpec = if (animationsEnabled) tween(durationMillis = 550) else snap(),
+        label = "budgetBarChartGrowth"
+    )
+
+    val latestHistory by rememberUpdatedState(history)
+    val latestOnSelectMonth by rememberUpdatedState(onSelectMonth)
+
+    Canvas(
+        modifier = modifier.pointerInput(history.size) {
+            detectTapGestures { offset ->
+                val list = latestHistory
+                if (list.isEmpty()) return@detectTapGestures
+                val paddingLeftPx = 36.dp.toPx()
+                val paddingRightPx = 16.dp.toPx()
+                val chartWidth = (size.width - paddingLeftPx - paddingRightPx).coerceAtLeast(1f)
+                val slotWidth = chartWidth / list.size
+                val relativeX = offset.x - paddingLeftPx
+                if (relativeX >= 0f && relativeX <= chartWidth) {
+                    val tappedIndex = (relativeX / slotWidth).toInt().coerceIn(0, list.lastIndex)
+                    latestOnSelectMonth(list[tappedIndex].monthKey)
+                }
+            }
+        }
+    ) {
         val maxVal = history.maxOfOrNull { maxOf(it.limit, it.spent) }?.coerceAtLeast(100.0) ?: 100.0
         val ceilVal = (maxVal * 1.15).coerceAtLeast(100.0)
 
@@ -709,12 +757,8 @@ fun ProperBudgetBarChart(
 
         // Grid lines (0%, 50%, 100% of max)
         val gridLevels = listOf(0f, 0.5f, 1.0f)
-        val gridPaint = android.graphics.Paint().apply {
-            color = android.graphics.Color.DKGRAY
-            strokeWidth = 1.dp.toPx()
-        }
         val labelPaint = android.graphics.Paint().apply {
-            color = android.graphics.Color.GRAY
+            color = android.graphics.Color.parseColor("#94A3B8")
             textSize = 9.sp.toPx()
             textAlign = android.graphics.Paint.Align.RIGHT
         }
@@ -747,7 +791,7 @@ fun ProperBudgetBarChart(
         }
 
         val monthLabelPaint = android.graphics.Paint().apply {
-            color = android.graphics.Color.LTGRAY
+            color = android.graphics.Color.parseColor("#CBD5E1")
             textSize = 10.sp.toPx()
             textAlign = android.graphics.Paint.Align.CENTER
         }
@@ -756,9 +800,9 @@ fun ProperBudgetBarChart(
             val slotCenter = paddingLeft + idx * slotWidth + slotWidth / 2f
             val isSelected = selectedMonthKey == item.monthKey
 
-            // Spent bar
+            // Spent bar with animated growth
             val spentRatio = (item.spent / ceilVal).toFloat().coerceIn(0.02f, 1f)
-            val spentHeight = chartHeight * spentRatio
+            val spentHeight = (chartHeight * spentRatio * barGrowth).coerceAtLeast(2.dp.toPx())
             val barTop = paddingTop + chartHeight - spentHeight
 
             val barColor = when {
@@ -770,14 +814,14 @@ fun ProperBudgetBarChart(
             // Highlight background if selected
             if (isSelected) {
                 drawRoundRect(
-                    color = Color.White.copy(alpha = 0.08f),
+                    color = Color.White.copy(alpha = 0.1f),
                     topLeft = Offset(slotCenter - slotWidth / 2f + 2.dp.toPx(), paddingTop),
                     size = Size(slotWidth - 4.dp.toPx(), chartHeight + 24.dp.toPx()),
                     cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
                 )
             }
 
-            // Spent bar drawing with rounded top corners
+            // Spent bar drawing with rounded corners
             drawRoundRect(
                 color = barColor,
                 topLeft = Offset(slotCenter - barWidth / 2f, barTop),

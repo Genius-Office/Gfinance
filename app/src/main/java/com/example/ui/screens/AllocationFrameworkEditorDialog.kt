@@ -1,9 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -125,6 +129,13 @@ fun AllocationFrameworkEditorDialog(
     }
 
     val isBalanced = Math.abs(totalPercentage - 100.0) < 0.01
+    val financeColors = LocalFinanceColors.current
+    val animationsEnabled = LocalAnimationsEnabled.current
+    val animatedTotalProgress by animateFloatAsState(
+        targetValue = (totalPercentage / 100.0).toFloat().coerceIn(0f, 1f),
+        animationSpec = if (animationsEnabled) tween(350) else snap(),
+        label = "allocationTotalProgress"
+    )
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -155,16 +166,16 @@ fun AllocationFrameworkEditorDialog(
                             text = if (isEditing) "Customize Framework" else "New Allocation Framework",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = ForestGreenPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Text(
                             text = "Customize rules (e.g. 50/30/20 to 50/25/25, or add 4th pillar 50/20/20/10) with custom descriptions.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = SlateGrey600
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = SlateGrey600)
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
@@ -181,7 +192,7 @@ fun AllocationFrameworkEditorDialog(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = SlateGrey50)
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
@@ -193,11 +204,6 @@ fun AllocationFrameworkEditorDialog(
                                 label = { Text("Framework Name *") },
                                 placeholder = { Text("e.g. 50/25/25 Rule or 50/20/20/10 Four-Pillar") },
                                 singleLine = true,
-                                textStyle = LocalTextStyle.current.copy(color = SlateGrey900),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = SlateGrey900,
-                                    unfocusedTextColor = SlateGrey900
-                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("framework_name_input")
@@ -209,24 +215,26 @@ fun AllocationFrameworkEditorDialog(
                                 label = { Text("Overall Framework Summary (Optional)") },
                                 placeholder = { Text("Brief purpose or target goals for this allocation strategy") },
                                 maxLines = 2,
-                                textStyle = LocalTextStyle.current.copy(color = SlateGrey500),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = SlateGrey500,
-                                    unfocusedTextColor = SlateGrey500
-                                ),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
 
                     // Live Allocation Percentage Gauge
+                    val gaugeColor = when {
+                        isBalanced -> financeColors.positive
+                        totalPercentage < 100.0 -> financeColors.warning
+                        else -> financeColors.expense
+                    }
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = if (isBalanced) ForestGreenLight.copy(alpha = 0.12f)
-                            else if (totalPercentage < 100.0) WarningAmber.copy(alpha = 0.12f)
-                            else ExpenseRed.copy(alpha = 0.12f)
+                            containerColor = when {
+                                isBalanced -> financeColors.positiveContainer
+                                totalPercentage < 100.0 -> financeColors.warningContainer
+                                else -> financeColors.expenseContainer
+                            }
                         )
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
@@ -239,14 +247,15 @@ fun AllocationFrameworkEditorDialog(
                                     Icon(
                                         imageVector = if (isBalanced) Icons.Default.CheckCircle else Icons.Default.Info,
                                         contentDescription = null,
-                                        tint = if (isBalanced) ForestGreenPrimary else if (totalPercentage < 100.0) WarningAmber else ExpenseRed,
+                                        tint = gaugeColor,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "Strategy Target Gauge",
                                         fontWeight = FontWeight.SemiBold,
-                                        style = MaterialTheme.typography.bodyMedium
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
 
@@ -254,20 +263,20 @@ fun AllocationFrameworkEditorDialog(
                                     text = String.format(Locale.US, "%.1f%% / 100%%", totalPercentage),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp,
-                                    color = if (isBalanced) ForestGreenPrimary else if (totalPercentage < 100.0) WarningAmber else ExpenseRed
+                                    color = gaugeColor
                                 )
                             }
 
                             Spacer(modifier = Modifier.height(6.dp))
 
                             LinearProgressIndicator(
-                                progress = { (totalPercentage / 100.0).toFloat().coerceIn(0f, 1f) },
+                                progress = { animatedTotalProgress },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(8.dp)
                                     .clip(CircleShape),
-                                color = if (isBalanced) ForestGreenPrimary else if (totalPercentage < 100.0) WarningAmber else ExpenseRed,
-                                trackColor = SlateGrey200
+                                color = gaugeColor,
+                                trackColor = MaterialTheme.colorScheme.outlineVariant
                             )
 
                             Spacer(modifier = Modifier.height(6.dp))
@@ -279,7 +288,7 @@ fun AllocationFrameworkEditorDialog(
                                     else -> String.format(Locale.US, "Exceeds 100%% by %.1f%%. Adjust segments to balance.", totalPercentage - 100.0)
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (isBalanced) ForestGreenPrimary else if (totalPercentage < 100.0) SlateGrey700 else ExpenseRed
+                                color = if (isBalanced) financeColors.positive else if (totalPercentage < 100.0) MaterialTheme.colorScheme.onSurfaceVariant else financeColors.expense
                             )
                         }
                     }
@@ -294,7 +303,7 @@ fun AllocationFrameworkEditorDialog(
                             text = "ALLOCATION SEGMENTS (${segments.size})",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = ForestGreenPrimary,
+                            color = MaterialTheme.colorScheme.primary,
                             letterSpacing = 0.5.sp
                         )
 
@@ -305,7 +314,7 @@ fun AllocationFrameworkEditorDialog(
                             },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = NavyPrimary
+                            color = MaterialTheme.colorScheme.secondary
                         )
                     }
 
@@ -322,7 +331,7 @@ fun AllocationFrameworkEditorDialog(
                                 .fillMaxWidth()
                                 .testTag("segment_card_$index"),
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, SlateGrey200),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                         ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -390,7 +399,7 @@ fun AllocationFrameworkEditorDialog(
                                             errorMessage = null
                                         },
                                         label = { Text("Share (%)") },
-                                        trailingIcon = { Text("%", fontWeight = FontWeight.Bold, color = SlateGrey600) },
+                                        trailingIcon = { Text("%", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         modifier = Modifier.weight(1.2f)
@@ -411,14 +420,16 @@ fun AllocationFrameworkEditorDialog(
 
                                 // Color Selector Palette
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
                                         text = "Color:",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = SlateGrey600
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     ALLOCATION_COLOR_PALETTE.forEach { hex ->
                                         val color = try {
@@ -446,7 +457,7 @@ fun AllocationFrameworkEditorDialog(
                                                 Icon(
                                                     Icons.Default.Check,
                                                     contentDescription = null,
-                                                    tint = PureWhite,
+                                                    tint = color.contrastingInk(),
                                                     modifier = Modifier.size(14.dp)
                                                 )
                                             }
@@ -485,8 +496,8 @@ fun AllocationFrameworkEditorDialog(
                             .fillMaxWidth()
                             .testTag("add_segment_button"),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ForestGreenLight.copy(alpha = 0.15f),
-                            contentColor = ForestGreenPrimary
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -578,11 +589,14 @@ fun AllocationFrameworkEditorDialog(
                                 name = frameworkName.trim(),
                                 description = frameworkDescription.trim(),
                                 segments = finalSegments,
-                                isCustom = true
+                                isCustom = initialFramework?.isCustom ?: true
                             )
                             onSave(result)
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ForestGreenPrimary,
+                            contentColor = PureWhite
+                        ),
                         modifier = Modifier
                             .weight(2f)
                             .testTag("save_framework_button")

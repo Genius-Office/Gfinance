@@ -35,6 +35,7 @@ fun ChangeGoalDeadlineDialog(
     onDismiss: () -> Unit,
     onConfirmNewDeadline: (Long) -> Unit
 ) {
+    val financeColors = LocalFinanceColors.current
     val tz = remember { TimeZone.getDefault() }
     val displayFormat = remember {
         SimpleDateFormat("EEE, dd MMM yyyy", Locale.US).apply {
@@ -77,14 +78,14 @@ fun ChangeGoalDeadlineDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = ForestGreenPrimary.copy(alpha = 0.15f),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Default.EditCalendar,
                             contentDescription = null,
-                            tint = ForestGreenPrimary,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -95,12 +96,12 @@ fun ChangeGoalDeadlineDialog(
                         text = "Change Milestone Deadline",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = SlateGrey900
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = goal.title,
                         style = MaterialTheme.typography.bodySmall,
-                        color = SlateGrey600,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )
                 }
@@ -116,8 +117,8 @@ fun ChangeGoalDeadlineDialog(
                 // Active Target Preview Card
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFFF1F5F9),
-                    border = BorderStroke(1.2.dp, ForestGreenPrimary.copy(alpha = 0.5f)),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
@@ -126,7 +127,7 @@ fun ChangeGoalDeadlineDialog(
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = SlateGrey500
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(
@@ -138,7 +139,7 @@ fun ChangeGoalDeadlineDialog(
                                 text = displayFormat.format(Date(selectedDeadlineMillis)),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = ForestGreenPrimary
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                         Spacer(modifier = Modifier.height(4.dp))
@@ -146,7 +147,7 @@ fun ChangeGoalDeadlineDialog(
                             Icon(
                                 Icons.Default.Schedule,
                                 contentDescription = null,
-                                tint = if (daysRemaining != null && daysRemaining >= 0) ForestGreenPrimary else ExpenseRed,
+                                tint = if (daysRemaining != null && daysRemaining >= 0) financeColors.positive else financeColors.expense,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
@@ -154,7 +155,7 @@ fun ChangeGoalDeadlineDialog(
                                 text = countdownLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (daysRemaining != null && daysRemaining >= 0) SlateGrey700 else ExpenseRed
+                                color = if (daysRemaining != null && daysRemaining >= 0) MaterialTheme.colorScheme.onSurface else financeColors.expense
                             )
                         }
                     }
@@ -165,17 +166,17 @@ fun ChangeGoalDeadlineDialog(
                     text = "Extend / Set from Today:",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = SlateGrey700
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(presets) { (label, offset) ->
+                    items(presets, key = { it.first }) { (label, offset) ->
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = SlateGrey100,
-                            border = BorderStroke(1.dp, SlateGrey300),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .clickable {
                                     val newCal = Calendar.getInstance(tz).apply {
@@ -186,26 +187,26 @@ fun ChangeGoalDeadlineDialog(
                                     }
                                     selectedDeadlineMillis = newCal.timeInMillis
                                 }
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = "+$label",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = SlateGrey800
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                             )
                         }
                     }
                 }
 
-                HorizontalDivider(color = SlateGrey200, thickness = 0.8.dp)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.8.dp)
 
                 // Date Adjuster Controls (Month, Year, Day)
                 Text(
                     text = "Adjust Date (Phone Timezone: ${tz.id}):",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = SlateGrey700
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Row(
@@ -216,22 +217,22 @@ fun ChangeGoalDeadlineDialog(
                     // Month Stepper
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, SlateGrey300),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(
                             modifier = Modifier.padding(6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("Month", fontSize = 10.sp, color = SlateGrey500)
+                            Text("Month", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
                                 text = SimpleDateFormat("MMM", Locale.US).apply { timeZone = tz }.format(Date(selectedDeadlineMillis)),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = SlateGrey900
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 TextButton(
                                     onClick = {
                                         val c = Calendar.getInstance(tz).apply {
@@ -241,8 +242,8 @@ fun ChangeGoalDeadlineDialog(
                                         selectedDeadlineMillis = c.timeInMillis
                                     },
                                     contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.size(24.dp)
-                                ) { Text("-", fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                                    modifier = Modifier.size(34.dp)
+                                ) { Text("-", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
                                 TextButton(
                                     onClick = {
                                         val c = Calendar.getInstance(tz).apply {
@@ -252,8 +253,8 @@ fun ChangeGoalDeadlineDialog(
                                         selectedDeadlineMillis = c.timeInMillis
                                     },
                                     contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.size(24.dp)
-                                ) { Text("+", fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                                    modifier = Modifier.size(34.dp)
+                                ) { Text("+", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
                             }
                         }
                     }
@@ -263,22 +264,22 @@ fun ChangeGoalDeadlineDialog(
                     // Day Stepper
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, SlateGrey300),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(
                             modifier = Modifier.padding(6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("Day", fontSize = 10.sp, color = SlateGrey500)
+                            Text("Day", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
                                 text = "$currentDay",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = SlateGrey900
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 TextButton(
                                     onClick = {
                                         val c = Calendar.getInstance(tz).apply {
@@ -288,8 +289,8 @@ fun ChangeGoalDeadlineDialog(
                                         selectedDeadlineMillis = c.timeInMillis
                                     },
                                     contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.size(24.dp)
-                                ) { Text("-", fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                                    modifier = Modifier.size(34.dp)
+                                ) { Text("-", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
                                 TextButton(
                                     onClick = {
                                         val c = Calendar.getInstance(tz).apply {
@@ -299,8 +300,8 @@ fun ChangeGoalDeadlineDialog(
                                         selectedDeadlineMillis = c.timeInMillis
                                     },
                                     contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.size(24.dp)
-                                ) { Text("+", fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                                    modifier = Modifier.size(34.dp)
+                                ) { Text("+", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
                             }
                         }
                     }
@@ -310,22 +311,22 @@ fun ChangeGoalDeadlineDialog(
                     // Year Stepper
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, SlateGrey300),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(
                             modifier = Modifier.padding(6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("Year", fontSize = 10.sp, color = SlateGrey500)
+                            Text("Year", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
                                 text = "$currentYear",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = SlateGrey900
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 TextButton(
                                     onClick = {
                                         val c = Calendar.getInstance(tz).apply {
@@ -335,8 +336,8 @@ fun ChangeGoalDeadlineDialog(
                                         selectedDeadlineMillis = c.timeInMillis
                                     },
                                     contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.size(24.dp)
-                                ) { Text("-", fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                                    modifier = Modifier.size(34.dp)
+                                ) { Text("-", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
                                 TextButton(
                                     onClick = {
                                         val c = Calendar.getInstance(tz).apply {
@@ -346,8 +347,8 @@ fun ChangeGoalDeadlineDialog(
                                         selectedDeadlineMillis = c.timeInMillis
                                     },
                                     contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.size(24.dp)
-                                ) { Text("+", fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                                    modifier = Modifier.size(34.dp)
+                                ) { Text("+", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
                             }
                         }
                     }
@@ -360,7 +361,10 @@ fun ChangeGoalDeadlineDialog(
                     onConfirmNewDeadline(selectedDeadlineMillis)
                     onDismiss()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestGreenPrimary,
+                    contentColor = PureWhite
+                ),
                 modifier = Modifier.testTag("confirm_new_deadline_button")
             ) {
                 Text("Update Deadline", color = PureWhite, fontWeight = FontWeight.Bold)
@@ -371,7 +375,7 @@ fun ChangeGoalDeadlineDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("cancel_deadline_dialog_button")
             ) {
-                Text("Cancel", color = SlateGrey700)
+                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )

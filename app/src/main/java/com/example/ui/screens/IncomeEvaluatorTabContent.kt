@@ -5,6 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.AllocationGroupEntity
@@ -40,6 +44,7 @@ import com.example.ui.components.GracedFooter
 import com.example.ui.theme.*
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun IncomeEvaluatorTabContent(
     viewModel: FinanceViewModel,
@@ -61,6 +66,8 @@ fun IncomeEvaluatorTabContent(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val financeColors = LocalFinanceColors.current
+    val animationsEnabled = LocalAnimationsEnabled.current
 
     LazyColumn(
         modifier = modifier
@@ -246,7 +253,7 @@ fun IncomeEvaluatorTabContent(
                                             Icon(
                                                 imageVector = Icons.Default.Add,
                                                 contentDescription = null,
-                                                tint = Color.White,
+                                                tint = Color(0xFF031626),
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
@@ -273,8 +280,8 @@ fun IncomeEvaluatorTabContent(
                     .fillMaxWidth()
                     .testTag("strategy_selection_card"),
                 shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, financeColors.cardBorder),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(
@@ -295,14 +302,14 @@ fun IncomeEvaluatorTabContent(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = Color(0xFFE6F4EA),
+                                color = MaterialTheme.colorScheme.primaryContainer,
                                 modifier = Modifier.size(48.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.TrackChanges,
                                         contentDescription = null,
-                                        tint = Color(0xFF0F5132),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.size(26.dp)
                                     )
                                 }
@@ -313,12 +320,12 @@ fun IncomeEvaluatorTabContent(
                                     text = "Allocation Strategy Framework",
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF0F172A)
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = "Your personalized investment allocation plan",
                                     fontSize = 13.sp,
-                                    color = Color(0xFF64748B)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -330,7 +337,7 @@ fun IncomeEvaluatorTabContent(
                             Icon(
                                 imageVector = Icons.Default.Info,
                                 contentDescription = "Framework Tooltip & Info",
-                                tint = Color(0xFF64748B),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -341,6 +348,8 @@ fun IncomeEvaluatorTabContent(
                     // Framework Cards List
                     frameworks.forEach { fw ->
                         val isSelected = allocationPlan.selectedFramework.id == fw.id || allocationPlan.ruleName == fw.name
+                        val selectedBg = if (financeColors.isDark) ForestGreenPrimary.copy(alpha = 0.22f) else Color(0xFFF0FDF4)
+                        val unselectedBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
 
                         Surface(
                             modifier = Modifier
@@ -349,10 +358,10 @@ fun IncomeEvaluatorTabContent(
                                 .clickable { viewModel.selectFramework(fw) }
                                 .testTag("framework_item_${fw.id}"),
                             shape = RoundedCornerShape(16.dp),
-                            color = if (isSelected) Color(0xFFF0FDF4) else Color(0xFFF8FAFC),
+                            color = if (isSelected) selectedBg else unselectedBg,
                             border = BorderStroke(
                                 width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) Color(0xFF059669) else Color(0xFFE2E8F0)
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else financeColors.cardBorder
                             )
                         ) {
                             Row(
@@ -367,14 +376,14 @@ fun IncomeEvaluatorTabContent(
                                         modifier = Modifier
                                             .size(24.dp)
                                             .clip(CircleShape)
-                                            .border(2.5.dp, Color(0xFF059669), CircleShape),
+                                            .border(2.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .size(12.dp)
                                                 .clip(CircleShape)
-                                                .background(Color(0xFF059669))
+                                                .background(MaterialTheme.colorScheme.primary)
                                         )
                                     }
                                 } else {
@@ -382,7 +391,7 @@ fun IncomeEvaluatorTabContent(
                                         modifier = Modifier
                                             .size(24.dp)
                                             .clip(CircleShape)
-                                            .border(2.dp, Color(0xFFCBD5E1), CircleShape)
+                                            .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
                                     )
                                 }
 
@@ -397,20 +406,27 @@ fun IncomeEvaluatorTabContent(
                                             text = fw.name,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 15.sp,
-                                            color = Color(0xFF0F172A)
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
 
                                         // Formula pill badge (e.g. "50/30/20" or "50/20/20/10")
                                         Surface(
-                                            color = if (isSelected) Color(0xFFDCFCE7) else Color(0xFFE2E8F0),
+                                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                                             shape = RoundedCornerShape(6.dp)
                                         ) {
                                             Text(
                                                 text = fw.formulaString,
                                                 fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (isSelected) Color(0xFF15803D) else Color(0xFF475569),
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier
+                                                    .widthIn(max = 110.dp)
+                                                    .padding(horizontal = 7.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
@@ -421,8 +437,10 @@ fun IncomeEvaluatorTabContent(
                                         text = fw.summaryBreakdown,
                                         fontSize = 12.sp,
                                         lineHeight = 16.sp,
-                                        color = if (isSelected) Color(0xFF475569) else Color(0xFF64748B),
-                                        fontWeight = FontWeight.Normal
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Normal,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
 
@@ -435,7 +453,7 @@ fun IncomeEvaluatorTabContent(
                                     Icon(
                                         imageVector = Icons.Default.Edit,
                                         contentDescription = "Edit ${fw.name}",
-                                        tint = if (isSelected) Color(0xFF334155) else Color(0xFF64748B),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
@@ -448,7 +466,7 @@ fun IncomeEvaluatorTabContent(
                                         Icon(
                                             imageVector = Icons.Default.DeleteOutline,
                                             contentDescription = "Delete ${fw.name}",
-                                            tint = ExpenseRed,
+                                            tint = financeColors.expense,
                                             modifier = Modifier.size(19.dp)
                                         )
                                     }
@@ -461,6 +479,8 @@ fun IncomeEvaluatorTabContent(
                     if (allocationGroupsWithSubdivisions.isNotEmpty()) {
                         val totalSubs = allocationGroupsWithSubdivisions.sumOf { it.subdivisions.size }
                         val isSettingsSelected = allocationPlan.ruleName == "Custom Framework (From Settings)"
+                        val selectedBg = if (financeColors.isDark) ForestGreenPrimary.copy(alpha = 0.22f) else Color(0xFFF0FDF4)
+                        val unselectedBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
 
                         Surface(
                             modifier = Modifier
@@ -469,10 +489,10 @@ fun IncomeEvaluatorTabContent(
                                 .clickable { viewModel.setIncomeEvaluatorRule("Custom Framework (From Settings)") }
                                 .testTag("framework_item_settings_groups"),
                             shape = RoundedCornerShape(16.dp),
-                            color = if (isSettingsSelected) Color(0xFFF0FDF4) else Color(0xFFF8FAFC),
+                            color = if (isSettingsSelected) selectedBg else unselectedBg,
                             border = BorderStroke(
                                 width = if (isSettingsSelected) 1.5.dp else 1.dp,
-                                color = if (isSettingsSelected) Color(0xFF059669) else Color(0xFFE2E8F0)
+                                color = if (isSettingsSelected) MaterialTheme.colorScheme.primary else financeColors.cardBorder
                             )
                         ) {
                             Row(
@@ -486,14 +506,14 @@ fun IncomeEvaluatorTabContent(
                                         modifier = Modifier
                                             .size(24.dp)
                                             .clip(CircleShape)
-                                            .border(2.5.dp, Color(0xFF059669), CircleShape),
+                                            .border(2.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .size(12.dp)
                                                 .clip(CircleShape)
-                                                .background(Color(0xFF059669))
+                                                .background(MaterialTheme.colorScheme.primary)
                                         )
                                     }
                                 } else {
@@ -501,7 +521,7 @@ fun IncomeEvaluatorTabContent(
                                         modifier = Modifier
                                             .size(24.dp)
                                             .clip(CircleShape)
-                                            .border(2.dp, Color(0xFFCBD5E1), CircleShape)
+                                            .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
                                     )
                                 }
 
@@ -512,13 +532,15 @@ fun IncomeEvaluatorTabContent(
                                         text = "Budget Groups Settings",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 15.sp,
-                                        color = Color(0xFF0F172A)
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = "${allocationGroups.size} Groups • $totalSubs Subdivisions",
                                         fontSize = 12.sp,
-                                        color = Color(0xFF64748B)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -527,23 +549,26 @@ fun IncomeEvaluatorTabContent(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Bottom Action Row: "+ New Custom" (Left) and "Copy Template", "Reset" (Right)
-                    Row(
+                    // Bottom Action Row wrapped in FlowRow so actions never clip on 360dp phones
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
                             onClick = { onEditFramework(null) },
                             shape = RoundedCornerShape(22.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00684A)),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF00684A),
+                                contentColor = PureWhite
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                             modifier = Modifier.height(44.dp).testTag("new_custom_framework_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Add,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = PureWhite,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -551,66 +576,64 @@ fun IncomeEvaluatorTabContent(
                                 text = "New Custom",
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = PureWhite
                             )
                         }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    val fw = allocationPlan.selectedFramework
-                                    val templateText = buildString {
-                                        appendLine("${fw.name} (${fw.formulaString}) Template:")
-                                        fw.segments.forEach { seg ->
-                                            appendLine("• ${seg.name}: ${seg.percentage}% (${seg.description})")
-                                        }
+                        OutlinedButton(
+                            onClick = {
+                                val fw = allocationPlan.selectedFramework
+                                val templateText = buildString {
+                                    appendLine("${fw.name} (${fw.formulaString}) Template:")
+                                    fw.segments.forEach { seg ->
+                                        appendLine("• ${seg.name}: ${seg.percentage}% (${seg.description})")
                                     }
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("Framework Template", templateText))
-                                    Toast.makeText(context, "Framework template copied to clipboard!", Toast.LENGTH_SHORT).show()
-                                },
-                                shape = RoundedCornerShape(22.dp),
-                                border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                                colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                modifier = Modifier.height(44.dp).testTag("copy_template_framework_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ContentCopy,
-                                    contentDescription = null,
-                                    tint = Color(0xFF334155),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Copy Template",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF334155)
-                                )
-                            }
+                                }
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Framework Template", templateText))
+                                Toast.makeText(context, "Framework template copied to clipboard!", Toast.LENGTH_SHORT).show()
+                            },
+                            shape = RoundedCornerShape(22.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = Color.Transparent,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.height(44.dp).testTag("copy_template_framework_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Copy Template",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
 
-                            TextButton(
-                                onClick = onResetFrameworks,
-                                modifier = Modifier.height(44.dp).testTag("reset_frameworks_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = null,
-                                    tint = Color(0xFF64748B),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Reset",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF64748B)
-                                )
-                            }
+                        TextButton(
+                            onClick = onResetFrameworks,
+                            modifier = Modifier.height(44.dp).testTag("reset_frameworks_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Reset",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -626,7 +649,8 @@ fun IncomeEvaluatorTabContent(
                     .fillMaxWidth()
                     .testTag("distribution_plan_results_card"),
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = SlateGrey900)
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                border = BorderStroke(1.dp, Color(0xFF334155))
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Row(
@@ -634,7 +658,7 @@ fun IncomeEvaluatorTabContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "ARRANGED FINANCIAL PLAN",
                                 style = MaterialTheme.typography.labelMedium,
@@ -645,11 +669,11 @@ fun IncomeEvaluatorTabContent(
                             Text(
                                 text = "${allocationPlan.ruleName} (${allocationPlan.selectedFramework.formulaString})",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = PureWhite.copy(alpha = 0.8f)
+                                color = PureWhite.copy(alpha = 0.85f)
                             )
                         }
                         Surface(
-                            color = SlateGrey800,
+                            color = Color(0xFF0F172A),
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
@@ -667,7 +691,6 @@ fun IncomeEvaluatorTabContent(
                     if (isCustomSettingsGroups) {
                         val distinctGroupsWithSubs = allocationGroupsWithSubdivisions
                             .distinctBy { it.group.name.trim().lowercase() }
-                            .take(2)
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             distinctGroupsWithSubs.forEach { groupWithSubs ->
                                 val group = groupWithSubs.group
@@ -676,8 +699,13 @@ fun IncomeEvaluatorTabContent(
                                     Color(android.graphics.Color.parseColor(group.colorHex))
                                 } catch (e: Exception) {
                                     ForestGreenLight
-                                }
+                                }.ensureDarkSurfaceReadable()
                                 val groupAmount = allocationPlan.totalIncome * (group.targetPercentage / 100.0)
+                                val animatedGroupProgress by animateFloatAsState(
+                                    targetValue = (group.targetPercentage / 100.0).toFloat().coerceIn(0f, 1f),
+                                    animationSpec = if (animationsEnabled) tween(450) else snap(),
+                                    label = "groupProgress_${group.id}"
+                                )
 
                                 Column {
                                     Row(
@@ -692,7 +720,9 @@ fun IncomeEvaluatorTabContent(
                                                 text = "${group.name} (${group.targetPercentage.toInt()}%)",
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = PureWhite
+                                                color = PureWhite,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         Text(
@@ -711,13 +741,25 @@ fun IncomeEvaluatorTabContent(
                                         )
                                     }
 
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    LinearProgressIndicator(
+                                        progress = { animatedGroupProgress },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 18.dp)
+                                            .height(4.dp)
+                                            .clip(CircleShape),
+                                        color = groupColor,
+                                        trackColor = Color(0xFF0F172A)
+                                    )
+
                                     if (subs.isNotEmpty()) {
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(start = 18.dp)
-                                                .background(SlateGrey800.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                                .background(Color(0xFF0F172A).copy(alpha = 0.7f), RoundedCornerShape(8.dp))
                                                 .padding(8.dp),
                                             verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
@@ -728,7 +770,7 @@ fun IncomeEvaluatorTabContent(
                                                     horizontalArrangement = Arrangement.SpaceBetween,
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                                         Icon(
                                                             Icons.Default.SubdirectoryArrowRight,
                                                             contentDescription = null,
@@ -739,7 +781,9 @@ fun IncomeEvaluatorTabContent(
                                                         Text(
                                                             text = "${sub.name} (${sub.percentageOfGroup.toInt()}% of group)",
                                                             style = MaterialTheme.typography.bodySmall,
-                                                            color = PureWhite.copy(alpha = 0.9f)
+                                                            color = PureWhite.copy(alpha = 0.9f),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
                                                     Text(
@@ -762,9 +806,14 @@ fun IncomeEvaluatorTabContent(
                                     Color(android.graphics.Color.parseColor(seg.colorHex))
                                 } catch (e: Exception) {
                                     ForestGreenLight
-                                }
+                                }.ensureDarkSurfaceReadable()
                                 val segAmount = seg.calculatedAmount(allocationPlan.totalIncome)
                                 val pctStr = if (seg.percentage % 1.0 == 0.0) "${seg.percentage.toInt()}" else String.format(Locale.US, "%.1f", seg.percentage)
+                                val animatedSegProgress by animateFloatAsState(
+                                    targetValue = (seg.percentage / 100.0).toFloat().coerceIn(0f, 1f),
+                                    animationSpec = if (animationsEnabled) tween(450) else snap(),
+                                    label = "segProgress_${seg.id}"
+                                )
 
                                 Column {
                                     Row(
@@ -779,7 +828,9 @@ fun IncomeEvaluatorTabContent(
                                                 text = "${seg.name} ($pctStr%)",
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = PureWhite
+                                                color = PureWhite,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         Text(
@@ -800,14 +851,14 @@ fun IncomeEvaluatorTabContent(
 
                                     Spacer(modifier = Modifier.height(4.dp))
                                     LinearProgressIndicator(
-                                        progress = { (seg.percentage / 100.0).toFloat().coerceIn(0f, 1f) },
+                                        progress = { animatedSegProgress },
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(start = 18.dp)
                                             .height(4.dp)
                                             .clip(CircleShape),
                                         color = segColor,
-                                        trackColor = SlateGrey800
+                                        trackColor = Color(0xFF0F172A)
                                     )
                                 }
                             }
@@ -829,7 +880,7 @@ fun IncomeEvaluatorTabContent(
                                 }
                                 appendLine()
                                 if (isCustomSettingsGroups) {
-                                    allocationGroupsWithSubdivisions.distinctBy { it.group.name.trim().lowercase() }.take(2).forEach { grpItem ->
+                                    allocationGroupsWithSubdivisions.distinctBy { it.group.name.trim().lowercase() }.forEach { grpItem ->
                                         val grpAmt = allocationPlan.totalIncome * (grpItem.group.targetPercentage / 100.0)
                                         appendLine("• ${grpItem.group.name} (${grpItem.group.targetPercentage.toInt()}%): $currencySymbol${String.format(Locale.US, "%,.2f", grpAmt)}")
                                         grpItem.subdivisions.forEach { s ->
@@ -860,7 +911,10 @@ fun IncomeEvaluatorTabContent(
                             }
                             context.startActivity(Intent.createChooser(shareIntent, "Share Arranged Plan"))
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ForestGreenPrimary,
+                            contentColor = PureWhite
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("share_financial_plan_button")

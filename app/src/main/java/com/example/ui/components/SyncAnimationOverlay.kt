@@ -18,11 +18,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,10 +43,12 @@ fun SyncAnimationOverlay(
 ) {
     val isAnimationsEnabled by viewModel.isAnimationsEnabled.collectAsState()
     val syncEvent by viewModel.syncAnimationEvent.collectAsState()
+    var lastEvent by remember { mutableStateOf(syncEvent) }
 
-    // Auto-dismiss the sync feedback after 2.5 seconds
+    // Cache last non-null event so exit animation renders smoothly instead of disappearing immediately
     LaunchedEffect(syncEvent) {
         if (syncEvent != null) {
+            lastEvent = syncEvent
             delay(2800)
             viewModel.clearSyncAnimation()
         }
@@ -68,9 +69,9 @@ fun SyncAnimationOverlay(
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .statusBarsPadding()
     ) {
-        val event = syncEvent ?: return@AnimatedVisibility
+        val event = lastEvent ?: return@AnimatedVisibility
 
-        // Subtle infinite transition for sync icon spin and halo pulse
+        // Subtle infinite transition for sync icon spin and halo pulse (GPU-accelerated via graphicsLayer)
         val infiniteTransition = rememberInfiniteTransition(label = "sync_pulse")
         val iconRotation by infiniteTransition.animateFloat(
             initialValue = 0f,
@@ -81,17 +82,17 @@ fun SyncAnimationOverlay(
             ),
             label = "sync_rotation"
         )
-        val pulseScale by infiniteTransition.animateFloat(
-            initialValue = 0.94f,
-            targetValue = 1.04f,
+        val haloPulseScale by infiniteTransition.animateFloat(
+            initialValue = 0.90f,
+            targetValue = 1.12f,
             animationSpec = infiniteRepeatable(
                 animation = tween(1000, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
-            label = "sync_scale"
+            label = "sync_halo_scale"
         )
         val borderAlpha by infiniteTransition.animateFloat(
-            initialValue = 0.5f,
+            initialValue = 0.55f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(
                 animation = tween(1000, easing = FastOutSlowInEasing),
@@ -103,7 +104,6 @@ fun SyncAnimationOverlay(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .scale(pulseScale)
                 .shadow(elevation = 12.dp, shape = RoundedCornerShape(16.dp), spotColor = ForestGreenPrimary)
                 .clickable { viewModel.clearSyncAnimation() }
                 .testTag("sync_milestone_animation_overlay"),
@@ -123,7 +123,7 @@ fun SyncAnimationOverlay(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -131,21 +131,28 @@ fun SyncAnimationOverlay(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Pulsing animated icon container
+                    // Single clean status icon with pulsing halo (graphicsLayer avoids relayout)
                     Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        ForestGreenPrimary.copy(alpha = 0.35f),
-                                        Color.Transparent
-                                    )
-                                )
-                            ),
+                        modifier = Modifier.size(40.dp),
                         contentAlignment = Alignment.Center
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .graphicsLayer {
+                                    scaleX = haloPulseScale
+                                    scaleY = haloPulseScale
+                                }
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            EmeraldGreenLight.copy(alpha = 0.40f),
+                                            Color.Transparent
+                                        )
+                                    )
+                                )
+                        )
                         Surface(
                             shape = CircleShape,
                             color = ForestGreenPrimary,
@@ -158,7 +165,9 @@ fun SyncAnimationOverlay(
                                     tint = PureWhite,
                                     modifier = Modifier
                                         .size(18.dp)
-                                        .rotate(iconRotation)
+                                        .graphicsLayer {
+                                            rotationZ = iconRotation
+                                        }
                                 )
                             }
                         }
@@ -167,23 +176,14 @@ fun SyncAnimationOverlay(
                     Spacer(modifier = Modifier.width(12.dp))
 
                     Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = event.title,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = PureWhite,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = EmeraldGreenLight,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
+                        Text(
+                            text = event.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = PureWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
 
                         if (event.subtitle.isNotBlank()) {
                             Spacer(modifier = Modifier.height(2.dp))
@@ -201,13 +201,13 @@ fun SyncAnimationOverlay(
 
                 IconButton(
                     onClick = { viewModel.clearSyncAnimation() },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Dismiss",
-                        tint = SlateGrey400,
-                        modifier = Modifier.size(16.dp)
+                        tint = SlateGrey300,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }

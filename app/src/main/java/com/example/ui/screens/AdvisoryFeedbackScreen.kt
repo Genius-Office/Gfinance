@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,11 +27,12 @@ import com.example.domain.CurrencyService
 import com.example.ui.FinanceViewModel
 import com.example.ui.components.GracedFooter
 import com.example.ui.theme.*
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AdvisoryFeedbackScreen(
     viewModel: FinanceViewModel,
@@ -48,8 +53,17 @@ fun AdvisoryFeedbackScreen(
     var feedbackType by remember { mutableStateOf("FEATURE_REQUEST") }
     var ratingInt by remember { mutableIntStateOf(5) }
     var feedbackMessage by remember { mutableStateOf("") }
+    var showSubmittedBanner by remember { mutableStateOf(false) }
 
+    val financeColors = LocalFinanceColors.current
     val dateFormat = remember { SimpleDateFormat("MMM dd, yyyy", Locale.US) }
+
+    LaunchedEffect(showSubmittedBanner) {
+        if (showSubmittedBanner) {
+            delay(3000)
+            showSubmittedBanner = false
+        }
+    }
 
     // Auto-generate report if null
     LaunchedEffect(Unit) {
@@ -72,16 +86,17 @@ fun AdvisoryFeedbackScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "AI Advisory & Feedback",
                         style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "Expert financial synthesis, repetitive pattern optimizations, and user telemetry",
                         style = MaterialTheme.typography.bodySmall,
-                        color = SlateGrey500
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -92,7 +107,11 @@ fun AdvisoryFeedbackScreen(
                     if (isGenerating) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh Advisory", tint = ForestGreenPrimary)
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = "Refresh Advisory",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
@@ -105,7 +124,8 @@ fun AdvisoryFeedbackScreen(
                     .fillMaxWidth()
                     .testTag("ai_diagnosis_card"),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SlateGrey900)
+                colors = CardDefaults.cardColors(containerColor = financeColors.heroCardContainer),
+                border = BorderStroke(1.dp, financeColors.heroCardBorder)
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Row(
@@ -209,11 +229,15 @@ fun AdvisoryFeedbackScreen(
         }
 
         aiReport?.expertAdvices?.let { advices ->
-            items(advices) { advice ->
+            items(
+                items = advices,
+                key = { advice -> "${advice.expertName}_${advice.expertTitle}_${advice.priorityLevel}" }
+            ) { advice ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, financeColors.cardBorder)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -221,17 +245,20 @@ fun AdvisoryFeedbackScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Box(
                                     modifier = Modifier
                                         .size(32.dp)
-                                        .background(NavyLightContainer, CircleShape),
+                                        .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.School,
                                         contentDescription = null,
-                                        tint = NavyPrimary,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -240,25 +267,28 @@ fun AdvisoryFeedbackScreen(
                                     Text(
                                         text = advice.expertName,
                                         style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = advice.expertTitle,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = SlateGrey500
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
 
+                            Spacer(modifier = Modifier.width(8.dp))
+
                             Surface(
-                                color = if (advice.priorityLevel == "HIGH") ExpenseRed.copy(alpha = 0.15f) else PaleGreenContainer,
+                                color = if (advice.priorityLevel == "HIGH") financeColors.expenseContainer else financeColors.positiveContainer,
                                 shape = RoundedCornerShape(4.dp)
                             ) {
                                 Text(
                                     text = advice.priorityLevel,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (advice.priorityLevel == "HIGH") ExpenseRed else DarkGreenContainer,
+                                    color = if (advice.priorityLevel == "HIGH") financeColors.expense else financeColors.positive,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
@@ -326,12 +356,13 @@ fun AdvisoryFeedbackScreen(
                     Text(
                         text = "User Feedback & Satisfaction Telemetry",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "Log feedback, feature requests, or report system issues to guide ongoing platform evolution.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = SlateGrey500
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -341,7 +372,11 @@ fun AdvisoryFeedbackScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text("Satisfaction: ", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Satisfaction: ",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         (1..5).forEach { star ->
                             IconButton(
                                 onClick = { ratingInt = star },
@@ -359,8 +394,15 @@ fun AdvisoryFeedbackScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     // Feedback Category
-                    Text("Type", style = MaterialTheme.typography.labelSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "Type",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         listOf("FEATURE_REQUEST", "BUG_REPORT", "SATISFACTION").forEach { type ->
                             FilterChip(
                                 selected = feedbackType == type,
@@ -390,9 +432,13 @@ fun AdvisoryFeedbackScreen(
                             if (feedbackMessage.isNotBlank()) {
                                 viewModel.submitFeedback(feedbackType, ratingInt, feedbackMessage)
                                 feedbackMessage = ""
+                                showSubmittedBanner = true
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NavyPrimary,
+                            contentColor = PureWhite
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("submit_feedback_button")
@@ -402,15 +448,49 @@ fun AdvisoryFeedbackScreen(
                         Text("Log User Feedback")
                     }
 
+                    AnimatedVisibility(
+                        visible = showSubmittedBanner,
+                        enter = fadeIn(),
+                        exit = fadeOut()
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = financeColors.positiveContainer,
+                            border = BorderStroke(1.dp, financeColors.positive.copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = financeColors.positive,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Feedback logged! Thank you for helping improve GFinance.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = financeColors.positive
+                                )
+                            }
+                        }
+                    }
+
                     if (feedbackList.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(14.dp))
-                        HorizontalDivider()
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = "Tracked Feedback History (${feedbackList.size})",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = SlateGrey600
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
                         feedbackList.take(3).forEach { fb ->
@@ -423,18 +503,18 @@ fun AdvisoryFeedbackScreen(
                                         text = "${fb.feedbackType} (${fb.rating}★)",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = NavyPrimary
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                     Text(
                                         text = dateFormat.format(Date(fb.timestampMillis)),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = SlateGrey400
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 Text(
                                     text = fb.message,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = SlateGrey600
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }

@@ -143,24 +143,8 @@ data class BackupItem(
     val isValid: Boolean = true,
     val integrityVerified: Boolean = true,
     val isLatest: Boolean = false,
-    val isEncrypted: Boolean = false,
-    val isSafetySnapshot: Boolean = false,
-    val customNote: String = "",
     val rawJson: String = "",
     val sourceFilePath: String? = null
-)
-
-/**
- * Selective Restore Options allowing fine-grained data recovery.
- */
-data class SelectiveRestoreOptions(
-    val restoreTransactions: Boolean = true,
-    val restoreAccounts: Boolean = true,
-    val restoreBudgets: Boolean = true,
-    val restoreGoals: Boolean = true,
-    val restoreHabits: Boolean = true,
-    val restoreNotes: Boolean = true,
-    val restoreSettings: Boolean = true
 )
 
 /**
@@ -226,10 +210,7 @@ data class BackupSystemConfig(
     val lastBackupSizeBytes: Long = 0L,
     val lastBackupFileName: String = "",
     val lastStatusMessage: String = "Ready for manual or automatic backup.",
-    val lastStatusIsError: Boolean = false,
-    val lastSafetySnapshotFile: String? = null,
-    val lastRestoredBackupName: String? = null,
-    val canRollback: Boolean = false
+    val lastStatusIsError: Boolean = false
 )
 
 object BackupIntegrity {

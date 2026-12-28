@@ -103,9 +103,14 @@ object MmbakImportService {
         val unimportedDetails: List<String> = emptyList()
     )
 
-    private val isoDateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-    private val dateOnlyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-    private val compactDateFormat = SimpleDateFormat("yyyyMMdd", Locale.US)
+    private fun threadLocalDateFormat(pattern: String): ThreadLocal<SimpleDateFormat> =
+        object : ThreadLocal<SimpleDateFormat>() {
+            override fun initialValue(): SimpleDateFormat = SimpleDateFormat(pattern, Locale.US)
+        }
+
+    private val isoDateFormat = threadLocalDateFormat("yyyy-MM-dd HH:mm:ss")
+    private val dateOnlyFormat = threadLocalDateFormat("yyyy-MM-dd")
+    private val compactDateFormat = threadLocalDateFormat("yyyyMMdd")
 
     /**
      * Inspects, validates and extracts financial data from an external .mmbak file.
@@ -215,31 +220,37 @@ object MmbakImportService {
         val isZip = header.size >= 4 && header[0] == 0x50.toByte() && header[1] == 0x4B.toByte()
         if (isZip) {
             val unzippedFile = File(context.cacheDir, "mmbak_unzipped_${System.currentTimeMillis()}.db")
-            var foundDb = false
-
-            ZipInputStream(FileInputStream(tempFile)).use { zis ->
-                var entry = zis.nextEntry
-                while (entry != null) {
-                    val name = entry.name.lowercase(Locale.ROOT)
-                    if (!entry.isDirectory && (name.endsWith(".db") || name.endsWith(".sqlite") || name.endsWith(".sqlite3") || name.contains("data") || name.contains("money"))) {
-                        FileOutputStream(unzippedFile).use { out ->
-                            zis.copyTo(out)
+            var returnedUnzipped = false
+            try {
+                var foundDb = false
+                ZipInputStream(FileInputStream(tempFile)).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        val name = entry.name.lowercase(Locale.ROOT)
+                        if (!entry.isDirectory && (name.endsWith(".db") || name.endsWith(".sqlite") || name.endsWith(".sqlite3") || name.contains("data") || name.contains("money"))) {
+                            FileOutputStream(unzippedFile).use { out ->
+                                zis.copyTo(out)
+                            }
+                            foundDb = true
+                            break
                         }
-                        foundDb = true
-                        break
+                        zis.closeEntry()
+                        entry = zis.nextEntry
                     }
-                    zis.closeEntry()
-                    entry = zis.nextEntry
                 }
-            }
 
-            tempFile.delete()
-
-            if (foundDb && unzippedFile.exists()) {
-                val zipHeader = ByteArray(16)
-                FileInputStream(unzippedFile).use { it.read(zipHeader) }
-                if (zipHeader.size >= 15 && String(zipHeader, 0, 15, Charsets.US_ASCII) == "SQLite format 3") {
-                    return unzippedFile
+                if (foundDb && unzippedFile.exists()) {
+                    val zipHeader = ByteArray(16)
+                    FileInputStream(unzippedFile).use { it.read(zipHeader) }
+                    if (zipHeader.size >= 15 && String(zipHeader, 0, 15, Charsets.US_ASCII) == "SQLite format 3") {
+                        returnedUnzipped = true
+                        return unzippedFile
+                    }
+                }
+            } finally {
+                try { tempFile.delete() } catch (_: Exception) {}
+                if (!returnedUnzipped) {
+                    try { if (unzippedFile.exists()) unzippedFile.delete() } catch (_: Exception) {}
                 }
             }
         }
@@ -250,37 +261,37 @@ object MmbakImportService {
 
     private fun queryTables(db: SQLiteDatabase): List<String> {
         val tables = mutableListOf<String>()
-        val cursor = db.rawQuery(
+        db.rawQuery(
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'android_%'",
             null
-        )
-        while (cursor.moveToNext()) {
-            val name = cursor.getString(0)
-            val lower = name.lowercase(Locale.ROOT)
-            // Filter out internal setting, config, sync, device tables
-            val isExcluded = lower.contains("setting") || lower.contains("config") ||
-                    lower.contains("pref") || lower.contains("theme") ||
-                    lower.contains("sync") || lower.contains("device") ||
-                    lower.contains("notice") || lower.contains("help") ||
-                    lower.contains("version") || lower.contains("push") ||
-                    lower.contains("password") || lower.contains("backup")
-            if (!isExcluded) {
-                tables.add(name)
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(0)
+                val lower = name.lowercase(Locale.ROOT)
+                // Filter out internal setting, config, sync, device tables
+                val isExcluded = lower.contains("setting") || lower.contains("config") ||
+                        lower.contains("pref") || lower.contains("theme") ||
+                        lower.contains("sync") || lower.contains("device") ||
+                        lower.contains("notice") || lower.contains("help") ||
+                        lower.contains("version") || lower.contains("push") ||
+                        lower.contains("password") || lower.contains("backup")
+                if (!isExcluded) {
+                    tables.add(name)
+                }
             }
         }
-        cursor.close()
         return tables
     }
 
     private fun getTableColumns(db: SQLiteDatabase, tableName: String): List<String> {
         val columns = mutableListOf<String>()
         try {
-            val cursor = db.rawQuery("PRAGMA table_info(`$tableName`)", null)
-            val nameIdx = cursor.getColumnIndex("name")
-            while (cursor.moveToNext()) {
-                if (nameIdx >= 0) columns.add(cursor.getString(nameIdx))
+            db.rawQuery("PRAGMA table_info(`$tableName`)", null).use { cursor ->
+                val nameIdx = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) {
+                    if (nameIdx >= 0) columns.add(cursor.getString(nameIdx))
+                }
             }
-            cursor.close()
         } catch (_: Exception) {}
         return columns
     }
@@ -314,35 +325,35 @@ object MmbakImportService {
 
             if (nameCol != null) {
                 try {
-                    val cursor = db.rawQuery("SELECT * FROM `$accountTable`", null)
-                    while (cursor.moveToNext()) {
-                        val id = if (idCol != null) cursor.getLong(cursor.getColumnIndexOrThrow(idCol)) else cursor.position.toLong() + 1
-                        val name = cursor.getString(cursor.getColumnIndexOrThrow(nameCol)) ?: continue
-                        if (name.isBlank()) continue
+                    db.rawQuery("SELECT * FROM `$accountTable`", null).use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val id = if (idCol != null) cursor.getLong(cursor.getColumnIndexOrThrow(idCol)) else cursor.position.toLong() + 1
+                            val name = cursor.getString(cursor.getColumnIndexOrThrow(nameCol)) ?: continue
+                            if (name.isBlank()) continue
 
-                        val rawType = if (typeCol != null) cursor.getString(cursor.getColumnIndexOrThrow(typeCol)) ?: "" else ""
-                        val normalizedType = when {
-                            rawType.contains("cash", ignoreCase = true) -> "CASH"
-                            rawType.contains("save", ignoreCase = true) || rawType.contains("saving", ignoreCase = true) -> "SAVINGS"
-                            rawType.contains("invest", ignoreCase = true) -> "INVESTMENT"
-                            rawType.contains("card", ignoreCase = true) -> "CREDIT_CARD"
-                            else -> "CHECKING"
-                        }
+                            val rawType = if (typeCol != null) cursor.getString(cursor.getColumnIndexOrThrow(typeCol)) ?: "" else ""
+                            val normalizedType = when {
+                                rawType.contains("cash", ignoreCase = true) -> "CASH"
+                                rawType.contains("save", ignoreCase = true) || rawType.contains("saving", ignoreCase = true) -> "SAVINGS"
+                                rawType.contains("invest", ignoreCase = true) -> "INVESTMENT"
+                                rawType.contains("card", ignoreCase = true) -> "CREDIT_CARD"
+                                else -> "CHECKING"
+                            }
 
-                        val curr = if (currCol != null) cursor.getString(cursor.getColumnIndexOrThrow(currCol)) ?: defaultCurrency else defaultCurrency
-                        val bal = if (balCol != null) cursor.getDouble(cursor.getColumnIndexOrThrow(balCol)) else 0.0
+                            val curr = if (currCol != null) cursor.getString(cursor.getColumnIndexOrThrow(currCol)) ?: defaultCurrency else defaultCurrency
+                            val bal = if (balCol != null) cursor.getDouble(cursor.getColumnIndexOrThrow(balCol)) else 0.0
 
-                        accounts.add(
-                            MmbakSourceAccount(
-                                sourceId = id,
-                                name = name.trim(),
-                                type = normalizedType,
-                                currency = curr.ifBlank { defaultCurrency },
-                                balance = bal
+                            accounts.add(
+                                MmbakSourceAccount(
+                                    sourceId = id,
+                                    name = name.trim(),
+                                    type = normalizedType,
+                                    currency = curr.ifBlank { defaultCurrency },
+                                    balance = bal
+                                )
                             )
-                        )
+                        }
                     }
-                    cursor.close()
                 } catch (_: Exception) {}
             }
         }
@@ -390,21 +401,21 @@ object MmbakImportService {
 
             if (nameCol != null) {
                 try {
-                    val cursor = db.rawQuery("SELECT * FROM `$catTable`", null)
-                    while (cursor.moveToNext()) {
-                        val id = if (idCol != null) cursor.getLong(cursor.getColumnIndexOrThrow(idCol)) else cursor.position.toLong() + 1
-                        val name = cursor.getString(cursor.getColumnIndexOrThrow(nameCol)) ?: continue
-                        if (name.isBlank()) continue
+                    db.rawQuery("SELECT * FROM `$catTable`", null).use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val id = if (idCol != null) cursor.getLong(cursor.getColumnIndexOrThrow(idCol)) else cursor.position.toLong() + 1
+                            val name = cursor.getString(cursor.getColumnIndexOrThrow(nameCol)) ?: continue
+                            if (name.isBlank()) continue
 
-                        val pId = if (parentCol != null) cursor.getLong(cursor.getColumnIndexOrThrow(parentCol)) else 0L
+                            val pId = if (parentCol != null) cursor.getLong(cursor.getColumnIndexOrThrow(parentCol)) else 0L
 
-                        val rawType = if (typeCol != null) cursor.getString(cursor.getColumnIndexOrThrow(typeCol)) ?: "" else ""
-                        val isIncome = rawType == "1" || rawType.contains("income", ignoreCase = true) || rawType.contains("credit", ignoreCase = true)
+                            val rawType = if (typeCol != null) cursor.getString(cursor.getColumnIndexOrThrow(typeCol)) ?: "" else ""
+                            val isIncome = rawType == "1" || rawType.contains("income", ignoreCase = true) || rawType.contains("credit", ignoreCase = true)
 
-                        rawList.add(Triple(id, name.trim(), pId))
-                        typeMap[id] = if (isIncome) "INCOME" else "EXPENSE"
+                            rawList.add(Triple(id, name.trim(), pId))
+                            typeMap[id] = if (isIncome) "INCOME" else "EXPENSE"
+                        }
                     }
-                    cursor.close()
                 } catch (_: Exception) {}
             }
 
@@ -424,13 +435,13 @@ object MmbakImportService {
 
                 if (sNameCol != null && sParentCol != null) {
                     try {
-                        val cursor = db.rawQuery("SELECT * FROM `$subTable`", null)
-                        while (cursor.moveToNext()) {
-                            val subName = cursor.getString(cursor.getColumnIndexOrThrow(sNameCol)) ?: continue
-                            val pId = cursor.getLong(cursor.getColumnIndexOrThrow(sParentCol))
-                            subMap.getOrPut(pId) { mutableListOf() }.add(subName.trim())
+                        db.rawQuery("SELECT * FROM `$subTable`", null).use { cursor ->
+                            while (cursor.moveToNext()) {
+                                val subName = cursor.getString(cursor.getColumnIndexOrThrow(sNameCol)) ?: continue
+                                val pId = cursor.getLong(cursor.getColumnIndexOrThrow(sParentCol))
+                                subMap.getOrPut(pId) { mutableListOf() }.add(subName.trim())
+                            }
                         }
-                        cursor.close()
                     } catch (_: Exception) {}
                 }
             }
@@ -515,104 +526,104 @@ object MmbakImportService {
         if (amtCol == null) return emptyList()
 
         try {
-            val cursor = db.rawQuery("SELECT * FROM `$txTable`", null)
-            while (cursor.moveToNext()) {
-                val id = if (idCol != null) cursor.getLong(cursor.getColumnIndexOrThrow(idCol)) else cursor.position.toLong() + 1
-                val rawAmt = cursor.getDouble(cursor.getColumnIndexOrThrow(amtCol))
-                val absAmt = kotlin.math.abs(rawAmt)
-                if (absAmt <= 0.0) continue
+            db.rawQuery("SELECT * FROM `$txTable`", null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = if (idCol != null) cursor.getLong(cursor.getColumnIndexOrThrow(idCol)) else cursor.position.toLong() + 1
+                    val rawAmt = cursor.getDouble(cursor.getColumnIndexOrThrow(amtCol))
+                    val absAmt = kotlin.math.abs(rawAmt)
+                    if (absAmt <= 0.0) continue
 
-                // Resolve Date
-                val dateMillis = if (dateCol != null) {
-                    val rawDateStr = cursor.getString(cursor.getColumnIndexOrThrow(dateCol)) ?: ""
-                    parseFlexibleDate(rawDateStr)
-                } else System.currentTimeMillis()
+                    // Resolve Date
+                    val dateMillis = if (dateCol != null) {
+                        val rawDateStr = cursor.getString(cursor.getColumnIndexOrThrow(dateCol)) ?: ""
+                        parseFlexibleDate(rawDateStr)
+                    } else System.currentTimeMillis()
 
-                // Resolve Link/Pair ID
-                val linkId = if (linkCol != null) {
-                    try {
-                        val v = cursor.getLong(cursor.getColumnIndexOrThrow(linkCol))
-                        if (v > 0L) v else null
-                    } catch (_: Exception) { null }
-                } else null
+                    // Resolve Link/Pair ID
+                    val linkId = if (linkCol != null) {
+                        try {
+                            val v = cursor.getLong(cursor.getColumnIndexOrThrow(linkCol))
+                            if (v > 0L) v else null
+                        } catch (_: Exception) { null }
+                    } else null
 
-                // Resolve Type
-                val rawType = if (typeCol != null) cursor.getString(cursor.getColumnIndexOrThrow(typeCol)) ?: "" else ""
-                val isExplicitTransfer = rawType == "2" || rawType.contains("transfer", ignoreCase = true)
-                val isIncome = rawType == "1" || rawType.contains("income", ignoreCase = true) || rawType.contains("credit", ignoreCase = true)
+                    // Resolve Type
+                    val rawType = if (typeCol != null) cursor.getString(cursor.getColumnIndexOrThrow(typeCol)) ?: "" else ""
+                    val isExplicitTransfer = rawType == "2" || rawType.contains("transfer", ignoreCase = true)
+                    val isIncome = rawType == "1" || rawType.contains("income", ignoreCase = true) || rawType.contains("credit", ignoreCase = true)
 
-                // Resolve Accounts
-                val fromAccId = if (fromAccCol != null) cursor.getLong(cursor.getColumnIndexOrThrow(fromAccCol)) else null
-                val toAccId = if (toAccCol != null) {
-                    val target = cursor.getLong(cursor.getColumnIndexOrThrow(toAccCol))
-                    if (target > 0 && target != fromAccId) target else null
-                } else null
+                    // Resolve Accounts
+                    val fromAccId = if (fromAccCol != null) cursor.getLong(cursor.getColumnIndexOrThrow(fromAccCol)) else null
+                    val toAccId = if (toAccCol != null) {
+                        val target = cursor.getLong(cursor.getColumnIndexOrThrow(toAccCol))
+                        if (target > 0 && target != fromAccId) target else null
+                    } else null
 
-                val finalType = when {
-                    isExplicitTransfer || toAccId != null -> "TRANSFER"
-                    isIncome -> "INCOME"
-                    else -> "EXPENSE"
-                }
+                    val finalType = when {
+                        isExplicitTransfer || toAccId != null -> "TRANSFER"
+                        isIncome -> "INCOME"
+                        else -> "EXPENSE"
+                    }
 
-                // Resolve Category & Subcategory
-                val catId = if (catCol != null) cursor.getLong(cursor.getColumnIndexOrThrow(catCol)) else 0L
-                val matchedCat = categoryLookup[catId]
-                val catName = when {
-                    matchedCat != null -> matchedCat.name
-                    finalType == "INCOME" -> "Income"
-                    finalType == "TRANSFER" -> "Transfers & Movements"
-                    else -> "Other"
-                }
+                    // Resolve Category & Subcategory
+                    val catId = if (catCol != null) cursor.getLong(cursor.getColumnIndexOrThrow(catCol)) else 0L
+                    val matchedCat = categoryLookup[catId]
+                    val catName = when {
+                        matchedCat != null -> matchedCat.name
+                        finalType == "INCOME" -> "Income"
+                        finalType == "TRANSFER" -> "Transfers & Movements"
+                        else -> "Other"
+                    }
 
-                val subcatId = if (subcatCol != null) cursor.getLong(cursor.getColumnIndexOrThrow(subcatCol)) else 0L
-                val subcatName = if (subcatId > 0L) {
-                    categoryLookup[subcatId]?.name ?: ""
-                } else ""
+                    val subcatId = if (subcatCol != null) cursor.getLong(cursor.getColumnIndexOrThrow(subcatCol)) else 0L
+                    val subcatName = if (subcatId > 0L) {
+                        categoryLookup[subcatId]?.name ?: ""
+                    } else ""
 
-                // Resolve Title & Notes
-                val title = if (titleCol != null) {
-                    cursor.getString(cursor.getColumnIndexOrThrow(titleCol)) ?: ""
-                } else ""
-                val memo = if (memoCol != null) {
-                    cursor.getString(cursor.getColumnIndexOrThrow(memoCol)) ?: ""
-                } else ""
+                    // Resolve Title & Notes
+                    val title = if (titleCol != null) {
+                        cursor.getString(cursor.getColumnIndexOrThrow(titleCol)) ?: ""
+                    } else ""
+                    val memo = if (memoCol != null) {
+                        cursor.getString(cursor.getColumnIndexOrThrow(memoCol)) ?: ""
+                    } else ""
 
-                val cleanTitle = when {
-                    title.isNotBlank() -> title.trim()
-                    memo.isNotBlank() -> memo.trim()
-                    finalType == "TRANSFER" -> "Internal Transfer"
-                    finalType == "INCOME" -> "Imported Income"
-                    else -> "Imported Expense"
-                }
+                    val cleanTitle = when {
+                        title.isNotBlank() -> title.trim()
+                        memo.isNotBlank() -> memo.trim()
+                        finalType == "TRANSFER" -> "Internal Transfer"
+                        finalType == "INCOME" -> "Imported Income"
+                        else -> "Imported Expense"
+                    }
 
-                val curr = if (currCol != null) cursor.getString(cursor.getColumnIndexOrThrow(currCol)) ?: defaultCurrency else defaultCurrency
-                val fee = if (feeCol != null) cursor.getDouble(cursor.getColumnIndexOrThrow(feeCol)) else 0.0
+                    val curr = if (currCol != null) cursor.getString(cursor.getColumnIndexOrThrow(currCol)) ?: defaultCurrency else defaultCurrency
+                    val fee = if (feeCol != null) cursor.getDouble(cursor.getColumnIndexOrThrow(feeCol)) else 0.0
 
-                val fromAccName = if (fromAccId != null) accountLookup[fromAccId]?.name ?: "Imported Account" else "Imported Account"
-                val toAccName = if (toAccId != null) accountLookup[toAccId]?.name else null
+                    val fromAccName = if (fromAccId != null) accountLookup[fromAccId]?.name ?: "Imported Account" else "Imported Account"
+                    val toAccName = if (toAccId != null) accountLookup[toAccId]?.name else null
 
-                transactions.add(
-                    MmbakSourceTransaction(
-                        sourceId = id,
-                        dateMillis = dateMillis,
-                        title = cleanTitle,
-                        amount = absAmt,
-                        currency = curr.ifBlank { defaultCurrency },
-                        type = finalType,
-                        sourceAccountId = fromAccId,
-                        targetAccountId = toAccId,
-                        sourceAccountName = fromAccName,
-                        targetAccountName = toAccName,
-                        categoryName = catName,
-                        subcategoryName = subcatName,
-                        memo = memo.trim(),
-                        fee = fee,
-                        isTransfer = finalType == "TRANSFER",
-                        linkId = linkId
+                    transactions.add(
+                        MmbakSourceTransaction(
+                            sourceId = id,
+                            dateMillis = dateMillis,
+                            title = cleanTitle,
+                            amount = absAmt,
+                            currency = curr.ifBlank { defaultCurrency },
+                            type = finalType,
+                            sourceAccountId = fromAccId,
+                            targetAccountId = toAccId,
+                            sourceAccountName = fromAccName,
+                            targetAccountName = toAccName,
+                            categoryName = catName,
+                            subcategoryName = subcatName,
+                            memo = memo.trim(),
+                            fee = fee,
+                            isTransfer = finalType == "TRANSFER",
+                            linkId = linkId
+                        )
                     )
-                )
+                }
             }
-            cursor.close()
         } catch (_: Exception) {}
 
         // Reconstruct paired transfers using linked transaction IDs if present
@@ -659,13 +670,14 @@ object MmbakImportService {
 
     private fun parseFlexibleDate(rawDateStr: String): Long {
         val clean = rawDateStr.trim()
-        if (clean.toLongOrNull() != null && clean.length >= 10) {
-            return clean.toLong()
+        val rawVal = clean.toLongOrNull()
+        if (rawVal != null && clean.length >= 10) {
+            return if (rawVal < 10_000_000_000L) rawVal * 1000L else rawVal
         }
         return try {
-            isoDateFormat.parse(clean)?.time
-                ?: dateOnlyFormat.parse(clean)?.time
-                ?: compactDateFormat.parse(clean)?.time
+            isoDateFormat.get()?.parse(clean)?.time
+                ?: dateOnlyFormat.get()?.parse(clean)?.time
+                ?: compactDateFormat.get()?.parse(clean)?.time
                 ?: System.currentTimeMillis()
         } catch (_: Exception) {
             System.currentTimeMillis()

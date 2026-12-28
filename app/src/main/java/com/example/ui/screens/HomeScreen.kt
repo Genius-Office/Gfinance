@@ -1,14 +1,19 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
@@ -65,9 +70,9 @@ fun HomeScreen(
     val allocationGroups by viewModel.allocationGroups.collectAsState()
 
     var showCustomizeDialog by remember { mutableStateOf(false) }
-    var showCurrencyDialog by remember { mutableStateOf(false) }
-    var showBackupDialog by remember { mutableStateOf(false) }
 
+    val financeColors = LocalFinanceColors.current
+    val animationsEnabled = LocalAnimationsEnabled.current
     val currencySymbol = CurrencyService.getSymbol(baseCurrency)
 
     // Month selector state for Dashboard (defaults to current month)
@@ -112,6 +117,26 @@ fun HomeScreen(
     val savingsRate = if (totalIncome > 0) {
         ((monthlySurplus / totalIncome) * 100).toInt().coerceAtLeast(0)
     } else 0
+
+    val animatedMonthlySurplus by animateFloatAsState(
+        targetValue = monthlySurplus.toFloat(),
+        animationSpec = if (animationsEnabled) tween(durationMillis = 550, easing = FastOutSlowInEasing) else tween(0),
+        label = "home_surplus_countup"
+    )
+    val animatedTotalIncome by animateFloatAsState(
+        targetValue = totalIncome.toFloat(),
+        animationSpec = if (animationsEnabled) tween(durationMillis = 550, easing = FastOutSlowInEasing) else tween(0),
+        label = "home_income_countup"
+    )
+    val animatedTotalExpense by animateFloatAsState(
+        targetValue = totalExpense.toFloat(),
+        animationSpec = if (animationsEnabled) tween(durationMillis = 550, easing = FastOutSlowInEasing) else tween(0),
+        label = "home_expense_countup"
+    )
+
+    val pendingReminders = remember(notes) {
+        notes.filter { it.tag == "REMINDER" && !it.isCompleted }
+    }
 
     val selMonthKey = remember(selYear, selMonth) {
         String.format(Locale.US, "%04d-%02d", selYear, selMonth + 1)
@@ -169,9 +194,9 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Unified Wealth & lifestyle Mastery",
+                        text = "Unified Wealth & Lifestyle Mastery",
                         style = MaterialTheme.typography.bodySmall,
-                        color = SlateGrey500
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -183,9 +208,9 @@ fun HomeScreen(
                             modifier = Modifier.testTag("top_help_button")
                         ) {
                             Icon(
-                                Icons.Default.HelpOutline,
+                                Icons.AutoMirrored.Filled.HelpOutline,
                                 contentDescription = "Help & User Guide",
-                                tint = ForestGreenPrimary
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -195,7 +220,11 @@ fun HomeScreen(
                         onClick = { showCustomizeDialog = true },
                         modifier = Modifier.testTag("customize_dashboard_button")
                     ) {
-                        Icon(Icons.Default.Tune, contentDescription = "Customize Dashboard", tint = SlateGrey600)
+                        Icon(
+                            Icons.Default.Tune,
+                            contentDescription = "Customize Dashboard",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -208,7 +237,8 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .testTag("executive_summary_card"),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SlateGrey900)
+                colors = CardDefaults.cardColors(containerColor = financeColors.heroCardContainer),
+                border = BorderStroke(1.dp, financeColors.heroCardBorder)
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     // Month Navigation Selector: ‹ October 2026 › [Current Month]
@@ -233,14 +263,14 @@ fun HomeScreen(
                                     selectedMonthCal = newCal
                                 },
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(48.dp)
                                     .testTag("dashboard_prev_month_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                                     contentDescription = "Previous Month",
-                                    tint = SlateGrey400,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = SlateGrey300,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
 
@@ -258,14 +288,14 @@ fun HomeScreen(
                                     selectedMonthCal = newCal
                                 },
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(48.dp)
                                     .testTag("dashboard_next_month_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                     contentDescription = "Next Month",
-                                    tint = SlateGrey400,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = SlateGrey300,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
@@ -274,7 +304,7 @@ fun HomeScreen(
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = ForestGreenPrimary.copy(alpha = 0.25f),
-                                border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.45f)),
+                                border = BorderStroke(1.dp, MintAccent.copy(alpha = 0.45f)),
                                 modifier = Modifier
                                     .clickable {
                                         selectedMonthCal = (Calendar.getInstance()).apply {
@@ -288,13 +318,19 @@ fun HomeScreen(
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MintAccent,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    val savingsPillColor = when {
+                        savingsRate >= 20 -> ForestGreenPrimary
+                        savingsRate > 0 -> WarningAmber
+                        else -> SlateGrey700
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -304,18 +340,18 @@ fun HomeScreen(
                         Text(
                             text = "MONTHLY SURPLUS",
                             style = MaterialTheme.typography.labelMedium,
-                            color = SlateGrey400,
+                            color = SlateGrey300,
                             letterSpacing = 1.sp
                         )
                         Surface(
-                            color = if (savingsRate >= 20) ForestGreenPrimary else if (savingsRate > 0) WarningAmber else SlateGrey700,
+                            color = savingsPillColor,
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
                                 text = if (totalIncome > 0) "$savingsRate% SAVINGS RATE" else "0% SAVINGS RATE",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = PureWhite,
+                                color = savingsPillColor.contrastingInk(),
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
@@ -324,14 +360,14 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "$currencySymbol${String.format(Locale.US, "%,.2f", monthlySurplus)}",
+                        text = "$currencySymbol${String.format(Locale.US, "%,.2f", animatedMonthlySurplus.toDouble())}",
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.ExtraBold,
                         color = PureWhite
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
-                    HorizontalDivider(color = SlateGrey700)
+                    HorizontalDivider(color = financeColors.heroCardBorder)
                     Spacer(modifier = Modifier.height(14.dp))
 
                     // Dedicated, spacious Total Income and Total Expense for selected month
@@ -339,60 +375,60 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Total Income (Spacious Half Card)
+                        // Total Income (Spacious Half Card - dark-surface legible blue)
                         Surface(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
-                            color = ClassificationIncomeBlue.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, ClassificationIncomeBlue.copy(alpha = 0.25f))
+                            color = IncomeBlueDarkSurface.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, IncomeBlueDarkSurface.copy(alpha = 0.30f))
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(modifier = Modifier.size(8.dp).background(ClassificationIncomeBlue, CircleShape))
+                                    Box(modifier = Modifier.size(8.dp).background(IncomeBlueDarkSurface, CircleShape))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "Total Income",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = ClassificationIncomeBlue
+                                        color = IncomeBlueDarkSurface
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "$currencySymbol${String.format(Locale.US, "%,.2f", totalIncome)}",
+                                    text = "$currencySymbol${String.format(Locale.US, "%,.2f", animatedTotalIncome.toDouble())}",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = ClassificationIncomeBlue,
+                                    color = IncomeBlueDarkSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
 
-                        // Total Expense (Spacious Half Card, Pure Red, No negative sign)
+                        // Total Expense (Spacious Half Card - dark-surface legible red, no negative sign)
                         Surface(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
-                            color = ClassificationExpenseRed.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, ClassificationExpenseRed.copy(alpha = 0.25f))
+                            color = ExpenseRedDarkSurface.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, ExpenseRedDarkSurface.copy(alpha = 0.30f))
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(modifier = Modifier.size(8.dp).background(ClassificationExpenseRed, CircleShape))
+                                    Box(modifier = Modifier.size(8.dp).background(ExpenseRedDarkSurface, CircleShape))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "Total Expense",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = ClassificationExpenseRed
+                                        color = ExpenseRedDarkSurface
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "$currencySymbol${String.format(Locale.US, "%,.2f", totalExpense)}",
+                                    text = "$currencySymbol${String.format(Locale.US, "%,.2f", animatedTotalExpense.toDouble())}",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = ClassificationExpenseRed,
+                                    color = ExpenseRedDarkSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -435,13 +471,13 @@ fun HomeScreen(
                             }
                             IconButton(
                                 onClick = { viewModel.updatePreferences { copy(showBudgetAlerts = false) } },
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(40.dp)
                             ) {
                                 Icon(
                                     Icons.Default.VisibilityOff,
                                     contentDescription = "Hide Budget Alerts",
-                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
-                                    modifier = Modifier.size(16.dp)
+                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -460,18 +496,19 @@ fun HomeScreen(
                                     Text(
                                         text = budget.category,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                     if (budget.subcategory.isNotBlank()) {
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Surface(
                                             shape = RoundedCornerShape(4.dp),
-                                            color = ForestGreenPrimary.copy(alpha = 0.15f)
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                                         ) {
                                             Text(
                                                 text = budget.subcategory,
                                                 fontSize = 9.sp,
-                                                color = ForestGreenPrimary,
+                                                color = MaterialTheme.colorScheme.primary,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                             )
@@ -482,7 +519,7 @@ fun HomeScreen(
                                     text = "$pct% ($currencySymbol${String.format("%,.0f", spent)} / $currencySymbol${String.format("%,.0f", budget.monthlyLimit)})",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (pct >= 100) ExpenseRed else WarningAmber
+                                    color = if (pct >= 100) financeColors.expense else financeColors.warning
                                 )
                             }
                             LinearProgressIndicator(
@@ -491,8 +528,8 @@ fun HomeScreen(
                                     .fillMaxWidth()
                                     .height(6.dp)
                                     .clip(RoundedCornerShape(3.dp)),
-                                color = if (pct >= 100) ExpenseRed else WarningAmber,
-                                trackColor = SlateGrey300
+                                color = if (pct >= 100) financeColors.expense else financeColors.warning,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
                             )
                         }
                     }
@@ -523,7 +560,7 @@ fun HomeScreen(
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Surface(
-                                    color = if (homeChartTypeToggle == "EXPENSE") ExpenseRed.copy(alpha = 0.15f) else Color.Transparent,
+                                    color = if (homeChartTypeToggle == "EXPENSE") financeColors.expense.copy(alpha = 0.15f) else Color.Transparent,
                                     shape = RoundedCornerShape(6.dp),
                                     modifier = Modifier
                                         .clickable { homeChartTypeToggle = "EXPENSE" }
@@ -533,12 +570,12 @@ fun HomeScreen(
                                         text = "Expenses",
                                         fontSize = 11.sp,
                                         fontWeight = if (homeChartTypeToggle == "EXPENSE") FontWeight.Bold else FontWeight.Normal,
-                                        color = if (homeChartTypeToggle == "EXPENSE") ExpenseRed else SlateGrey500,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        color = if (homeChartTypeToggle == "EXPENSE") financeColors.expense else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                                     )
                                 }
                                 Surface(
-                                    color = if (homeChartTypeToggle == "INCOME") ForestGreenLight.copy(alpha = 0.2f) else Color.Transparent,
+                                    color = if (homeChartTypeToggle == "INCOME") financeColors.positive.copy(alpha = 0.18f) else Color.Transparent,
                                     shape = RoundedCornerShape(6.dp),
                                     modifier = Modifier
                                         .clickable { homeChartTypeToggle = "INCOME" }
@@ -548,8 +585,8 @@ fun HomeScreen(
                                         text = "Income",
                                         fontSize = 11.sp,
                                         fontWeight = if (homeChartTypeToggle == "INCOME") FontWeight.Bold else FontWeight.Normal,
-                                        color = if (homeChartTypeToggle == "INCOME") ForestGreenPrimary else SlateGrey500,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        color = if (homeChartTypeToggle == "INCOME") financeColors.positive else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -576,7 +613,7 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .testTag("quick_evaluator_card"),
                     shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = NavyLightContainer)
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -592,27 +629,35 @@ fun HomeScreen(
                                     .padding(vertical = 4.dp, horizontal = 2.dp)
                                     .testTag("dashboard_income_allocation_shortcut_title")
                             ) {
-                                Icon(Icons.Default.Calculate, contentDescription = null, tint = NavyPrimary)
+                                Icon(
+                                    Icons.Default.Calculate,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = "Income Allocation Evaluator",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = NavyPrimary
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                             }
                             TextButton(
                                 onClick = onNavigateToIncomeAllocation,
                                 modifier = Modifier.testTag("dashboard_income_allocation_button")
                             ) {
-                                Text("Full Tool", fontSize = 12.sp, color = NavyPrimary)
+                                Text(
+                                    "Full Tool",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
                             }
                         }
                         if (LocalAppMode.current == AppMode.LEARNER) {
                             Text(
                                 text = "Evaluate any newly received revenue: e.g. $currencySymbol${String.format("%,.0f", allocationPlan.totalIncome)} under ${allocationPlan.ruleName}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = SlateGrey600
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.80f)
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                         } else {
@@ -628,13 +673,20 @@ fun HomeScreen(
                             ) {
                                 allocationGroups.take(4).forEach { grp ->
                                     val grpAmt = allocationPlan.totalIncome * (grp.targetPercentage / 100.0)
-                                    val grpColor = try {
+                                    val rawColor = try {
                                         Color(android.graphics.Color.parseColor(grp.colorHex))
                                     } catch (e: Exception) {
-                                        NavyPrimary
+                                        MaterialTheme.colorScheme.primary
                                     }
+                                    val grpColor = if (financeColors.isDark) rawColor.ensureDarkSurfaceReadable() else rawColor
                                     Column(modifier = Modifier.weight(1f, fill = false).padding(horizontal = 2.dp)) {
-                                        Text("${grp.name} (${grp.targetPercentage.toInt()}%)", style = MaterialTheme.typography.labelSmall, color = SlateGrey600, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            "${grp.name} (${grp.targetPercentage.toInt()}%)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                         Text("$currencySymbol${String.format("%,.0f", grpAmt)}", fontWeight = FontWeight.Bold, color = grpColor)
                                     }
                                 }
@@ -646,15 +698,22 @@ fun HomeScreen(
                             ) {
                                 allocationPlan.segments.forEach { seg ->
                                     val segAmt = seg.calculatedAmount(allocationPlan.totalIncome)
-                                    val segColor = try {
+                                    val rawColor = try {
                                         Color(android.graphics.Color.parseColor(seg.colorHex))
                                     } catch (e: Exception) {
-                                        ForestGreenPrimary
+                                        MaterialTheme.colorScheme.primary
                                     }
+                                    val segColor = if (financeColors.isDark) rawColor.ensureDarkSurfaceReadable() else rawColor
                                     val pctStr = if (seg.percentage % 1.0 == 0.0) "${seg.percentage.toInt()}" else String.format("%.1f", seg.percentage)
                                     val shortName = seg.name.split("&", "/").first().trim()
                                     Column(modifier = Modifier.weight(1f, fill = false).padding(horizontal = 2.dp)) {
-                                        Text("$shortName ($pctStr%)", style = MaterialTheme.typography.labelSmall, color = SlateGrey600, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            "$shortName ($pctStr%)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                         Text("$currencySymbol${String.format("%,.0f", segAmt)}", fontWeight = FontWeight.Bold, color = segColor)
                                     }
                                 }
@@ -713,31 +772,36 @@ fun HomeScreen(
                                 ) {
                                     IconButton(
                                         onClick = { viewModel.toggleHabitToday(habit) },
-                                        modifier = Modifier.size(28.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(
                                             imageVector = if (habit.currentStreak > 0) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
                                             contentDescription = "Toggle",
-                                            tint = if (habit.currentStreak > 0) ForestGreenPrimary else SlateGrey400
+                                            tint = if (habit.currentStreak > 0) financeColors.positive else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = habit.title,
                                         style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 Surface(
-                                    color = if (habit.currentStreak > 0) PaleGreenContainer else SlateGrey100,
+                                    color = if (habit.currentStreak > 0) financeColors.positiveContainer else MaterialTheme.colorScheme.surfaceVariant,
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
                                     Text(
                                         text = "${habit.currentStreak} 🔥",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (habit.currentStreak > 0) DarkGreenContainer else SlateGrey600,
+                                        color = if (habit.currentStreak > 0) {
+                                            if (financeColors.isDark) MintAccent else DarkGreenContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
@@ -765,14 +829,14 @@ fun HomeScreen(
                                 text = "Milestones & Life Goals",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = SlateGrey900
+                                color = MaterialTheme.colorScheme.onBackground
                             )
                             TextButton(onClick = onNavigateToGoals) {
                                 Text(
                                     "All Goals (${goals.size})",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = ForestGreenPrimary
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -790,11 +854,9 @@ fun HomeScreen(
         }
 
         // Customizable Section 5: Next Expense Reminders
-        if (dashboardPrefs.showReminders) {
-            val pendingReminders = notes.filter { it.tag == "REMINDER" && !it.isCompleted }
-            if (pendingReminders.isNotEmpty()) {
-                item {
-                    Card(
+        if (dashboardPrefs.showReminders && pendingReminders.isNotEmpty()) {
+            item {
+                Card(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onNavigateToJournalReminders() }
@@ -941,7 +1003,7 @@ fun HomeScreen(
                                             text = "$currencySymbol${String.format(Locale.US, "%,.2f", rem.reminderAmount)}",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = ExpenseRed,
+                                            color = ExpenseRedDarkSurface,
                                             modifier = Modifier.padding(start = 8.dp)
                                         )
                                     }
@@ -950,7 +1012,6 @@ fun HomeScreen(
                         }
                     }
                 }
-            }
         }
 
         // #GRACED Signature Footer
@@ -998,102 +1059,6 @@ fun HomeScreen(
                 Button(onClick = { showCustomizeDialog = false }) {
                     Text("Done")
                 }
-            }
-        )
-    }
-
-    // Multi-Currency Selection Dialog
-    if (showCurrencyDialog) {
-        val rates by viewModel.rates.collectAsState()
-        AlertDialog(
-            onDismissRequest = { showCurrencyDialog = false },
-            title = { Text("Multi-Currency Sync", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Select base display currency and sync rates live:", style = MaterialTheme.typography.bodySmall)
-
-                    Button(
-                        onClick = { viewModel.syncCurrencyRates() },
-                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Sync Live Exchange Rates")
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-                    LazyColumn(modifier = Modifier.height(240.dp)) {
-                        items(rates.size) { i ->
-                            val r = rates[i]
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        viewModel.setBaseCurrency(r.code)
-                                        showCurrencyDialog = false
-                                    }
-                                    .padding(vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(text = r.symbol, fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp))
-                                    Column {
-                                        Text(text = "${r.code} - ${r.name}", style = MaterialTheme.typography.bodyMedium)
-                                        Text(text = "1 USD = ${r.rateAgainstUSD} ${r.code}", style = MaterialTheme.typography.bodySmall, color = SlateGrey500)
-                                    }
-                                }
-                                if (r.code == baseCurrency) {
-                                    Icon(Icons.Default.Check, contentDescription = null, tint = ForestGreenPrimary)
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showCurrencyDialog = false }) { Text("Close") }
-            }
-        )
-    }
-
-    // Cloud Backup Dialog
-    if (showBackupDialog) {
-        AlertDialog(
-            onDismissRequest = { showBackupDialog = false },
-            title = { Text("Cloud Backup & Security", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "GFINANCE secures all your financial plans, transactions, and habits with local encrypted Room persistence and timestamped snapshotting.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Surface(
-                        color = NavyLightContainer,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Text("Cloud Status: Ready & Synced", fontWeight = FontWeight.Bold, color = NavyPrimary)
-                            Text("Signature: #GRACED Certified", style = MaterialTheme.typography.bodySmall, color = SlateGrey600)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.performCloudBackup { }
-                        showBackupDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
-                ) {
-                    Text("Trigger Cloud Backup")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBackupDialog = false }) { Text("Dismiss") }
             }
         )
     }

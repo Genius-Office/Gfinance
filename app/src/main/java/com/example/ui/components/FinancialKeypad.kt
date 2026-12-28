@@ -3,9 +3,15 @@ package com.example.ui.components
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -14,16 +20,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.ForestGreenPrimary
+import com.example.ui.theme.LocalAnimationsEnabled
+import com.example.ui.theme.PureWhite
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -72,12 +85,13 @@ fun parseFormattedAmount(formatted: String): Double {
 }
 
 /**
- * Custom 4x4 keypad matching Image 2:
- * Row 1: [ 1 ]  [ 2 ] [ 3 ]   [ ⌫ ]
- * Row 2: [ 4 ]  [ 5 ] [ 6 ]   [ - ]
- * Row 3: [ 7 ]  [ 8 ] [ 9 ]   [ 🖩 ]
- * Row 4: [ 00 ] [ 0 ] [ 000 ] [ Done ] (coral red)
+ * Custom 4x4 financial keypad:
+ * Row 1: [ 1 ]  [ 2 ] [ 3 ] [ ⌫ ] (long-press clears all)
+ * Row 2: [ 4 ]  [ 5 ] [ 6 ] [ C ]
+ * Row 3: [ 7 ]  [ 8 ] [ 9 ] [ Paste ]
+ * Row 4: [ 00 ] [ 0 ] [ . ] [ Done ] (ForestGreenPrimary)
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FinancialKeypad(
     currentAmount: String,
@@ -87,9 +101,10 @@ fun FinancialKeypad(
 ) {
     val dividerColor = Color(0xFF2C3240)
     val cellBgColor = Color(0xFF20242E)
-    val doneBgColor = Color(0xFFFF4D4D) // Bright coral red matching screenshot
+    val doneBgColor = ForestGreenPrimary
 
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(Unit) {
@@ -98,15 +113,23 @@ fun FinancialKeypad(
 
     fun handleDigitAppend(chars: String) {
         keyboardController?.hide()
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         val raw = currentAmount.replace(",", "")
         // Prevent exceeding sensible length
         if (raw.length > 15) return
-        val newRaw = if (raw == "0" && chars != ".") chars else raw + chars
+        if (chars == ".") {
+            if (raw.contains(".")) return
+            val newRaw = if (raw.isEmpty()) "0." else "$raw."
+            onAmountChange(formatAmountWithCommas(newRaw))
+            return
+        }
+        val newRaw = if (raw == "0") chars else raw + chars
         onAmountChange(formatAmountWithCommas(newRaw))
     }
 
     fun handleBackspace() {
         keyboardController?.hide()
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         val raw = currentAmount.replace(",", "")
         if (raw.isNotEmpty()) {
             val shortened = raw.dropLast(1)
@@ -116,17 +139,25 @@ fun FinancialKeypad(
 
     fun handleClearAll() {
         keyboardController?.hide()
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         onAmountChange("")
     }
 
     fun handlePaste() {
         keyboardController?.hide()
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         try {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             val item = clipboard?.primaryClip?.getItemAt(0)
             val text = item?.text?.toString() ?: ""
-            val cleaned = text.replace(",", "").replace(Regex("[^0-9.]"), "")
-            if (cleaned.isNotBlank()) {
+            val stripped = text.replace(",", "").replace(Regex("[^0-9.]"), "")
+            val firstDot = stripped.indexOf('.')
+            val cleaned = if (firstDot >= 0) {
+                stripped.substring(0, firstDot + 1) + stripped.substring(firstDot + 1).replace(".", "")
+            } else {
+                stripped
+            }
+            if (cleaned.isNotBlank() && cleaned != ".") {
                 val formatted = formatAmountWithCommas(cleaned)
                 onAmountChange(formatted)
                 Toast.makeText(context, "Pasted: $formatted", Toast.LENGTH_SHORT).show()
@@ -142,10 +173,11 @@ fun FinancialKeypad(
         modifier = modifier
             .fillMaxWidth()
             .background(cellBgColor)
+            .navigationBarsPadding()
             .border(width = 0.5.dp, color = dividerColor)
             .testTag("financial_keypad")
     ) {
-        // ROW 1: 1, 2, 3, Backspace
+        // ROW 1: 1, 2, 3, Backspace (long-press clears all)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -179,8 +211,8 @@ fun FinancialKeypad(
                 icon = {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Backspace,
-                        contentDescription = "Backspace",
-                        tint = Color.White,
+                        contentDescription = "Backspace (Long press to clear)",
+                        tint = PureWhite,
                         modifier = Modifier.size(24.dp)
                     )
                 },
@@ -188,11 +220,12 @@ fun FinancialKeypad(
                     .weight(1f)
                     .fillMaxHeight(),
                 borderColor = dividerColor,
-                onClick = { handleBackspace() }
+                onClick = { handleBackspace() },
+                onLongClick = { handleClearAll() }
             )
         }
 
-        // ROW 2: 4, 5, 6, -
+        // ROW 2: 4, 5, 6, C
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -229,7 +262,7 @@ fun FinancialKeypad(
                     .fillMaxHeight()
                     .testTag("keypad_clear_button"),
                 borderColor = dividerColor,
-                textColor = Color(0xFFFF6B6B),
+                textColor = Color(0xFFF87171),
                 onClick = { handleClearAll() }
             )
         }
@@ -282,7 +315,7 @@ fun FinancialKeypad(
             )
         }
 
-        // ROW 4: 00, 0, 000, Done
+        // ROW 4: 00, 0, ., Done
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -305,21 +338,41 @@ fun FinancialKeypad(
                 onClick = { handleDigitAppend("0") }
             )
             KeypadButton(
-                text = "000",
+                text = ".",
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .testTag("keypad_decimal_button"),
                 borderColor = dividerColor,
-                onClick = { handleDigitAppend("000") }
+                onClick = { handleDigitAppend(".") }
             )
-            // Done Button: Coral Red
+            // Done Button: ForestGreenPrimary with PureWhite ink
+            val doneInteraction = remember { MutableInteractionSource() }
+            val isDonePressed by doneInteraction.collectIsPressedAsState()
+            val animationsEnabled = LocalAnimationsEnabled.current
+            val doneScale by animateFloatAsState(
+                targetValue = if (isDonePressed && animationsEnabled) 0.95f else 1f,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "keypad_done_scale"
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .background(doneBgColor)
                     .border(width = 0.5.dp, color = dividerColor)
-                    .clickable { onDone() }
+                    .combinedClickable(
+                        interactionSource = doneInteraction,
+                        indication = null,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onDone()
+                        }
+                    )
+                    .graphicsLayer {
+                        scaleX = doneScale
+                        scaleY = doneScale
+                    }
                     .testTag("keypad_done_button"),
                 contentAlignment = Alignment.Center
             ) {
@@ -327,25 +380,42 @@ fun FinancialKeypad(
                     text = "Done",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = PureWhite
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun KeypadButton(
     text: String,
     modifier: Modifier = Modifier,
     borderColor: Color,
-    textColor: Color = Color.White,
+    textColor: Color = PureWhite,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val animationsEnabled = LocalAnimationsEnabled.current
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && animationsEnabled) 0.95f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "keypad_btn_scale"
+    )
     Box(
         modifier = modifier
             .border(width = 0.5.dp, color = borderColor)
-            .clickable { onClick() },
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -357,17 +427,36 @@ private fun KeypadButton(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun KeypadIconButton(
     icon: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     borderColor: Color,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val animationsEnabled = LocalAnimationsEnabled.current
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && animationsEnabled) 0.95f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "keypad_icon_scale"
+    )
     Box(
         modifier = modifier
             .border(width = 0.5.dp, color = borderColor)
-            .clickable { onClick() },
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
         contentAlignment = Alignment.Center
     ) {
         icon()

@@ -64,6 +64,10 @@ class FinanceRepository(
         accountDao.updateAccountExcludedFromWealth(id, excluded)
     }
 
+    suspend fun getTransactionsSince(sinceMillis: Long): List<TransactionEntity> {
+        return transactionDao.getTransactionsSince(sinceMillis)
+    }
+
     suspend fun transferBetweenAccounts(
         fromAccountId: Long,
         toAccountId: Long,
@@ -72,64 +76,66 @@ class FinanceRepository(
         notes: String = "",
         dateMillis: Long = System.currentTimeMillis()
     ): Boolean {
-        val fromAccount = accountDao.getAccountById(fromAccountId) ?: return false
-        val toAccount = accountDao.getAccountById(toAccountId) ?: return false
+        return database.withTransaction {
+            val fromAccount = accountDao.getAccountById(fromAccountId) ?: return@withTransaction false
+            val toAccount = accountDao.getAccountById(toAccountId) ?: return@withTransaction false
 
-        val totalDebit = amount + transferFee
-        accountDao.updateBalance(fromAccountId, fromAccount.currentBalance - totalDebit)
-        accountDao.updateBalance(toAccountId, toAccount.currentBalance + amount)
+            val totalDebit = amount + transferFee
+            accountDao.updateBalance(fromAccountId, fromAccount.currentBalance - totalDebit)
+            accountDao.updateBalance(toAccountId, toAccount.currentBalance + amount)
 
-        // Record transaction
-        transactionDao.insertTransaction(
-            TransactionEntity(
-                title = "Transfer: ${fromAccount.name} → ${toAccount.name}",
-                amount = amount,
-                currency = fromAccount.currency,
-                type = "TRANSFER",
-                category = "Transfers & Movements",
-                subcategory = "Internal Account Transfer",
-                dateMillis = dateMillis,
-                notes = if (transferFee > 0) "$notes (Fee: ${fromAccount.currency}$transferFee)".trim() else notes,
-                fromAccountId = fromAccountId,
-                toAccountId = toAccountId,
-                transferRateOrFee = transferFee
-            )
-        )
-
-        // Record trend & update linked goals for destination account
-        val toGoals = goalDao.getGoalsByAccountId(toAccountId)
-        toGoals.forEach { g ->
-            val newAmount = g.currentAmount + amount
-            goalDao.updateGoal(g.copy(currentAmount = newAmount, isAchieved = newAmount >= g.targetAmount))
-            goalTrendDao.insertTrend(
-                GoalTrendEntity(
-                    goalId = g.id,
-                    amountChange = amount,
-                    resultingAmount = newAmount,
-                    note = "Transfer into ${toAccount.name}",
-                    timestampMillis = dateMillis
+            // Record transaction
+            transactionDao.insertTransaction(
+                TransactionEntity(
+                    title = "Transfer: ${fromAccount.name} → ${toAccount.name}",
+                    amount = amount,
+                    currency = fromAccount.currency,
+                    type = "TRANSFER",
+                    category = "Transfers & Movements",
+                    subcategory = "Internal Account Transfer",
+                    dateMillis = dateMillis,
+                    notes = if (transferFee > 0) "$notes (Fee: ${fromAccount.currency}$transferFee)".trim() else notes,
+                    fromAccountId = fromAccountId,
+                    toAccountId = toAccountId,
+                    transferRateOrFee = transferFee
                 )
             )
-        }
 
-        // Record trend & update linked goals for source account
-        val fromGoals = goalDao.getGoalsByAccountId(fromAccountId)
-        fromGoals.forEach { g ->
-            val deduct = amount + transferFee
-            val newAmount = (g.currentAmount - deduct).coerceAtLeast(0.0)
-            goalDao.updateGoal(g.copy(currentAmount = newAmount, isAchieved = newAmount >= g.targetAmount))
-            goalTrendDao.insertTrend(
-                GoalTrendEntity(
-                    goalId = g.id,
-                    amountChange = -deduct,
-                    resultingAmount = newAmount,
-                    note = "Transfer out of ${fromAccount.name}",
-                    timestampMillis = dateMillis
+            // Record trend & update linked goals for destination account
+            val toGoals = goalDao.getGoalsByAccountId(toAccountId)
+            toGoals.forEach { g ->
+                val newAmount = g.currentAmount + amount
+                goalDao.updateGoal(g.copy(currentAmount = newAmount, isAchieved = newAmount >= g.targetAmount))
+                goalTrendDao.insertTrend(
+                    GoalTrendEntity(
+                        goalId = g.id,
+                        amountChange = amount,
+                        resultingAmount = newAmount,
+                        note = "Transfer into ${toAccount.name}",
+                        timestampMillis = dateMillis
+                    )
                 )
-            )
-        }
+            }
 
-        return true
+            // Record trend & update linked goals for source account
+            val fromGoals = goalDao.getGoalsByAccountId(fromAccountId)
+            fromGoals.forEach { g ->
+                val deduct = amount + transferFee
+                val newAmount = (g.currentAmount - deduct).coerceAtLeast(0.0)
+                goalDao.updateGoal(g.copy(currentAmount = newAmount, isAchieved = newAmount >= g.targetAmount))
+                goalTrendDao.insertTrend(
+                    GoalTrendEntity(
+                        goalId = g.id,
+                        amountChange = -deduct,
+                        resultingAmount = newAmount,
+                        note = "Transfer out of ${fromAccount.name}",
+                        timestampMillis = dateMillis
+                    )
+                )
+            }
+
+            true
+        }
     }
 
     // Custom Categories
@@ -163,8 +169,10 @@ class FinanceRepository(
     }
 
     suspend fun saveAllocationBuckets(buckets: List<AllocationBucketEntity>) {
-        allocationBucketDao.clearAll()
-        allocationBucketDao.insertBuckets(buckets)
+        database.withTransaction {
+            allocationBucketDao.clearAll()
+            allocationBucketDao.insertBuckets(buckets)
+        }
     }
 
     // Allocation Groups & Subdivisions
@@ -180,8 +188,10 @@ class FinanceRepository(
     }
 
     suspend fun deleteAllocationGroup(group: AllocationGroupEntity) {
-        allocationSubdivisionDao.deleteSubdivisionsByGroupId(group.id)
-        allocationGroupDao.deleteGroup(group)
+        database.withTransaction {
+            allocationSubdivisionDao.deleteSubdivisionsByGroupId(group.id)
+            allocationGroupDao.deleteGroup(group)
+        }
     }
 
     suspend fun insertAllocationSubdivision(subdivision: AllocationSubdivisionEntity): Long {
@@ -197,14 +207,18 @@ class FinanceRepository(
     }
 
     suspend fun clearAllAllocationGroups() {
-        allocationSubdivisionDao.deleteAllSubdivisions()
-        allocationGroupDao.deleteAllGroups()
+        database.withTransaction {
+            allocationSubdivisionDao.deleteAllSubdivisions()
+            allocationGroupDao.deleteAllGroups()
+        }
     }
 
     suspend fun replaceAllAllocationGroups(groups: List<AllocationGroupEntity>) {
-        allocationSubdivisionDao.deleteAllSubdivisions()
-        allocationGroupDao.deleteAllGroups()
-        allocationGroupDao.insertGroups(groups)
+        database.withTransaction {
+            allocationSubdivisionDao.deleteAllSubdivisions()
+            allocationGroupDao.deleteAllGroups()
+            allocationGroupDao.insertGroups(groups)
+        }
     }
 
     // Transfer Rate Guides
@@ -292,9 +306,11 @@ class FinanceRepository(
     }
 
     suspend fun deleteGoal(goal: GoalEntity) {
-        goalDao.deleteGoal(goal)
-        goalSubTaskDao.deleteSubTasksForGoal(goal.id)
-        goalTrendDao.deleteTrendsForGoal(goal.id)
+        database.withTransaction {
+            goalDao.deleteGoal(goal)
+            goalSubTaskDao.deleteSubTasksForGoal(goal.id)
+            goalTrendDao.deleteTrendsForGoal(goal.id)
+        }
     }
 
     // Goal Sub-Tasks
@@ -388,15 +404,31 @@ class FinanceRepository(
     }
 
     // CSV & Report Exporters
+    private fun escapeCsvField(raw: String): String {
+        val normalized = raw.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+        return "\"" + normalized.replace("\"", "\"\"") + "\""
+    }
+
     fun generateTransactionsCsv(transactions: List<TransactionEntity>): String {
         val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
         val sb = StringBuilder()
-        sb.append("ID,Date,Title,Type,Category,Amount,Currency,Notes,IsAutoParsed\n")
+        sb.append("ID,Date,Title,Type,Category,Subcategory,Amount,Currency,Notes,IsAutoParsed\n")
         transactions.forEach { t ->
             val dateStr = dateFormat.format(Date(t.dateMillis))
-            val cleanTitle = t.title.replace(",", ";").replace("\"", "'")
-            val cleanNotes = t.notes.replace(",", ";").replace("\"", "'")
-            sb.append("${t.id},\"$dateStr\",\"$cleanTitle\",\"${t.type}\",\"${t.category}\",${t.amount},\"${t.currency}\",\"$cleanNotes\",${t.isAutoParsed}\n")
+            sb.append(
+                listOf(
+                    t.id.toString(),
+                    escapeCsvField(dateStr),
+                    escapeCsvField(t.title),
+                    escapeCsvField(t.type),
+                    escapeCsvField(t.category),
+                    escapeCsvField(t.subcategory),
+                    String.format(Locale.US, "%.2f", t.amount),
+                    escapeCsvField(t.currency),
+                    escapeCsvField(t.notes),
+                    t.isAutoParsed.toString()
+                ).joinToString(",")
+            ).append("\n")
         }
         return sb.toString()
     }
@@ -449,75 +481,177 @@ class FinanceRepository(
     }
 
     // CSV & External Data Importer
+    private fun parseCsvRowLine(line: String, delimiter: Char = ','): List<String> {
+        val result = mutableListOf<String>()
+        val current = StringBuilder()
+        var inQuotes = false
+        var i = 0
+        while (i < line.length) {
+            val c = line[i]
+            when {
+                c == '\"' -> {
+                    if (inQuotes && i + 1 < line.length && line[i + 1] == '\"') {
+                        current.append('\"')
+                        i++
+                    } else {
+                        inQuotes = !inQuotes
+                    }
+                }
+                c == delimiter && !inQuotes -> {
+                    result.add(current.toString().trim())
+                    current.setLength(0)
+                }
+                else -> current.append(c)
+            }
+            i++
+        }
+        result.add(current.toString().trim())
+        return result
+    }
+
     suspend fun importCsvRecords(csvContent: String): Int {
         val lines = csvContent.lines().filter { it.isNotBlank() }
         if (lines.isEmpty()) return 0
 
-        var importedCount = 0
-        val header = lines.first().lowercase(Locale.ROOT)
-        val dataLines = if (header.contains("title") || header.contains("amount") || header.contains("date")) {
-            lines.drop(1)
-        } else {
-            lines
+        val firstLine = lines.first()
+        val delimiter = when {
+            firstLine.contains('\t') -> '\t'
+            firstLine.contains(';') && !firstLine.contains(',') -> ';'
+            else -> ','
         }
 
+        val headerTokens = parseCsvRowLine(firstLine, delimiter).map { it.trim().lowercase(Locale.ROOT) }
+        val idIdx = headerTokens.indexOfFirst { it == "id" || it == "tx id" || it == "transaction id" }
+        val dateIdx = headerTokens.indexOfFirst { it.contains("date") || it.contains("time") }
+        val titleIdx = headerTokens.indexOfFirst { it.contains("title") || it.contains("desc") || it.contains("merchant") || it.contains("name") || it.contains("payee") }
+        val typeIdx = headerTokens.indexOfFirst { it == "type" || it.contains("transaction type") }
+        val categoryIdx = headerTokens.indexOfFirst { it.contains("category") && !it.contains("sub") }
+        val subcategoryIdx = headerTokens.indexOfFirst { it.contains("subcategory") || it.contains("sub-category") || it.contains("sub category") }
+        val amountIdx = headerTokens.indexOfFirst { it.contains("amount") || it.contains("total") || it.contains("value") || it.contains("sum") }
+        val currencyIdx = headerTokens.indexOfFirst { it.contains("currency") || it == "curr" }
+        val notesIdx = headerTokens.indexOfFirst { it.contains("note") || it.contains("memo") || it.contains("remark") }
+        val autoParsedIdx = headerTokens.indexOfFirst { it.contains("autoparsed") || it.contains("auto_parsed") || it.contains("auto parsed") }
+
+        val hasHeader = amountIdx >= 0 || titleIdx >= 0 || dateIdx >= 0 || typeIdx >= 0 || categoryIdx >= 0
+        val dataLines = if (hasHeader) lines.drop(1) else lines
+
         val parsedEntities = mutableListOf<TransactionEntity>()
-        val defaultDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val fullDateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        val isoDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
         for (line in dataLines) {
-            val tokens = line.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)".toRegex())
-                .map { it.trim().trim('\"') }
-            if (tokens.size >= 2) {
-                try {
-                    // Try to guess columns based on content
-                    var title = "Imported Transaction"
-                    var amount = 0.0
-                    var type = "EXPENSE"
-                    var category = "Other"
-                    var currency = "USD"
-                    var dateMillis = System.currentTimeMillis()
+            val tokens = parseCsvRowLine(line, delimiter)
+            if (tokens.size < 2) continue
+            try {
+                var title = "Imported Transaction"
+                var amount = 0.0
+                var type = "EXPENSE"
+                var category = "Other"
+                var subcategory = ""
+                var currency = "USD"
+                var notes = "Imported from external CSV"
+                var isAutoParsed = true
+                var dateMillis = System.currentTimeMillis()
 
-                    for (token in tokens) {
-                        val num = token.replace("$", "").replace("€", "").replace("£", "").toDoubleOrNull()
+                if (hasHeader) {
+                    if (titleIdx in tokens.indices && tokens[titleIdx].isNotBlank()) {
+                        title = tokens[titleIdx]
+                    }
+                    if (amountIdx in tokens.indices) {
+                        val cleaned = tokens[amountIdx].replace(Regex("[^0-9.-]"), "")
+                        val parsed = cleaned.toDoubleOrNull()
+                        if (parsed != null) {
+                            amount = kotlin.math.abs(parsed)
+                            if (parsed < 0) type = "EXPENSE"
+                        }
+                    }
+                    if (typeIdx in tokens.indices && tokens[typeIdx].isNotBlank()) {
+                        val rawType = tokens[typeIdx].uppercase(Locale.ROOT)
+                        type = when {
+                            rawType.contains("INC") || rawType == "CREDIT" -> "INCOME"
+                            rawType.contains("TRANS") -> "TRANSFER"
+                            rawType.contains("INVEST") -> "INVESTMENT"
+                            rawType.contains("SAV") -> "SAVINGS_TRANSFER"
+                            else -> "EXPENSE"
+                        }
+                    }
+                    if (categoryIdx in tokens.indices && tokens[categoryIdx].isNotBlank()) {
+                        category = tokens[categoryIdx]
+                    }
+                    if (subcategoryIdx in tokens.indices && tokens[subcategoryIdx].isNotBlank()) {
+                        subcategory = tokens[subcategoryIdx]
+                    }
+                    if (currencyIdx in tokens.indices && tokens[currencyIdx].isNotBlank()) {
+                        currency = tokens[currencyIdx].uppercase(Locale.ROOT)
+                    }
+                    if (notesIdx in tokens.indices && tokens[notesIdx].isNotBlank()) {
+                        notes = tokens[notesIdx]
+                    }
+                    if (autoParsedIdx in tokens.indices) {
+                        val v = tokens[autoParsedIdx].trim().lowercase(Locale.ROOT)
+                        isAutoParsed = v == "true" || v == "yes" || v == "1"
+                    }
+                    if (dateIdx in tokens.indices && tokens[dateIdx].isNotBlank()) {
+                        val dStr = tokens[dateIdx].trim()
+                        dateMillis = try {
+                            fullDateFormat.parse(dStr)?.time
+                                ?: isoDateFormat.parse(dStr.take(10))?.time
+                                ?: dateMillis
+                        } catch (_: Exception) {
+                            dateMillis
+                        }
+                    }
+                } else {
+                    // Headerless fallback: explicitly ignore index 0 if it looks like an ID and a later numeric token exists
+                    for ((idx, token) in tokens.withIndex()) {
+                        if (idx == idIdx) continue
+                        val cleanedNum = token.replace("$", "").replace("€", "").replace("£", "").replace(",", "")
+                        val num = cleanedNum.toDoubleOrNull()
                         if (num != null && amount == 0.0) {
-                            amount = Math.abs(num)
-                            if (num < 0) type = "EXPENSE"
+                            val isLikelyLeadingId = idx == 0 && token.all { it.isDigit() } &&
+                                tokens.drop(1).any { it.replace(Regex("[^0-9.-]"), "").toDoubleOrNull() != null }
+                            if (!isLikelyLeadingId) {
+                                amount = kotlin.math.abs(num)
+                                if (num < 0) type = "EXPENSE"
+                            }
                         } else if (token.equals("income", ignoreCase = true) || token.equals("credit", ignoreCase = true)) {
                             type = "INCOME"
                         } else if (token.equals("expense", ignoreCase = true) || token.equals("debit", ignoreCase = true)) {
                             type = "EXPENSE"
                         } else if (token.matches("""\d{4}-\d{2}-\d{2}.*""".toRegex())) {
                             try {
-                                dateMillis = defaultDateFormat.parse(token.substring(0, 10))?.time ?: dateMillis
+                                dateMillis = fullDateFormat.parse(token)?.time
+                                    ?: isoDateFormat.parse(token.substring(0, 10))?.time
+                                    ?: dateMillis
                             } catch (_: Exception) {}
-                        } else if (token.length in 3..40 && title == "Imported Transaction") {
+                        } else if (token.length in 3..60 && title == "Imported Transaction") {
                             title = token
                         }
                     }
+                }
 
-                    if (amount > 0) {
-                        parsedEntities.add(
-                            TransactionEntity(
-                                title = title,
-                                amount = amount,
-                                currency = currency,
-                                type = type,
-                                category = category,
-                                dateMillis = dateMillis,
-                                notes = "Imported from external CSV",
-                                isAutoParsed = true
-                            )
+                if (amount > 0.0) {
+                    parsedEntities.add(
+                        TransactionEntity(
+                            title = title,
+                            amount = amount,
+                            currency = currency,
+                            type = type,
+                            category = category,
+                            subcategory = subcategory,
+                            dateMillis = dateMillis,
+                            notes = notes,
+                            isAutoParsed = isAutoParsed
                         )
-                        importedCount++
-                    }
-                } catch (_: Exception) {}
-            }
+                    )
+                }
+            } catch (_: Exception) {}
         }
 
         if (parsedEntities.isNotEmpty()) {
             transactionDao.insertTransactions(parsedEntities)
         }
-        return importedCount
+        return parsedEntities.size
     }
 
     // Cloud Backup Snapshot & Restore
@@ -544,7 +678,10 @@ class FinanceRepository(
             rateGuides = allTransferRateGuides.firstOrNull() ?: emptyList(),
             nextExpenses = allNextExpenses.firstOrNull() ?: emptyList(),
             allocationBuckets = allAllocationBuckets.firstOrNull() ?: emptyList(),
-            allocationSubdivisions = allAllocationSubdivisions.firstOrNull() ?: emptyList()
+            allocationSubdivisions = allAllocationSubdivisions.firstOrNull() ?: emptyList(),
+            goalSubTasks = goalSubTaskDao.getAllSubTasksList(),
+            goalTrends = goalTrendDao.getAllTrendsList(),
+            userFeedback = feedbackDao.getAllFeedbackList()
         )
     }
 
@@ -560,16 +697,19 @@ class FinanceRepository(
         rateGuides: List<TransferRateGuideEntity>,
         nextExpenses: List<NextExpenseEntity> = emptyList(),
         allocationBuckets: List<AllocationBucketEntity> = emptyList(),
-        allocationSubdivisions: List<AllocationSubdivisionEntity> = emptyList()
+        allocationSubdivisions: List<AllocationSubdivisionEntity> = emptyList(),
+        goalSubTasks: List<GoalSubTaskEntity> = emptyList(),
+        goalTrends: List<GoalTrendEntity> = emptyList(),
+        userFeedback: List<UserFeedbackEntity> = emptyList()
     ): String {
         val root = JSONObject()
         root.put("app", "GFinance")
-        root.put("version", 2)
+        root.put("version", 4)
         root.put("backupDateMillis", System.currentTimeMillis())
         root.put("signature", "#GFINANCE_BACKUP_SIG")
-        root.put("description", "Complete Financial Database GFinance Backup")
+        root.put("description", "Complete 15-Table Financial Database GFinance Backup")
 
-        // Transactions
+        // 1. Transactions (all columns)
         val txArray = JSONArray()
         transactions.forEach { t ->
             val obj = JSONObject()
@@ -582,15 +722,33 @@ class FinanceRepository(
             obj.put("subcategory", t.subcategory)
             obj.put("dateMillis", t.dateMillis)
             obj.put("notes", t.notes)
+            obj.put("rawSharedText", t.rawSharedText ?: JSONObject.NULL)
             obj.put("isAutoParsed", t.isAutoParsed)
             obj.put("fromAccountId", t.fromAccountId ?: JSONObject.NULL)
             obj.put("toAccountId", t.toAccountId ?: JSONObject.NULL)
             obj.put("transferRateOrFee", t.transferRateOrFee)
+            obj.put("accountId", t.accountId ?: JSONObject.NULL)
+            obj.put("categoryId", t.categoryId ?: JSONObject.NULL)
+            obj.put("status", t.status)
+            obj.put("sourceId", t.sourceId ?: JSONObject.NULL)
+            obj.put("createdAt", t.createdAt)
+            obj.put("updatedAt", t.updatedAt)
+            obj.put("receiptPath", t.receiptPath ?: JSONObject.NULL)
+            obj.put("needsCheck", t.needsCheck)
+            obj.put("checkNote", t.checkNote)
+            obj.put("referenceCode", t.referenceCode)
+            obj.put("provider", t.provider)
+            obj.put("balanceAfter", t.balanceAfter ?: JSONObject.NULL)
+            obj.put("balanceGap", t.balanceGap ?: JSONObject.NULL)
+            obj.put("counterpartyName", t.counterpartyName)
+            obj.put("counterpartyNumber", t.counterpartyNumber)
+            obj.put("possibleDuplicateOf", t.possibleDuplicateOf ?: JSONObject.NULL)
+            obj.put("confidence", t.confidence)
             txArray.put(obj)
         }
         root.put("transactions", txArray)
 
-        // Accounts
+        // 2. Accounts (all columns)
         val accArray = JSONArray()
         accounts.forEach { a ->
             val obj = JSONObject()
@@ -604,11 +762,23 @@ class FinanceRepository(
             obj.put("colorHex", a.colorHex)
             obj.put("isHidden", a.isHidden)
             obj.put("isExcludedFromWealth", a.isExcludedFromWealth)
+            obj.put("groupId", a.groupId ?: JSONObject.NULL)
+            obj.put("currencyId", a.currencyId)
+            obj.put("openingBalance", a.openingBalance)
+            obj.put("isActive", a.isActive)
+            obj.put("icon", a.icon)
+            obj.put("description", a.description)
+            obj.put("createdAt", a.createdAt)
+            obj.put("updatedAt", a.updatedAt)
+            obj.put("sourceId", a.sourceId ?: JSONObject.NULL)
+            obj.put("phoneNumbersCsv", a.phoneNumbersCsv)
+            obj.put("accountNumbersCsv", a.accountNumbersCsv)
+            obj.put("smsSenderIdsCsv", a.smsSenderIdsCsv)
             accArray.put(obj)
         }
         root.put("accounts", accArray)
 
-        // Budgets
+        // 3. Budgets
         val budgetArray = JSONArray()
         budgets.forEach { b ->
             val obj = JSONObject()
@@ -622,7 +792,7 @@ class FinanceRepository(
         }
         root.put("budgets", budgetArray)
 
-        // Goals
+        // 4. Goals (all columns)
         val goalArray = JSONArray()
         goals.forEach { g ->
             val obj = JSONObject()
@@ -635,12 +805,41 @@ class FinanceRepository(
             obj.put("period", g.period)
             obj.put("notes", g.notes)
             obj.put("isAchieved", g.isAchieved)
+            obj.put("createdAtMillis", g.createdAtMillis)
             obj.put("linkedAccountId", g.linkedAccountId ?: JSONObject.NULL)
             goalArray.put(obj)
         }
         root.put("goals", goalArray)
 
-        // Habits
+        // 5. Goal Sub-Tasks
+        val goalSubTaskArray = JSONArray()
+        goalSubTasks.forEach { st ->
+            val obj = JSONObject()
+            obj.put("id", st.id)
+            obj.put("goalId", st.goalId)
+            obj.put("title", st.title)
+            obj.put("isCompleted", st.isCompleted)
+            obj.put("targetAmount", st.targetAmount)
+            obj.put("createdAtMillis", st.createdAtMillis)
+            goalSubTaskArray.put(obj)
+        }
+        root.put("goalSubTasks", goalSubTaskArray)
+
+        // 6. Goal Trends
+        val goalTrendArray = JSONArray()
+        goalTrends.forEach { tr ->
+            val obj = JSONObject()
+            obj.put("id", tr.id)
+            obj.put("goalId", tr.goalId)
+            obj.put("amountChange", tr.amountChange)
+            obj.put("resultingAmount", tr.resultingAmount)
+            obj.put("note", tr.note)
+            obj.put("timestampMillis", tr.timestampMillis)
+            goalTrendArray.put(obj)
+        }
+        root.put("goalTrends", goalTrendArray)
+
+        // 7. Habits (all columns)
         val habitArray = JSONArray()
         habits.forEach { h ->
             val obj = JSONObject()
@@ -652,11 +851,16 @@ class FinanceRepository(
             obj.put("bestStreak", h.bestStreak)
             obj.put("historyDates", h.historyDates)
             obj.put("lastCompletedDate", h.lastCompletedDate ?: JSONObject.NULL)
+            obj.put("description", h.description)
+            obj.put("colorHex", h.colorHex)
+            obj.put("timeOfDay", h.timeOfDay)
+            obj.put("frequency", h.frequency)
+            obj.put("repsLabel", h.repsLabel)
             habitArray.put(obj)
         }
         root.put("habits", habitArray)
 
-        // Journal Notes
+        // 8. Journal Notes
         val noteArray = JSONArray()
         notes.forEach { n ->
             val obj = JSONObject()
@@ -674,7 +878,20 @@ class FinanceRepository(
         }
         root.put("notes", noteArray)
 
-        // Custom Categories
+        // 9. User Feedback
+        val feedbackArray = JSONArray()
+        userFeedback.forEach { fb ->
+            val obj = JSONObject()
+            obj.put("id", fb.id)
+            obj.put("feedbackType", fb.feedbackType)
+            obj.put("rating", fb.rating)
+            obj.put("message", fb.message)
+            obj.put("timestampMillis", fb.timestampMillis)
+            feedbackArray.put(obj)
+        }
+        root.put("userFeedback", feedbackArray)
+
+        // 10. Custom Categories
         val catArray = JSONArray()
         categories.forEach { c ->
             val obj = JSONObject()
@@ -686,7 +903,7 @@ class FinanceRepository(
         }
         root.put("customCategories", catArray)
 
-        // Allocation Groups
+        // 11. Allocation Groups
         val groupArray = JSONArray()
         allocationGroups.forEach { grp ->
             val obj = JSONObject()
@@ -699,7 +916,7 @@ class FinanceRepository(
         }
         root.put("allocationGroups", groupArray)
 
-        // Allocation Subdivisions
+        // 12. Allocation Subdivisions
         val subArray = JSONArray()
         allocationSubdivisions.forEach { sub ->
             val obj = JSONObject()
@@ -713,7 +930,7 @@ class FinanceRepository(
         }
         root.put("allocationSubdivisions", subArray)
 
-        // Allocation Buckets
+        // 13. Allocation Buckets
         val bucketArray = JSONArray()
         allocationBuckets.forEach { buck ->
             val obj = JSONObject()
@@ -726,7 +943,7 @@ class FinanceRepository(
         }
         root.put("allocationBuckets", bucketArray)
 
-        // Transfer Rate Guides
+        // 14. Transfer Rate Guides
         val guideArray = JSONArray()
         rateGuides.forEach { g ->
             val obj = JSONObject()
@@ -740,7 +957,7 @@ class FinanceRepository(
         }
         root.put("transferRateGuides", guideArray)
 
-        // Next Expenses
+        // 15. Next Expenses
         val nextExpArray = JSONArray()
         nextExpenses.forEach { exp ->
             val obj = JSONObject()
@@ -750,7 +967,6 @@ class FinanceRepository(
             obj.put("currency", exp.currency)
             obj.put("category", exp.category)
             obj.put("subcategory", exp.subcategory)
-            obj.put("expenseGroup", exp.expenseGroup)
             obj.put("recurrenceType", exp.recurrenceType)
             obj.put("customIntervalDays", exp.customIntervalDays)
             obj.put("nextDueDateMillis", exp.nextDueDateMillis)
@@ -768,276 +984,423 @@ class FinanceRepository(
         return root.toString(2)
     }
 
-    suspend fun importFullDatabaseJson(jsonString: String): Int {
+    /**
+     * Atomically imports all 15 Room tables inside a single database transaction.
+     *
+     * - [replaceMode] = true: clears existing tables inside the transaction (so any parse/insert
+     *   failure rolls back atomically) and restores exact primary keys & relationships.
+     * - [replaceMode] = false (Merge mode): inserts with `id = 0` and remaps foreign keys across
+     *   accounts, goals, allocation groups, and notes so existing local rows are never overwritten.
+     */
+    suspend fun importFullDatabaseJson(jsonString: String, replaceMode: Boolean = false): Int {
         val root = JSONObject(jsonString)
-        var totalRestored = 0
 
-        // Import Accounts
-        if (root.has("accounts")) {
-            val accArray = root.getJSONArray("accounts")
-            for (i in 0 until accArray.length()) {
-                val obj = accArray.getJSONObject(i)
-                val account = AccountEntity(
-                    id = if (obj.has("id")) obj.optLong("id", 0) else 0,
-                    name = obj.getString("name"),
-                    type = obj.optString("type", "CHECKING"),
-                    group = obj.optString("group", "Banks"),
-                    currency = obj.optString("currency", "TZS"),
-                    initialBalance = obj.optDouble("initialBalance", 0.0),
-                    currentBalance = obj.optDouble("currentBalance", 0.0),
-                    colorHex = obj.optString("colorHex", "#1E3A8A"),
-                    isHidden = obj.optBoolean("isHidden", false),
-                    isExcludedFromWealth = obj.optBoolean("isExcludedFromWealth", false)
-                )
-                accountDao.insertAccount(account)
-                totalRestored++
+        return database.withTransaction {
+            if (replaceMode) {
+                database.clearAllTables()
             }
-        }
 
-        // Import Transactions
-        if (root.has("transactions")) {
-            val txArray = root.getJSONArray("transactions")
-            val txList = mutableListOf<TransactionEntity>()
-            for (i in 0 until txArray.length()) {
-                val obj = txArray.getJSONObject(i)
-                val fromAcc = if (obj.isNull("fromAccountId")) null else obj.optLong("fromAccountId")
-                val toAcc = if (obj.isNull("toAccountId")) null else obj.optLong("toAccountId")
-                txList.add(
-                    TransactionEntity(
-                        id = if (obj.has("id")) obj.optLong("id", 0) else 0,
-                        title = obj.getString("title"),
-                        amount = obj.getDouble("amount"),
-                        currency = obj.optString("currency", "USD"),
-                        type = obj.optString("type", "EXPENSE"),
-                        category = obj.optString("category", "Other"),
-                        subcategory = obj.optString("subcategory", ""),
-                        dateMillis = obj.optLong("dateMillis", System.currentTimeMillis()),
-                        notes = obj.optString("notes", ""),
-                        isAutoParsed = obj.optBoolean("isAutoParsed", false),
-                        fromAccountId = fromAcc,
-                        toAccountId = toAcc,
-                        transferRateOrFee = obj.optDouble("transferRateOrFee", 0.0)
-                    )
-                )
-                totalRestored++
-            }
-            if (txList.isNotEmpty()) {
-                transactionDao.insertTransactions(txList)
-            }
-        }
+            var totalRestored = 0
+            val accountIdMap = mutableMapOf<Long, Long>()
+            val goalIdMap = mutableMapOf<Long, Long>()
+            val allocationGroupIdMap = mutableMapOf<Long, Long>()
+            val noteIdMap = mutableMapOf<Long, Long>()
 
-        // Import Budgets
-        if (root.has("budgets")) {
-            val budgetArray = root.getJSONArray("budgets")
-            for (i in 0 until budgetArray.length()) {
-                val obj = budgetArray.getJSONObject(i)
-                budgetDao.insertBudget(
-                    BudgetEntity(
-                        id = if (obj.has("id")) obj.optLong("id", 0) else 0,
-                        category = obj.getString("category"),
-                        subcategory = obj.optString("subcategory", ""),
-                        monthlyLimit = obj.getDouble("monthlyLimit"),
-                        monthYearKey = obj.optString("monthYearKey", "2026-09"),
-                        alertThresholdPercent = obj.optInt("alertThresholdPercent", 80)
-                    )
-                )
-                totalRestored++
+            fun optNullableLong(obj: JSONObject, key: String): Long? {
+                return if (!obj.has(key) || obj.isNull(key)) null else obj.optLong(key)
             }
-        }
 
-        // Import Goals
-        if (root.has("goals")) {
-            val goalArray = root.getJSONArray("goals")
-            for (i in 0 until goalArray.length()) {
-                val obj = goalArray.getJSONObject(i)
-                val linkedAcc = if (obj.isNull("linkedAccountId")) null else obj.optLong("linkedAccountId")
-                goalDao.insertGoal(
-                    GoalEntity(
-                        id = if (obj.has("id")) obj.optLong("id", 0) else 0,
-                        title = obj.getString("title"),
-                        targetAmount = obj.getDouble("targetAmount"),
-                        currentAmount = obj.optDouble("currentAmount", 0.0),
-                        targetDateMillis = obj.optLong("targetDateMillis", System.currentTimeMillis() + 86400000L * 180),
-                        type = obj.optString("type", "SAVINGS"),
-                        period = obj.optString("period", "MONTHLY"),
-                        notes = obj.optString("notes", ""),
-                        isAchieved = obj.optBoolean("isAchieved", false),
-                        linkedAccountId = linkedAcc
-                    )
-                )
-                totalRestored++
+            fun optNullableString(obj: JSONObject, key: String): String? {
+                return if (!obj.has(key) || obj.isNull(key)) null else obj.optString(key)
             }
-        }
 
-        // Import Habits
-        if (root.has("habits")) {
-            val habitArray = root.getJSONArray("habits")
-            for (i in 0 until habitArray.length()) {
-                val obj = habitArray.getJSONObject(i)
-                habitDao.insertHabit(
-                    HabitEntity(
-                        id = if (obj.has("id")) obj.optLong("id", 0) else 0,
-                        title = obj.getString("title"),
-                        category = obj.optString("category", "FINANCIAL"),
-                        targetDaysPerWeek = obj.optInt("targetDaysPerWeek", 5),
-                        currentStreak = obj.optInt("currentStreak", 0),
-                        bestStreak = obj.optInt("bestStreak", 0),
-                        historyDates = obj.optString("historyDates", ""),
-                        lastCompletedDate = if (obj.isNull("lastCompletedDate")) null else obj.optString("lastCompletedDate")
-                    )
-                )
-                totalRestored++
+            fun remapId(original: Long?, map: Map<Long, Long>): Long? {
+                if (original == null) return null
+                return if (replaceMode) original else map[original] ?: original
             }
-        }
 
-        // Import Notes
-        if (root.has("notes")) {
-            val noteArray = root.getJSONArray("notes")
-            for (i in 0 until noteArray.length()) {
-                val obj = noteArray.getJSONObject(i)
-                val dueDate = if (obj.isNull("dueDateMillis")) null else obj.optLong("dueDateMillis")
-                val reminderAmt = if (obj.isNull("reminderAmount")) null else obj.optDouble("reminderAmount")
-                val linkedGoal = if (obj.isNull("linkedGoalId")) null else obj.optLong("linkedGoalId")
-                noteDao.insertNote(
-                    JournalNoteEntity(
-                        id = if (obj.has("id")) obj.optLong("id", 0) else 0,
-                        title = obj.getString("title"),
-                        content = obj.optString("content", ""),
-                        tag = obj.optString("tag", "NOTE"),
-                        dueDateMillis = dueDate,
-                        reminderAmount = reminderAmt,
-                        isCompleted = obj.optBoolean("isCompleted", false),
-                        linkedGoalId = linkedGoal,
-                        activityType = obj.optString("activityType", "EXPENSE"),
-                        timestampMillis = obj.optLong("timestampMillis", System.currentTimeMillis())
-                    )
-                )
-                totalRestored++
-            }
-        }
-
-        // Import Custom Categories
-        if (root.has("customCategories")) {
-            val catArray = root.getJSONArray("customCategories")
-            for (i in 0 until catArray.length()) {
-                val obj = catArray.getJSONObject(i)
-                customCategoryDao.insertCategory(
-                    CustomCategoryEntity(
-                        id = if (obj.has("id")) obj.optLong("id", 0) else 0,
+            // 1. Import Accounts
+            if (root.has("accounts")) {
+                val accArray = root.getJSONArray("accounts")
+                for (i in 0 until accArray.length()) {
+                    val obj = accArray.getJSONObject(i)
+                    val oldId = obj.optLong("id", 0L)
+                    val currency = obj.optString("currency", "TZS")
+                    val initialBal = obj.optDouble("initialBalance", 0.0)
+                    val isHidden = obj.optBoolean("isHidden", false)
+                    val now = System.currentTimeMillis()
+                    val account = AccountEntity(
+                        id = if (replaceMode) oldId else 0L,
                         name = obj.getString("name"),
-                        type = obj.optString("type", "EXPENSE"),
-                        subcategoriesCsv = obj.optString("subcategoriesCsv", "")
+                        type = obj.optString("type", "CHECKING"),
+                        group = obj.optString("group", "Banks"),
+                        currency = currency,
+                        initialBalance = initialBal,
+                        currentBalance = obj.optDouble("currentBalance", initialBal),
+                        colorHex = obj.optString("colorHex", "#1E3A8A"),
+                        isHidden = isHidden,
+                        isExcludedFromWealth = obj.optBoolean("isExcludedFromWealth", false),
+                        groupId = optNullableLong(obj, "groupId"),
+                        currencyId = obj.optString("currencyId", currency),
+                        openingBalance = obj.optDouble("openingBalance", initialBal),
+                        isActive = obj.optBoolean("isActive", !isHidden),
+                        icon = obj.optString("icon", ""),
+                        description = obj.optString("description", ""),
+                        createdAt = obj.optLong("createdAt", now),
+                        updatedAt = obj.optLong("updatedAt", now),
+                        sourceId = optNullableString(obj, "sourceId"),
+                        phoneNumbersCsv = obj.optString("phoneNumbersCsv", ""),
+                        accountNumbersCsv = obj.optString("accountNumbersCsv", ""),
+                        smsSenderIdsCsv = obj.optString("smsSenderIdsCsv", "")
                     )
-                )
-                totalRestored++
+                    val insertedId = accountDao.insertAccount(account)
+                    if (oldId > 0L) accountIdMap[oldId] = insertedId
+                    totalRestored++
+                }
             }
-        }
 
-        // Import Allocation Groups
-        if (root.has("allocationGroups")) {
-            val groupArray = root.getJSONArray("allocationGroups")
-            for (i in 0 until groupArray.length()) {
-                val obj = groupArray.getJSONObject(i)
-                allocationGroupDao.insertGroup(
-                    AllocationGroupEntity(
-                        id = if (obj.has("id")) obj.optLong("id", 0) else 0,
-                        name = obj.getString("name"),
-                        targetPercentage = obj.optDouble("targetPercentage", 0.0),
-                        colorHex = obj.optString("colorHex", "#047857"),
-                        notes = obj.optString("notes", "")
+            // 2. Import Transactions
+            if (root.has("transactions")) {
+                val txArray = root.getJSONArray("transactions")
+                val txList = mutableListOf<TransactionEntity>()
+                for (i in 0 until txArray.length()) {
+                    val obj = txArray.getJSONObject(i)
+                    val oldId = obj.optLong("id", 0L)
+                    val fromAcc = remapId(optNullableLong(obj, "fromAccountId"), accountIdMap)
+                    val toAcc = remapId(optNullableLong(obj, "toAccountId"), accountIdMap)
+                    val accId = remapId(optNullableLong(obj, "accountId"), accountIdMap) ?: fromAcc
+                    val dateMillis = obj.optLong("dateMillis", System.currentTimeMillis())
+                    txList.add(
+                        TransactionEntity(
+                            id = if (replaceMode) oldId else 0L,
+                            title = obj.getString("title"),
+                            amount = obj.getDouble("amount"),
+                            currency = obj.optString("currency", "USD"),
+                            type = obj.optString("type", "EXPENSE"),
+                            category = obj.optString("category", "Other"),
+                            subcategory = obj.optString("subcategory", ""),
+                            dateMillis = dateMillis,
+                            notes = obj.optString("notes", ""),
+                            rawSharedText = optNullableString(obj, "rawSharedText"),
+                            isAutoParsed = obj.optBoolean("isAutoParsed", false),
+                            fromAccountId = fromAcc,
+                            toAccountId = toAcc,
+                            transferRateOrFee = obj.optDouble("transferRateOrFee", 0.0),
+                            accountId = accId,
+                            categoryId = optNullableLong(obj, "categoryId"),
+                            status = obj.optString("status", "COMPLETED"),
+                            sourceId = optNullableString(obj, "sourceId"),
+                            createdAt = obj.optLong("createdAt", dateMillis),
+                            updatedAt = obj.optLong("updatedAt", dateMillis),
+                            receiptPath = optNullableString(obj, "receiptPath")?.ifBlank { null },
+                            needsCheck = obj.optBoolean("needsCheck", false),
+                            checkNote = obj.optString("checkNote", ""),
+                            referenceCode = obj.optString("referenceCode", ""),
+                            provider = obj.optString("provider", ""),
+                            balanceAfter = if (!obj.has("balanceAfter") || obj.isNull("balanceAfter")) null else obj.optDouble("balanceAfter"),
+                            balanceGap = if (!obj.has("balanceGap") || obj.isNull("balanceGap")) null else obj.optDouble("balanceGap"),
+                            counterpartyName = obj.optString("counterpartyName", ""),
+                            counterpartyNumber = obj.optString("counterpartyNumber", ""),
+                            possibleDuplicateOf = optNullableLong(obj, "possibleDuplicateOf"),
+                            confidence = obj.optDouble("confidence", 1.0)
+                        )
                     )
-                )
-                totalRestored++
+                    totalRestored++
+                }
+                if (txList.isNotEmpty()) {
+                    transactionDao.insertTransactions(txList)
+                }
             }
-        }
 
-        // Import Allocation Subdivisions
-        if (root.has("allocationSubdivisions")) {
-            val subArray = root.getJSONArray("allocationSubdivisions")
-            for (i in 0 until subArray.length()) {
-                val obj = subArray.getJSONObject(i)
-                allocationSubdivisionDao.insertSubdivision(
-                    AllocationSubdivisionEntity(
-                        id = if (obj.has("id")) obj.optLong("id", 0) else 0,
-                        groupId = obj.optLong("groupId", 1),
-                        name = obj.getString("name"),
-                        percentageOfGroup = obj.optDouble("percentageOfGroup", 0.0),
-                        flatAmount = obj.optDouble("flatAmount", 0.0),
-                        notes = obj.optString("notes", "")
+            // 3. Import Budgets
+            if (root.has("budgets")) {
+                val budgetArray = root.getJSONArray("budgets")
+                for (i in 0 until budgetArray.length()) {
+                    val obj = budgetArray.getJSONObject(i)
+                    budgetDao.insertBudget(
+                        BudgetEntity(
+                            id = if (replaceMode) obj.optLong("id", 0L) else 0L,
+                            category = obj.getString("category"),
+                            subcategory = obj.optString("subcategory", ""),
+                            monthlyLimit = obj.getDouble("monthlyLimit"),
+                            monthYearKey = obj.optString("monthYearKey", "2026-09"),
+                            alertThresholdPercent = obj.optInt("alertThresholdPercent", 80)
+                        )
                     )
-                )
-                totalRestored++
+                    totalRestored++
+                }
             }
-        }
 
-        // Import Allocation Buckets
-        if (root.has("allocationBuckets")) {
-            val buckArray = root.getJSONArray("allocationBuckets")
-            for (i in 0 until buckArray.length()) {
-                val obj = buckArray.getJSONObject(i)
-                allocationBucketDao.insertBucket(
-                    AllocationBucketEntity(
-                        id = if (obj.has("id")) obj.optLong("id", 0) else 0,
-                        name = obj.getString("name"),
-                        mode = obj.optString("mode", "PERCENTAGE"),
-                        value = obj.optDouble("value", 0.0),
-                        notes = obj.optString("notes", "")
+            // 4. Import Goals
+            if (root.has("goals")) {
+                val goalArray = root.getJSONArray("goals")
+                for (i in 0 until goalArray.length()) {
+                    val obj = goalArray.getJSONObject(i)
+                    val oldId = obj.optLong("id", 0L)
+                    val linkedAcc = remapId(optNullableLong(obj, "linkedAccountId"), accountIdMap)
+                    val insertedId = goalDao.insertGoal(
+                        GoalEntity(
+                            id = if (replaceMode) oldId else 0L,
+                            title = obj.getString("title"),
+                            targetAmount = obj.getDouble("targetAmount"),
+                            currentAmount = obj.optDouble("currentAmount", 0.0),
+                            targetDateMillis = obj.optLong("targetDateMillis", System.currentTimeMillis() + 86400000L * 180),
+                            type = obj.optString("type", "SAVINGS"),
+                            period = obj.optString("period", "MONTHLY"),
+                            notes = obj.optString("notes", ""),
+                            isAchieved = obj.optBoolean("isAchieved", false),
+                            createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis()),
+                            linkedAccountId = linkedAcc
+                        )
                     )
-                )
-                totalRestored++
+                    if (oldId > 0L) goalIdMap[oldId] = insertedId
+                    totalRestored++
+                }
             }
-        }
 
-        // Import Transfer Rate Guides
-        if (root.has("transferRateGuides")) {
-            val guideArray = root.getJSONArray("transferRateGuides")
-            for (i in 0 until guideArray.length()) {
-                val obj = guideArray.getJSONObject(i)
-                transferRateGuideDao.insertGuide(
-                    TransferRateGuideEntity(
-                        id = if (obj.has("id")) obj.optLong("id", 0) else 0,
-                        title = obj.getString("title"),
-                        rawContent = obj.optString("rawContent", ""),
-                        aiSummary = obj.optString("aiSummary", ""),
-                        defaultFee = obj.optDouble("defaultFee", 0.0),
-                        percentageRate = obj.optDouble("percentageRate", 0.0)
+            // 5. Import Goal Sub-Tasks
+            if (root.has("goalSubTasks")) {
+                val subTaskArray = root.getJSONArray("goalSubTasks")
+                for (i in 0 until subTaskArray.length()) {
+                    val obj = subTaskArray.getJSONObject(i)
+                    val mappedGoalId = remapId(obj.optLong("goalId", 0L), goalIdMap) ?: obj.optLong("goalId", 0L)
+                    goalSubTaskDao.insertSubTask(
+                        GoalSubTaskEntity(
+                            id = if (replaceMode) obj.optLong("id", 0L) else 0L,
+                            goalId = mappedGoalId,
+                            title = obj.getString("title"),
+                            isCompleted = obj.optBoolean("isCompleted", false),
+                            targetAmount = obj.optDouble("targetAmount", 0.0),
+                            createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis())
+                        )
                     )
-                )
-                totalRestored++
+                    totalRestored++
+                }
             }
-        }
 
-        // Import Next Expenses
-        if (root.has("nextExpenses")) {
-            val nextExpArray = root.getJSONArray("nextExpenses")
-            for (i in 0 until nextExpArray.length()) {
-                val obj = nextExpArray.getJSONObject(i)
-                nextExpenseDao.insertNextExpense(
-                    NextExpenseEntity(
-                        id = if (obj.has("id")) obj.optLong("id", 0) else 0,
-                        title = obj.getString("title"),
-                        amount = obj.optDouble("amount", 0.0),
-                        currency = obj.optString("currency", "TZS"),
-                        category = obj.optString("category", "General"),
-                        subcategory = obj.optString("subcategory", ""),
-                        expenseGroup = obj.optString("expenseGroup", "Family").ifBlank { "Family" },
-                        recurrenceType = obj.optString("recurrenceType", "MONTHLY"),
-                        customIntervalDays = obj.optInt("customIntervalDays", 30),
-                        nextDueDateMillis = obj.optLong("nextDueDateMillis", System.currentTimeMillis()),
-                        lastPaymentDateMillis = if (obj.isNull("lastPaymentDateMillis")) null else obj.optLong("lastPaymentDateMillis"),
-                        lastPaymentAmount = if (obj.isNull("lastPaymentAmount")) null else obj.optDouble("lastPaymentAmount"),
-                        isAddedToReminders = obj.optBoolean("isAddedToReminders", false),
-                        linkedReminderId = if (obj.isNull("linkedReminderId")) null else obj.optLong("linkedReminderId"),
-                        notes = obj.optString("notes", ""),
-                        isPaid = obj.optBoolean("isPaid", false),
-                        createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis())
+            // 6. Import Goal Trends
+            if (root.has("goalTrends")) {
+                val trendArray = root.getJSONArray("goalTrends")
+                for (i in 0 until trendArray.length()) {
+                    val obj = trendArray.getJSONObject(i)
+                    val mappedGoalId = remapId(obj.optLong("goalId", 0L), goalIdMap) ?: obj.optLong("goalId", 0L)
+                    goalTrendDao.insertTrend(
+                        GoalTrendEntity(
+                            id = if (replaceMode) obj.optLong("id", 0L) else 0L,
+                            goalId = mappedGoalId,
+                            amountChange = obj.optDouble("amountChange", 0.0),
+                            resultingAmount = obj.optDouble("resultingAmount", 0.0),
+                            note = obj.optString("note", ""),
+                            timestampMillis = obj.optLong("timestampMillis", System.currentTimeMillis())
+                        )
                     )
-                )
-                totalRestored++
+                    totalRestored++
+                }
             }
-        }
 
-        return totalRestored
+            // 7. Import Habits
+            if (root.has("habits")) {
+                val habitArray = root.getJSONArray("habits")
+                for (i in 0 until habitArray.length()) {
+                    val obj = habitArray.getJSONObject(i)
+                    habitDao.insertHabit(
+                        HabitEntity(
+                            id = if (replaceMode) obj.optLong("id", 0L) else 0L,
+                            title = obj.getString("title"),
+                            category = obj.optString("category", "FINANCIAL"),
+                            targetDaysPerWeek = obj.optInt("targetDaysPerWeek", 5),
+                            currentStreak = obj.optInt("currentStreak", 0),
+                            bestStreak = obj.optInt("bestStreak", 0),
+                            historyDates = obj.optString("historyDates", ""),
+                            lastCompletedDate = optNullableString(obj, "lastCompletedDate"),
+                            description = obj.optString("description", ""),
+                            colorHex = obj.optString("colorHex", "#1E78FF"),
+                            timeOfDay = obj.optString("timeOfDay", "ANYTIME"),
+                            frequency = obj.optString("frequency", "EVERYDAY"),
+                            repsLabel = obj.optString("repsLabel", "1 REP")
+                        )
+                    )
+                    totalRestored++
+                }
+            }
+
+            // 8. Import Notes
+            val notesKey = when {
+                root.has("notes") -> "notes"
+                root.has("journalNotes") -> "journalNotes"
+                else -> null
+            }
+            if (notesKey != null) {
+                val noteArray = root.getJSONArray(notesKey)
+                for (i in 0 until noteArray.length()) {
+                    val obj = noteArray.getJSONObject(i)
+                    val oldId = obj.optLong("id", 0L)
+                    val dueDate = optNullableLong(obj, "dueDateMillis")
+                    val reminderAmt = if (!obj.has("reminderAmount") || obj.isNull("reminderAmount")) null else obj.optDouble("reminderAmount")
+                    val linkedGoal = remapId(optNullableLong(obj, "linkedGoalId"), goalIdMap)
+                    val insertedId = noteDao.insertNote(
+                        JournalNoteEntity(
+                            id = if (replaceMode) oldId else 0L,
+                            title = obj.getString("title"),
+                            content = obj.optString("content", ""),
+                            tag = obj.optString("tag", "NOTE"),
+                            dueDateMillis = dueDate,
+                            reminderAmount = reminderAmt,
+                            isCompleted = obj.optBoolean("isCompleted", false),
+                            linkedGoalId = linkedGoal,
+                            activityType = obj.optString("activityType", "EXPENSE"),
+                            timestampMillis = obj.optLong("timestampMillis", System.currentTimeMillis())
+                        )
+                    )
+                    if (oldId > 0L) noteIdMap[oldId] = insertedId
+                    totalRestored++
+                }
+            }
+
+            // 9. Import User Feedback
+            if (root.has("userFeedback")) {
+                val feedbackArray = root.getJSONArray("userFeedback")
+                for (i in 0 until feedbackArray.length()) {
+                    val obj = feedbackArray.getJSONObject(i)
+                    feedbackDao.insertFeedback(
+                        UserFeedbackEntity(
+                            id = if (replaceMode) obj.optLong("id", 0L) else 0L,
+                            feedbackType = obj.optString("feedbackType", "FEATURE_REQUEST"),
+                            rating = obj.optInt("rating", 5),
+                            message = obj.optString("message", ""),
+                            timestampMillis = obj.optLong("timestampMillis", System.currentTimeMillis())
+                        )
+                    )
+                    totalRestored++
+                }
+            }
+
+            // 10. Import Custom Categories
+            if (root.has("customCategories")) {
+                val catArray = root.getJSONArray("customCategories")
+                for (i in 0 until catArray.length()) {
+                    val obj = catArray.getJSONObject(i)
+                    customCategoryDao.insertCategory(
+                        CustomCategoryEntity(
+                            id = if (replaceMode) obj.optLong("id", 0L) else 0L,
+                            name = obj.getString("name"),
+                            type = obj.optString("type", "EXPENSE"),
+                            subcategoriesCsv = obj.optString("subcategoriesCsv", "")
+                        )
+                    )
+                    totalRestored++
+                }
+            }
+
+            // 11. Import Allocation Groups
+            if (root.has("allocationGroups")) {
+                val groupArray = root.getJSONArray("allocationGroups")
+                for (i in 0 until groupArray.length()) {
+                    val obj = groupArray.getJSONObject(i)
+                    val oldId = obj.optLong("id", 0L)
+                    val insertedId = allocationGroupDao.insertGroup(
+                        AllocationGroupEntity(
+                            id = if (replaceMode) oldId else 0L,
+                            name = obj.getString("name"),
+                            targetPercentage = obj.optDouble("targetPercentage", 0.0),
+                            colorHex = obj.optString("colorHex", "#047857"),
+                            notes = obj.optString("notes", "")
+                        )
+                    )
+                    if (oldId > 0L) allocationGroupIdMap[oldId] = insertedId
+                    totalRestored++
+                }
+            }
+
+            // 12. Import Allocation Subdivisions
+            if (root.has("allocationSubdivisions")) {
+                val subArray = root.getJSONArray("allocationSubdivisions")
+                for (i in 0 until subArray.length()) {
+                    val obj = subArray.getJSONObject(i)
+                    val oldGroupId = obj.optLong("groupId", 1L)
+                    val mappedGroupId = remapId(oldGroupId, allocationGroupIdMap) ?: oldGroupId
+                    allocationSubdivisionDao.insertSubdivision(
+                        AllocationSubdivisionEntity(
+                            id = if (replaceMode) obj.optLong("id", 0L) else 0L,
+                            groupId = mappedGroupId,
+                            name = obj.getString("name"),
+                            percentageOfGroup = obj.optDouble("percentageOfGroup", 0.0),
+                            flatAmount = obj.optDouble("flatAmount", 0.0),
+                            notes = obj.optString("notes", "")
+                        )
+                    )
+                    totalRestored++
+                }
+            }
+
+            // 13. Import Allocation Buckets
+            if (root.has("allocationBuckets")) {
+                val buckArray = root.getJSONArray("allocationBuckets")
+                for (i in 0 until buckArray.length()) {
+                    val obj = buckArray.getJSONObject(i)
+                    allocationBucketDao.insertBucket(
+                        AllocationBucketEntity(
+                            id = if (replaceMode) obj.optLong("id", 0L) else 0L,
+                            name = obj.getString("name"),
+                            mode = obj.optString("mode", "PERCENTAGE"),
+                            value = obj.optDouble("value", 0.0),
+                            notes = obj.optString("notes", "")
+                        )
+                    )
+                    totalRestored++
+                }
+            }
+
+            // 14. Import Transfer Rate Guides
+            if (root.has("transferRateGuides")) {
+                val guideArray = root.getJSONArray("transferRateGuides")
+                for (i in 0 until guideArray.length()) {
+                    val obj = guideArray.getJSONObject(i)
+                    transferRateGuideDao.insertGuide(
+                        TransferRateGuideEntity(
+                            id = if (replaceMode) obj.optLong("id", 0L) else 0L,
+                            title = obj.getString("title"),
+                            rawContent = obj.optString("rawContent", ""),
+                            aiSummary = obj.optString("aiSummary", ""),
+                            defaultFee = obj.optDouble("defaultFee", 0.0),
+                            percentageRate = obj.optDouble("percentageRate", 0.0)
+                        )
+                    )
+                    totalRestored++
+                }
+            }
+
+            // 15. Import Next Expenses
+            if (root.has("nextExpenses")) {
+                val nextExpArray = root.getJSONArray("nextExpenses")
+                for (i in 0 until nextExpArray.length()) {
+                    val obj = nextExpArray.getJSONObject(i)
+                    nextExpenseDao.insertNextExpense(
+                        NextExpenseEntity(
+                            id = if (replaceMode) obj.optLong("id", 0L) else 0L,
+                            title = obj.getString("title"),
+                            amount = obj.optDouble("amount", 0.0),
+                            currency = obj.optString("currency", "TZS"),
+                            category = obj.optString("category", "General"),
+                            subcategory = obj.optString("subcategory", ""),
+                            recurrenceType = obj.optString("recurrenceType", "MONTHLY"),
+                            customIntervalDays = obj.optInt("customIntervalDays", 30),
+                            nextDueDateMillis = obj.optLong("nextDueDateMillis", System.currentTimeMillis()),
+                            lastPaymentDateMillis = optNullableLong(obj, "lastPaymentDateMillis"),
+                            lastPaymentAmount = if (!obj.has("lastPaymentAmount") || obj.isNull("lastPaymentAmount")) null else obj.optDouble("lastPaymentAmount"),
+                            isAddedToReminders = obj.optBoolean("isAddedToReminders", false),
+                            linkedReminderId = remapId(optNullableLong(obj, "linkedReminderId"), noteIdMap),
+                            notes = obj.optString("notes", ""),
+                            isPaid = obj.optBoolean("isPaid", false),
+                            createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis())
+                        )
+                    )
+                    totalRestored++
+                }
+            }
+
+            totalRestored
+        }
     }
 
     /**
@@ -1058,6 +1421,7 @@ class FinanceRepository(
 
             // 1. Resolve Account Mappings: Source Account ID -> Destination Account ID
             val accountIdMap = mutableMapOf<Long, Long>()
+            val newlyCreatedAccountSourceBalances = mutableMapOf<Long, Double>()
             var accountsLinked = 0
             var accountsCreated = 0
 
@@ -1093,6 +1457,7 @@ class FinanceRepository(
                     )
                     val newId = accountDao.insertAccount(newAcc)
                     accountIdMap[mapping.sourceAccount.sourceId] = newId
+                    newlyCreatedAccountSourceBalances[newId] = mapping.sourceAccount.balance
                     existingAccounts.add(newAcc.copy(id = newId))
                     accountsCreated++
                 }
@@ -1117,6 +1482,7 @@ class FinanceRepository(
                         )
                         val newId = accountDao.insertAccount(newAcc)
                         accountIdMap[src.sourceId] = newId
+                        newlyCreatedAccountSourceBalances[newId] = src.balance
                         existingAccounts.add(newAcc.copy(id = newId))
                         accountsCreated++
                     }
@@ -1256,11 +1622,29 @@ class FinanceRepository(
                 }
             }
 
-            // Apply account balance changes
-            accountBalanceDeltas.forEach { (accId, delta) ->
+            // Apply account balance changes without double-counting newly created accounts:
+            // Newly created accounts already reflect imported transactions in src.balance,
+            // so set initialBalance = src.balance - delta and keep currentBalance = src.balance.
+            newlyCreatedAccountSourceBalances.forEach { (accId, srcBalance) ->
+                val delta = accountBalanceDeltas.getOrDefault(accId, 0.0)
                 val acc = accountDao.getAccountById(accId)
                 if (acc != null) {
-                    accountDao.updateBalance(accId, acc.currentBalance + delta)
+                    val adjustedInitial = srcBalance - delta
+                    accountDao.updateAccount(
+                        acc.copy(
+                            initialBalance = adjustedInitial,
+                            openingBalance = adjustedInitial,
+                            currentBalance = srcBalance
+                        )
+                    )
+                }
+            }
+            accountBalanceDeltas.forEach { (accId, delta) ->
+                if (!newlyCreatedAccountSourceBalances.containsKey(accId)) {
+                    val acc = accountDao.getAccountById(accId)
+                    if (acc != null) {
+                        accountDao.updateBalance(accId, acc.currentBalance + delta)
+                    }
                 }
             }
 
@@ -1329,7 +1713,7 @@ class FinanceRepository(
     }
 
     /**
-     * Restores complete local backup of our application with Replace or Merge option.
+     * Restores complete local backup of our application with Replace or Merge option atomically.
      */
     suspend fun restoreCompleteLocalBackup(
         backupJson: String,
@@ -1339,11 +1723,7 @@ class FinanceRepository(
         val dataObj = if (root.has("data")) root.getJSONObject("data") else root
         val settingsObj = root.optJSONObject("settings") ?: JSONObject()
 
-        if (replaceMode) {
-            database.clearAllTables()
-        }
-
-        val restoredCount = importFullDatabaseJson(dataObj.toString())
+        val restoredCount = importFullDatabaseJson(dataObj.toString(), replaceMode = replaceMode)
         return Pair(restoredCount, settingsObj)
     }
 }

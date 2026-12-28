@@ -29,6 +29,12 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions")
     suspend fun getAllTransactionsList(): List<TransactionEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE dateMillis >= :startMillis)")
+    suspend fun hasTransactionSince(startMillis: Long): Boolean
+
+    @Query("SELECT * FROM transactions WHERE dateMillis >= :sinceMillis ORDER BY dateMillis DESC")
+    suspend fun getTransactionsSince(sinceMillis: Long): List<TransactionEntity>
+
     @Query("DELETE FROM transactions")
     suspend fun clearAll()
 }
@@ -77,6 +83,9 @@ interface GoalSubTaskDao {
     @Query("SELECT * FROM goal_subtasks WHERE goalId = :goalId ORDER BY isCompleted ASC, createdAtMillis ASC")
     fun getSubTasksForGoal(goalId: Long): Flow<List<GoalSubTaskEntity>>
 
+    @Query("SELECT * FROM goal_subtasks ORDER BY id ASC")
+    suspend fun getAllSubTasksList(): List<GoalSubTaskEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSubTask(subTask: GoalSubTaskEntity): Long
 
@@ -94,6 +103,9 @@ interface GoalSubTaskDao {
 interface GoalTrendDao {
     @Query("SELECT * FROM goal_trends WHERE goalId = :goalId ORDER BY timestampMillis ASC")
     fun getTrendsForGoal(goalId: Long): Flow<List<GoalTrendEntity>>
+
+    @Query("SELECT * FROM goal_trends ORDER BY id ASC")
+    suspend fun getAllTrendsList(): List<GoalTrendEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTrend(trend: GoalTrendEntity): Long
@@ -166,6 +178,9 @@ interface NextExpenseDao {
 interface UserFeedbackDao {
     @Query("SELECT * FROM user_feedback ORDER BY timestampMillis DESC")
     fun getAllFeedback(): Flow<List<UserFeedbackEntity>>
+
+    @Query("SELECT * FROM user_feedback ORDER BY id ASC")
+    suspend fun getAllFeedbackList(): List<UserFeedbackEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFeedback(feedback: UserFeedbackEntity): Long

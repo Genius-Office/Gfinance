@@ -15,6 +15,7 @@ class WidgetPreferences(context: Context) {
         val iconId = prefs.getString("widget_icon_id", "plus") ?: "plus"
         val colorName = prefs.getString("widget_color_theme", WidgetGreenColor.FOREST_GREEN.name) ?: WidgetGreenColor.FOREST_GREEN.name
         val colorTheme = try { WidgetGreenColor.valueOf(colorName) } catch (_: Exception) { WidgetGreenColor.FOREST_GREEN }
+        val customColorHex = prefs.getLong("widget_custom_color_hex", 0xFF1E3A8A)
         val sizeName = prefs.getString("widget_button_size", WidgetButtonSize.STANDARD.name) ?: WidgetButtonSize.STANDARD.name
         val buttonSize = try { WidgetButtonSize.valueOf(sizeName) } catch (_: Exception) { WidgetButtonSize.STANDARD }
 
@@ -34,6 +35,7 @@ class WidgetPreferences(context: Context) {
             transparencyPercent = transparency,
             selectedIconId = iconId,
             colorTheme = colorTheme,
+            customColorHex = (customColorHex and 0x00FFFFFFL) or 0xFF000000L,
             buttonSize = buttonSize,
             defaultAccountId = defaultAccId,
             defaultAccountName = defaultAccName,
@@ -54,6 +56,7 @@ class WidgetPreferences(context: Context) {
             .putInt("widget_transparency", config.transparencyPercent)
             .putString("widget_icon_id", config.selectedIconId)
             .putString("widget_color_theme", config.colorTheme.name)
+            .putLong("widget_custom_color_hex", config.customColorHex)
             .putString("widget_button_size", config.buttonSize.name)
             .putLong("widget_default_account_id", config.defaultAccountId)
             .putString("widget_default_account_name", config.defaultAccountName)

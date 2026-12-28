@@ -76,7 +76,7 @@ fun CustomizeDescriptionWordsDialog(
                     )
                     Text("Customize Description Words", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
+                IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Default.Close, contentDescription = "Close", tint = Color(0xFF94A3B8), modifier = Modifier.size(18.dp))
                 }
             }
@@ -129,7 +129,7 @@ fun CustomizeDescriptionWordsDialog(
                     OutlinedTextField(
                         value = newWordInput,
                         onValueChange = { newWordInput = it },
-                        placeholder = { Text("Add new description word/phrase...", fontSize = 12.sp, color = Color(0xFF64748B)) },
+                        placeholder = { Text("Add new description word/phrase...", fontSize = 12.sp, color = Color(0xFF94A3B8)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = {
@@ -163,12 +163,17 @@ fun CustomizeDescriptionWordsDialog(
                             }
                         },
                         enabled = newWordInput.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3B82F6)),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF3B82F6),
+                            contentColor = Color.White,
+                            disabledContainerColor = Color(0xFF262D3D),
+                            disabledContentColor = Color(0xFF94A3B8)
+                        ),
                         shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier.testTag("add_custom_word_button")
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Add", tint = Color.White, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Add, contentDescription = "Add", modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Add", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
@@ -195,7 +200,7 @@ fun CustomizeDescriptionWordsDialog(
                         .weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(currentWords) { word ->
+                    items(currentWords, key = { it }) { word ->
                         val isCustom = customWords.contains(word)
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -244,13 +249,13 @@ fun CustomizeDescriptionWordsDialog(
                                             refreshTrigger++
                                             onWordUpdated()
                                         },
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(40.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Delete,
                                             contentDescription = "Remove $word",
-                                            tint = Color(0xFFEF5350),
-                                            modifier = Modifier.size(16.dp)
+                                            tint = Color(0xFFF87171),
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
@@ -263,7 +268,10 @@ fun CustomizeDescriptionWordsDialog(
         confirmButton = {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3B82F6)),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF3B82F6),
+                    contentColor = Color.White
+                ),
                 shape = RoundedCornerShape(8.dp)
             ) {
                 Text("Done", color = Color.White, fontWeight = FontWeight.Bold)

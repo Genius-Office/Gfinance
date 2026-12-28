@@ -6,6 +6,10 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -25,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -36,7 +41,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.HabitEntity
 import com.example.ui.FinanceViewModel
+import com.example.ui.theme.LocalAnimationsEnabled
 import com.example.ui.theme.PureWhite
+import com.example.ui.theme.contrastingInk
+import com.example.ui.theme.ensureDarkSurfaceReadable
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -78,8 +86,15 @@ fun HabitDetailScreen(
             Color(0xFF1E78FF)
         }
     }
+    val readableHabitColor = remember(habitThemeColor) { habitThemeColor.ensureDarkSurfaceReadable() }
+    val habitOnColor = remember(habitThemeColor) { habitThemeColor.contrastingInk() }
+    val animationsEnabled = LocalAnimationsEnabled.current
 
-    val todayStr = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    val isoDateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+    val monthYearFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.US) }
+    val monthPrefixFormat = remember { SimpleDateFormat("yyyy-MM", Locale.US) }
+
+    val todayStr = remember { isoDateFormat.format(Date()) }
     val completedDatesSet = remember(habit.historyDates) {
         habit.historyDates.split(",").filter { it.isNotBlank() }.toSet()
     }
@@ -88,7 +103,7 @@ fun HabitDetailScreen(
     // Animated color transition for checked vs unchecked visual state
     val animatedStatusColor by animateColorAsState(
         targetValue = if (isDoneToday) habitThemeColor else Color(0xFF333B4F),
-        animationSpec = tween(durationMillis = 350),
+        animationSpec = if (animationsEnabled) tween(durationMillis = 350) else snap(),
         label = "statusColor"
     )
 
@@ -98,7 +113,7 @@ fun HabitDetailScreen(
     }
 
     val currentMonthYearLabel = remember(displayedCalendar) {
-        SimpleDateFormat("MMMM yyyy", Locale.US).format(displayedCalendar.time)
+        monthYearFormat.format(displayedCalendar.time)
     }
 
     // Metric Calculations
@@ -106,10 +121,9 @@ fun HabitDetailScreen(
     val thisWeekCount = remember(completedDatesSet) {
         val weekCal = Calendar.getInstance()
         weekCal.set(Calendar.DAY_OF_WEEK, weekCal.firstDayOfWeek)
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         var count = 0
         for (i in 0 until 7) {
-            val dStr = sdf.format(weekCal.time)
+            val dStr = isoDateFormat.format(weekCal.time)
             if (completedDatesSet.contains(dStr)) count++
             weekCal.add(Calendar.DAY_OF_YEAR, 1)
         }
@@ -120,7 +134,7 @@ fun HabitDetailScreen(
     val completionRatePct = remember(completedDatesSet, displayedCalendar) {
         val tempCal = displayedCalendar.clone() as Calendar
         val maxDays = tempCal.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val monthPrefix = SimpleDateFormat("yyyy-MM", Locale.US).format(tempCal.time)
+        val monthPrefix = monthPrefixFormat.format(tempCal.time)
         val completedThisMonth = completedDatesSet.count { it.startsWith(monthPrefix) }
         val rate = if (maxDays > 0) ((completedThisMonth.toDouble() / maxDays.toDouble()) * 100).toInt() else 0
         Pair(rate, "$completedThisMonth/$maxDays")
@@ -255,7 +269,7 @@ fun HabitDetailScreen(
                     HabitPillBadge(text = habit.timeOfDay.ifBlank { "ANYTIME" })
                     HabitPillBadge(text = habit.frequency.ifBlank { "EVERYDAY" })
                     HabitPillBadge(text = habit.repsLabel.ifBlank { "1 REP" })
-                    HabitPillBadge(text = habit.category, color = habitThemeColor.copy(alpha = 0.25f), textColor = habitThemeColor)
+                    HabitPillBadge(text = habit.category, color = readableHabitColor.copy(alpha = 0.22f), textColor = readableHabitColor)
                 }
             }
 
@@ -282,7 +296,8 @@ fun HabitDetailScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
                             Surface(
                                 shape = CircleShape,
@@ -293,7 +308,7 @@ fun HabitDetailScreen(
                                     Icon(
                                         imageVector = if (isDoneToday) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
                                         contentDescription = null,
-                                        tint = if (isDoneToday) PureWhite else Color(0xFF8E99AF),
+                                        tint = if (isDoneToday) habitOnColor else Color(0xFF8E99AF),
                                         modifier = Modifier.size(28.dp)
                                     )
                                 }
@@ -304,7 +319,7 @@ fun HabitDetailScreen(
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.8.sp,
-                                    color = if (isDoneToday) habitThemeColor else Color(0xFF8E99AF)
+                                    color = if (isDoneToday) readableHabitColor else Color(0xFF94A3B8)
                                 )
                                 Text(
                                     text = if (isDoneToday) "Streak: ${habit.currentStreak} Days Active 🔥" else "Tap here to tick done for today",
@@ -315,6 +330,8 @@ fun HabitDetailScreen(
                             }
                         }
 
+                        Spacer(modifier = Modifier.width(8.dp))
+
                         // Button pill
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -323,7 +340,7 @@ fun HabitDetailScreen(
                         ) {
                             Text(
                                 text = if (isDoneToday) "DONE ✓" else "TICK DONE",
-                                color = PureWhite,
+                                color = if (isDoneToday) habitOnColor else PureWhite,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -336,7 +353,7 @@ fun HabitDetailScreen(
             // Row of 3 Vivid Stat Cards matching image.png:
             // Card 1: Electric Blue (#1E78FF) - CURRENT STREAK
             // Card 2: Crimson Red (#E53935) - HABIT FINISHED
-            // Card 3: Bright Amber (#F5A623) - COMPLETION RATE
+            // Card 3: Deep Amber (#B45309) - COMPLETION RATE (WCAG-AA >= 5.0:1 with PureWhite)
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -362,10 +379,10 @@ fun HabitDetailScreen(
                         testTag = "habit_stat_finished"
                     )
 
-                    // Card 3: COMPLETION RATE (Amber/Gold)
+                    // Card 3: COMPLETION RATE (Deep Amber for >= 5:1 contrast with white)
                     StatCard(
                         modifier = Modifier.weight(1f),
-                        backgroundColor = Color(0xFFF5A623),
+                        backgroundColor = Color(0xFFB45309),
                         title = "COMPLETION\nRATE",
                         value = "${completionRatePct.first}%",
                         subtext = "${completionRatePct.second} habits",
@@ -395,7 +412,7 @@ fun HabitDetailScreen(
                                 Icon(
                                     imageVector = Icons.Default.Info,
                                     contentDescription = null,
-                                    tint = habitThemeColor,
+                                    tint = readableHabitColor,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
@@ -409,7 +426,7 @@ fun HabitDetailScreen(
                                 onClick = { showEditDialog = true },
                                 contentPadding = PaddingValues(0.dp)
                             ) {
-                                Text("Edit", color = habitThemeColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Edit", color = readableHabitColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -507,16 +524,15 @@ fun HabitDetailScreen(
 
                         // Weekday labels: SUN, MON, TUE, WED, THU, FRI, SAT
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceAround
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT").forEach { dayLabel ->
                                 Text(
                                     text = dayLabel,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF8E99AF),
-                                    modifier = Modifier.width(36.dp),
+                                    color = Color(0xFF94A3B8),
+                                    modifier = Modifier.weight(1f),
                                     textAlign = TextAlign.Center
                                 )
                             }
@@ -707,11 +723,15 @@ private fun HabitCalendarGrid(
     todayStr: String,
     onToggleDate: (String) -> Unit
 ) {
+    val sdf = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+    val animationsEnabled = LocalAnimationsEnabled.current
+    val readableActiveColor = remember(activeColor) { activeColor.ensureDarkSurfaceReadable() }
+    val onActiveColor = remember(activeColor) { activeColor.contrastingInk() }
+
     val tempCal = calendar.clone() as Calendar
     tempCal.set(Calendar.DAY_OF_MONTH, 1)
     val firstDayOfWeek = tempCal.get(Calendar.DAY_OF_WEEK) - 1 // 0 = Sunday
     val maxDays = tempCal.getActualMaximum(Calendar.DAY_OF_MONTH)
-    val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
     // Build list of cells (null for leading blanks, then 1..maxDays)
     val totalCells = firstDayOfWeek + maxDays
@@ -737,11 +757,8 @@ private fun HabitCalendarGrid(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                // Connected streak background bar behind consecutive completed days
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceAround
-                ) {
+                // Connected streak background bar behind consecutive completed days (weight(1f) avoids gaps)
+                Row(modifier = Modifier.fillMaxWidth()) {
                     for (colIndex in 0 until 7) {
                         val current = weekDays[colIndex]
                         val isDone = current?.third == true
@@ -750,7 +767,7 @@ private fun HabitCalendarGrid(
 
                         Box(
                             modifier = Modifier
-                                .width(40.dp)
+                                .weight(1f)
                                 .height(38.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -761,8 +778,8 @@ private fun HabitCalendarGrid(
                                         .fillMaxWidth()
                                         .height(28.dp)
                                         .padding(
-                                            start = if (hasPrev) 0.dp else 14.dp,
-                                            end = if (hasNext) 0.dp else 14.dp
+                                            start = if (hasPrev) 0.dp else 18.dp,
+                                            end = if (hasNext) 0.dp else 18.dp
                                         )
                                         .background(
                                             color = barColor,
@@ -779,42 +796,61 @@ private fun HabitCalendarGrid(
                     }
                 }
 
-                // Foreground interactive day bubbles
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceAround
-                ) {
+                // Foreground interactive day bubbles aligned on matching weight(1f) slots
+                Row(modifier = Modifier.fillMaxWidth()) {
                     for (colIndex in 0 until 7) {
                         val current = weekDays[colIndex]
-                        if (current != null) {
-                            val (dayNum, dateStr, isDone) = current
-                            val isToday = dateStr == todayStr
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (current != null) {
+                                val (dayNum, dateStr, isDone) = current
+                                val isToday = dateStr == todayStr
+                                val bounceScale = remember(dateStr) { Animatable(1f) }
+                                var initialized by remember(dateStr) { mutableStateOf(false) }
 
-                            Surface(
-                                shape = CircleShape,
-                                color = if (isDone) activeColor else if (isToday) Color(0xFF2A3447) else Color.Transparent,
-                                border = if (isToday && !isDone) BorderStroke(1.5.dp, activeColor) else null,
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onToggleDate(dateStr) }
-                                    .testTag("calendar_day_$dayNum")
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.fillMaxSize()
+                                LaunchedEffect(isDone) {
+                                    if (!initialized) {
+                                        initialized = true
+                                    } else if (animationsEnabled) {
+                                        bounceScale.snapTo(if (isDone) 0.82f else 0.92f)
+                                        bounceScale.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                stiffness = Spring.StiffnessMedium
+                                            )
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isDone) activeColor else if (isToday) Color(0xFF2A3447) else Color.Transparent,
+                                    border = if (isToday && !isDone) BorderStroke(1.5.dp, readableActiveColor) else null,
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .scale(bounceScale.value)
+                                        .clip(CircleShape)
+                                        .clickable { onToggleDate(dateStr) }
+                                        .testTag("calendar_day_$dayNum")
                                 ) {
-                                    Text(
-                                        text = "$dayNum",
-                                        fontSize = 13.5.sp,
-                                        fontWeight = if (isDone || isToday) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isDone) PureWhite else if (isToday) activeColor else Color(0xFFCFD6E6)
-                                    )
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        Text(
+                                            text = "$dayNum",
+                                            fontSize = 13.5.sp,
+                                            fontWeight = if (isDone || isToday) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isDone) onActiveColor else if (isToday) readableActiveColor else Color(0xFFCFD6E6)
+                                        )
+                                    }
                                 }
                             }
-                        } else {
-                            // Blank offset cell
-                            Spacer(modifier = Modifier.size(38.dp))
                         }
                     }
                 }
@@ -921,6 +957,82 @@ private fun EditHabitDialog(
                     modifier = Modifier.fillMaxWidth().testTag("edit_habit_desc_input")
                 )
 
+                // Category selector chips
+                Text("Category", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("FINANCIAL", "LIFESTYLE", "PRODUCTIVITY", "SPIRITUAL", "HEALTH").forEach { cat ->
+                        val isSelected = category.equals(cat, ignoreCase = true)
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { category = cat },
+                            label = {
+                                Text(
+                                    text = cat.lowercase().replaceFirstChar { it.uppercase() },
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color(0xFF1E78FF),
+                                selectedLabelColor = PureWhite,
+                                containerColor = Color(0xFF262E40),
+                                labelColor = Color(0xFFCFD6E6)
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = isSelected,
+                                borderColor = Color(0xFF334155),
+                                selectedBorderColor = Color(0xFF1E78FF)
+                            ),
+                            modifier = Modifier.testTag("edit_habit_category_$cat")
+                        )
+                    }
+                }
+
+                // Target Days Per Week quick chips (1..7)
+                Text(
+                    text = "Target Days Per Week ($targetDays / 7)",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PureWhite
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    (1..7).forEach { dayCount ->
+                        val isSelected = targetDays == dayCount
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isSelected) Color(0xFF1E78FF) else Color(0xFF262E40),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isSelected) Color(0xFF60A5FA) else Color(0xFF334155)
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { targetDays = dayCount }
+                                .testTag("edit_habit_target_days_$dayCount")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "$dayCount",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = if (isSelected) PureWhite else Color(0xFFCFD6E6)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -969,14 +1081,17 @@ private fun EditHabitDialog(
 
                 Text("Habit Theme Color", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PureWhite)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     availableColors.forEach { cHex ->
+                        val swatchColor = Color(android.graphics.Color.parseColor(cHex))
                         val isSelected = cHex.equals(selectedColorHex, ignoreCase = true)
                         Surface(
                             shape = CircleShape,
-                            color = Color(android.graphics.Color.parseColor(cHex)),
+                            color = swatchColor,
                             border = if (isSelected) BorderStroke(2.5.dp, PureWhite) else null,
                             modifier = Modifier
                                 .size(32.dp)
@@ -985,7 +1100,7 @@ private fun EditHabitDialog(
                         ) {
                             if (isSelected) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.Check, contentDescription = null, tint = PureWhite, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Check, contentDescription = null, tint = swatchColor.contrastingInk(), modifier = Modifier.size(16.dp))
                                 }
                             }
                         }

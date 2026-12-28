@@ -1,22 +1,33 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -98,7 +109,7 @@ enum class HelpCategory(
     HOW_TO(
         title = "How to",
         subtitle = "Step-by-step master guides for entering entries and performing every action",
-        icon = Icons.Default.Help,
+        icon = Icons.AutoMirrored.Filled.Help,
         accentColor = CrimsonExpense,
         tag = "how_to"
     )
@@ -119,14 +130,17 @@ fun HelpGuideScreen(
     initialCategory: HelpCategory? = null
 ) {
     var selectedCategory by remember { mutableStateOf<HelpCategory?>(initialCategory) }
+    var selectedTargetSection by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
-    var isSearchActive by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val financeColors = LocalFinanceColors.current
+    val animationsEnabled = LocalAnimationsEnabled.current
 
     // Hardware/Gesture back handler: return to main topic directory if inside detail, or exit help screen
     BackHandler {
         if (selectedCategory != null) {
             selectedCategory = null
+            selectedTargetSection = null
         } else {
             onBack()
         }
@@ -272,7 +286,7 @@ fun HelpGuideScreen(
                         Text(
                             text = if (selectedCategory != null) "Unified Wealth & Lifestyle Mastery Guide" else "Answers, Explanations & Master Guides",
                             style = MaterialTheme.typography.bodySmall,
-                            color = SlateGrey500
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 },
@@ -281,6 +295,7 @@ fun HelpGuideScreen(
                         onClick = {
                             if (selectedCategory != null) {
                                 selectedCategory = null
+                                selectedTargetSection = null
                             } else {
                                 onBack()
                             }
@@ -288,22 +303,25 @@ fun HelpGuideScreen(
                         modifier = Modifier.testTag("help_back_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
-                            tint = ForestGreenPrimary
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                 },
                 actions = {
                     if (selectedCategory != null) {
                         IconButton(
-                            onClick = { selectedCategory = null },
+                            onClick = {
+                                selectedCategory = null
+                                selectedTargetSection = null
+                            },
                             modifier = Modifier.testTag("help_all_topics_action")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.GridView,
                                 contentDescription = "All Topics",
-                                tint = ForestGreenPrimary
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -328,80 +346,61 @@ fun HelpGuideScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = {
-                                Text(
-                                    text = "Search features, how to, evaluator...",
-                                    fontSize = 13.sp,
-                                    color = SlateGrey400
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Search,
-                                    contentDescription = "Search",
-                                    tint = ForestGreenPrimary
-                                )
-                            },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(
-                                        onClick = {
-                                            searchQuery = ""
-                                            focusManager.clearFocus()
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Clear,
-                                            contentDescription = "Clear Search",
-                                            tint = SlateGrey500
-                                        )
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = {
+                            Text(
+                                text = "Search features, how to, evaluator...",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        searchQuery = ""
+                                        focusManager.clearFocus()
                                     }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Clear,
+                                        contentDescription = "Clear Search",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = ForestGreenPrimary,
-                                unfocusedBorderColor = SlateGrey300,
-                                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                unfocusedContainerColor = SlateGrey50
-                            ),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = {
-                                focusManager.clearFocus()
-                            }),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("help_search_input")
-                        )
-
-                        // Search Action Button
-                        Button(
-                            onClick = {
-                                focusManager.clearFocus()
-                                if (suggestions.isNotEmpty()) {
-                                    selectedCategory = suggestions.first().category
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = ForestGreenPrimary,
-                                contentColor = PureWhite
-                            ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                            modifier = Modifier.testTag("help_search_button")
-                        ) {
-                            Text("Search", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant
+                        ),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            focusManager.clearFocus()
+                            if (suggestions.isNotEmpty()) {
+                                val first = suggestions.first()
+                                selectedCategory = first.category
+                                selectedTargetSection = first.targetSection
+                                searchQuery = ""
+                            }
+                        }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("help_search_input")
+                    )
 
                     // Live Suggestions Dropdown List as user types
                     AnimatedVisibility(
@@ -415,7 +414,7 @@ fun HelpGuideScreen(
                                 .padding(top = 8.dp),
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                            border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.3f))
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
                         ) {
                             Column(modifier = Modifier.padding(8.dp)) {
                                 Row(
@@ -433,17 +432,23 @@ fun HelpGuideScreen(
                                         text = "SUGGESTIONS WHILE TYPING",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = ForestGreenPrimary
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
 
                                 suggestions.forEach { suggestion ->
+                                    val readableAccent = if (financeColors.isDark) {
+                                        suggestion.category.accentColor.ensureDarkSurfaceReadable()
+                                    } else {
+                                        suggestion.category.accentColor
+                                    }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(8.dp))
                                             .clickable {
                                                 selectedCategory = suggestion.category
+                                                selectedTargetSection = suggestion.targetSection
                                                 searchQuery = ""
                                                 focusManager.clearFocus()
                                             }
@@ -451,14 +456,14 @@ fun HelpGuideScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Surface(
-                                            color = suggestion.category.accentColor.copy(alpha = 0.15f),
+                                            color = readableAccent.copy(alpha = 0.16f),
                                             shape = RoundedCornerShape(6.dp)
                                         ) {
                                             Text(
                                                 text = suggestion.category.title,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = suggestion.category.accentColor,
+                                                color = readableAccent,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
@@ -473,7 +478,7 @@ fun HelpGuideScreen(
                                             Text(
                                                 text = suggestion.snippet,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = SlateGrey500,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -481,7 +486,7 @@ fun HelpGuideScreen(
                                         Icon(
                                             imageVector = Icons.Default.ChevronRight,
                                             contentDescription = null,
-                                            tint = SlateGrey400,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -496,11 +501,12 @@ fun HelpGuideScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(horizontal = 2.dp)
                     ) {
-                        item {
+                        item(key = "ALL_TOPICS") {
                             FilterChip(
                                 selected = selectedCategory == null,
                                 onClick = {
                                     selectedCategory = null
+                                    selectedTargetSection = null
                                     searchQuery = ""
                                 },
                                 label = { Text("All Topics", fontSize = 12.sp) },
@@ -515,12 +521,14 @@ fun HelpGuideScreen(
                             )
                         }
 
-                        items(HelpCategory.values()) { category ->
+                        items(HelpCategory.values(), key = { it.name }) { category ->
                             val isSelected = selectedCategory == category
+                            val chipInk = category.accentColor.contrastingInk()
                             FilterChip(
                                 selected = isSelected,
                                 onClick = {
                                     selectedCategory = category
+                                    selectedTargetSection = null
                                     searchQuery = ""
                                 },
                                 label = { Text(category.title, fontSize = 12.sp) },
@@ -529,8 +537,8 @@ fun HelpGuideScreen(
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = category.accentColor,
-                                    selectedLabelColor = PureWhite,
-                                    selectedLeadingIconColor = PureWhite
+                                    selectedLabelColor = chipInk,
+                                    selectedLeadingIconColor = chipInk
                                 )
                             )
                         }
@@ -538,17 +546,35 @@ fun HelpGuideScreen(
                 }
             }
 
-            // Main Content Area: Directory or Selected Detail Topic
-            Box(modifier = Modifier.fillMaxSize()) {
-                if (selectedCategory == null) {
+            // Main Content Area: Animated Directory <-> Topic Detail transition
+            AnimatedContent(
+                targetState = selectedCategory,
+                transitionSpec = {
+                    if (animationsEnabled) {
+                        fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                    } else {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    }
+                },
+                label = "helpDirectoryDetailTransition",
+                modifier = Modifier.fillMaxSize()
+            ) { currentCategory ->
+                if (currentCategory == null) {
                     HelpTopicsDirectory(
                         searchQuery = searchQuery,
-                        onSelectCategory = { selectedCategory = it }
+                        onSelectCategory = {
+                            selectedCategory = it
+                            selectedTargetSection = null
+                        }
                     )
                 } else {
                     HelpTopicDetailView(
-                        category = selectedCategory!!,
-                        onSelectAnotherCategory = { selectedCategory = it }
+                        category = currentCategory,
+                        onSelectAnotherCategory = {
+                            selectedCategory = it
+                            selectedTargetSection = null
+                        },
+                        initialTargetSection = selectedTargetSection
                     )
                 }
             }
@@ -564,6 +590,7 @@ fun HelpTopicsDirectory(
     searchQuery: String,
     onSelectCategory: (HelpCategory) -> Unit
 ) {
+    val financeColors = LocalFinanceColors.current
     val filteredCategories = remember(searchQuery) {
         if (searchQuery.isBlank()) {
             HelpCategory.values().toList()
@@ -587,8 +614,9 @@ fun HelpTopicsDirectory(
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = SlateGrey900
+                    containerColor = financeColors.heroCardContainer
                 ),
+                border = BorderStroke(1.dp, financeColors.heroCardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
@@ -666,7 +694,7 @@ fun HelpTopicsDirectory(
                 Icon(
                     imageVector = Icons.Default.Topic,
                     contentDescription = null,
-                    tint = ForestGreenPrimary,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -674,13 +702,13 @@ fun HelpTopicsDirectory(
                     text = "SELECT A TOPIC TO LEARN",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    color = ForestGreenPrimary
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }
 
         // Topics Cards
-        items(filteredCategories) { category ->
+        items(filteredCategories, key = { it.name }) { category ->
             TopicDirectoryCard(
                 category = category,
                 onClick = { onSelectCategory(category) }
@@ -699,6 +727,13 @@ fun TopicDirectoryCard(
     category: HelpCategory,
     onClick: () -> Unit
 ) {
+    val financeColors = LocalFinanceColors.current
+    val readableAccent = if (financeColors.isDark) {
+        category.accentColor.ensureDarkSurfaceReadable()
+    } else {
+        category.accentColor
+    }
+
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
@@ -719,14 +754,14 @@ fun TopicDirectoryCard(
         ) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = category.accentColor.copy(alpha = 0.12f),
+                color = readableAccent.copy(alpha = 0.14f),
                 modifier = Modifier.size(50.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = category.icon,
                         contentDescription = null,
-                        tint = category.accentColor,
+                        tint = readableAccent,
                         modifier = Modifier.size(28.dp)
                     )
                 }
@@ -746,13 +781,13 @@ fun TopicDirectoryCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = CrimsonExpense.copy(alpha = 0.15f)
+                            color = financeColors.expenseContainer
                         ) {
                             Text(
                                 text = "Action Guide",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = CrimsonExpense,
+                                color = financeColors.expense,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
@@ -762,17 +797,65 @@ fun TopicDirectoryCard(
                 Text(
                     text = category.subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = SlateGrey500,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 16.sp
                 )
             }
 
             Icon(
-                imageVector = Icons.Default.ArrowForwardIos,
+                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
                 contentDescription = null,
-                tint = SlateGrey400,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp)
             )
+        }
+    }
+}
+
+private fun helpSectionScrollIndex(category: HelpCategory, targetSection: String?): Int? {
+    if (targetSection.isNullOrBlank()) return null
+    // Item 0 = Topic Header Card, Item 1 = Assistive Visual Card, Item 2+ = Section cards
+    return when (category) {
+        HelpCategory.GET_STARTED -> when (targetSection) {
+            "onboarding" -> 3
+            else -> null
+        }
+        HelpCategory.DASHBOARD -> when (targetSection) {
+            "net_balance" -> 2
+            "wealth_meter" -> 3
+            "customize_dashboard" -> 4
+            else -> null
+        }
+        HelpCategory.BUDGET -> when (targetSection) {
+            "visual_evaluator" -> 2
+            "income_evaluator" -> 3
+            "budget_limits" -> 4
+            else -> null
+        }
+        HelpCategory.MILESTONES -> when (targetSection) {
+            "goal_tracker" -> 2
+            "habits" -> 3
+            else -> null
+        }
+        HelpCategory.JOURNAL -> when (targetSection) {
+            "reflections" -> 2
+            "reminders" -> 3
+            else -> null
+        }
+        HelpCategory.AI_ADVISORY -> when (targetSection) {
+            "ai_insights" -> 2
+            else -> null
+        }
+        HelpCategory.SETTINGS -> when (targetSection) {
+            "currency_setup" -> 3
+            "language_settings" -> 5
+            else -> null
+        }
+        HelpCategory.HOW_TO -> when (targetSection) {
+            "enter_entry" -> 2
+            "evaluate_finances" -> 3
+            "change_language" -> 7
+            else -> null
         }
     }
 }
@@ -784,16 +867,30 @@ fun TopicDirectoryCard(
 @Composable
 fun HelpTopicDetailView(
     category: HelpCategory,
-    onSelectAnotherCategory: (HelpCategory) -> Unit
+    onSelectAnotherCategory: (HelpCategory) -> Unit,
+    initialTargetSection: String? = null
 ) {
+    val headerInk = category.accentColor.contrastingInk()
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(category, initialTargetSection) {
+        val targetIndex = helpSectionScrollIndex(category, initialTargetSection)
+        if (targetIndex != null) {
+            listState.animateScrollToItem(targetIndex)
+        } else {
+            listState.scrollToItem(0)
+        }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .testTag("help_detail_${category.tag}"),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Topic Header Card
+        // Item 0: Topic Header Card
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -810,14 +907,14 @@ fun HelpTopicDetailView(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = PureWhite.copy(alpha = 0.25f),
+                        color = headerInk.copy(alpha = 0.2f),
                         modifier = Modifier.size(52.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = category.icon,
                                 contentDescription = null,
-                                tint = PureWhite,
+                                tint = headerInk,
                                 modifier = Modifier.size(30.dp)
                             )
                         }
@@ -830,29 +927,29 @@ fun HelpTopicDetailView(
                             text = category.title,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
-                            color = PureWhite
+                            color = headerInk
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = category.subtitle,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = PureWhite.copy(alpha = 0.9f)
+                            color = headerInk.copy(alpha = 0.9f)
                         )
                     }
                 }
             }
         }
 
-        // Render topic-specific assistive diagram & comprehensive explanations
+        // Item 1..N: Topic-specific assistive diagram & individual expandable section items
         when (category) {
-            HelpCategory.GET_STARTED -> item { GetStartedTopicContent() }
-            HelpCategory.DASHBOARD -> item { DashboardTopicContent() }
-            HelpCategory.BUDGET -> item { BudgetTopicContent() }
-            HelpCategory.MILESTONES -> item { MilestonesTopicContent() }
-            HelpCategory.JOURNAL -> item { JournalTopicContent() }
-            HelpCategory.AI_ADVISORY -> item { AiAdvisoryTopicContent() }
-            HelpCategory.SETTINGS -> item { SettingsTopicContent() }
-            HelpCategory.HOW_TO -> item { HowToTopicContent() }
+            HelpCategory.GET_STARTED -> getStartedTopicItems(initialTargetSection)
+            HelpCategory.DASHBOARD -> dashboardTopicItems(initialTargetSection)
+            HelpCategory.BUDGET -> budgetTopicItems(initialTargetSection)
+            HelpCategory.MILESTONES -> milestonesTopicItems(initialTargetSection)
+            HelpCategory.JOURNAL -> journalTopicItems(initialTargetSection)
+            HelpCategory.AI_ADVISORY -> aiAdvisoryTopicItems(initialTargetSection)
+            HelpCategory.SETTINGS -> settingsTopicItems(initialTargetSection)
+            HelpCategory.HOW_TO -> howToTopicItems(initialTargetSection)
         }
 
         // Next/Related Topics suggestions
@@ -869,7 +966,7 @@ fun HelpTopicDetailView(
                         text = "EXPLORE OTHER TOPICS",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = SlateGrey600
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     val otherCategories = HelpCategory.values().filter { it != category }.take(3)
@@ -1211,7 +1308,7 @@ fun HowToTopicContent() {
             shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-            border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.3f))
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1229,7 +1326,7 @@ fun HowToTopicContent() {
                         text = "HOW TO ENTER A NEW ENTRY (EXPENSE OR INCOME)",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = ForestGreenPrimary
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
 
@@ -1237,7 +1334,7 @@ fun HowToTopicContent() {
                 Text(
                     text = "Follow these precise steps whenever you spend or receive money:",
                     style = MaterialTheme.typography.bodySmall,
-                    color = SlateGrey600
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -1251,11 +1348,12 @@ fun HowToTopicContent() {
         }
 
         // Action 2: How to evaluate your finances
+        val financeColors = LocalFinanceColors.current
         Card(
             shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-            border = BorderStroke(1.dp, GracedGold.copy(alpha = 0.3f))
+            border = BorderStroke(1.dp, financeColors.warning.copy(alpha = 0.35f))
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1265,7 +1363,7 @@ fun HowToTopicContent() {
                         modifier = Modifier.size(32.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.QueryStats, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.QueryStats, contentDescription = null, tint = GracedGold.contrastingInk(), modifier = Modifier.size(20.dp))
                         }
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -1273,7 +1371,7 @@ fun HowToTopicContent() {
                         text = "HOW TO EVALUATE YOUR FINANCES",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = GracedGold
+                        color = financeColors.warning
                     )
                 }
 
@@ -1297,7 +1395,7 @@ fun HowToTopicContent() {
                     text = "HOW TO SET AND EDIT BUDGET LIMITS",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = NavyPrimary
+                    color = MaterialTheme.colorScheme.secondary
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 HowToStepRow(step = "1", title = "Go to Budget -> Budget Limits", description = "Swipe to the 3rd tab 'Budget Limits'.")
@@ -1317,7 +1415,7 @@ fun HowToTopicContent() {
                     text = "HOW TO CREATE A MILESTONE GOAL",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MintAccent
+                    color = MaterialTheme.colorScheme.primary
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 HowToStepRow(step = "1", title = "Navigate to Milestones", description = "Select Milestones from the bottom navigation bar.")
@@ -1337,7 +1435,7 @@ fun HowToTopicContent() {
                     text = "HOW TO SET DAILY ENTRY REMINDERS",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = SlateGrey700
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 HowToStepRow(step = "1", title = "Go to Settings", description = "Tap Settings on the bottom navigation bar.")
@@ -1351,7 +1449,7 @@ fun HowToTopicContent() {
             shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-            border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.3f))
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1369,7 +1467,7 @@ fun HowToTopicContent() {
                         text = "HOW TO CHANGE LANGUAGE (OPTION 2: SWAHILI)",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = SlateGrey700
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
@@ -1398,7 +1496,7 @@ fun AssistiveSectionCard(
             containerColor = MaterialTheme.colorScheme.surface
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.2f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -1409,7 +1507,7 @@ fun AssistiveSectionCard(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = ForestGreenPrimary,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -1417,7 +1515,7 @@ fun AssistiveSectionCard(
                     text = title.uppercase(),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = ForestGreenPrimary
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
             content()
@@ -1470,7 +1568,7 @@ fun DiagramNode(icon: ImageVector, label: String, color: Color) {
 @Composable
 fun DiagramArrow() {
     Icon(
-        imageVector = Icons.Default.ArrowForward,
+        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
         contentDescription = null,
         tint = SlateGrey500,
         modifier = Modifier.size(14.dp)
@@ -1482,7 +1580,7 @@ fun AssistiveRoadmapDiagram() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SlateGrey50, RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -1499,8 +1597,8 @@ fun RoadmapStepCard(step: String, title: String, desc: String, color: Color) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .background(PureWhite, RoundedCornerShape(8.dp))
-            .border(1.dp, color.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+            .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
             .padding(8.dp)
     ) {
         Surface(
@@ -1509,13 +1607,13 @@ fun RoadmapStepCard(step: String, title: String, desc: String, color: Color) {
             modifier = Modifier.size(24.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Text(text = step, color = PureWhite, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(text = step, color = color.contrastingInk(), fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
         Spacer(modifier = Modifier.width(10.dp))
         Column {
-            Text(text = title, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SlateGrey900)
-            Text(text = desc, fontSize = 10.sp, color = SlateGrey500)
+            Text(text = title, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text(text = desc, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -1605,7 +1703,7 @@ fun AssistiveBudgetTabsComparison() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SlateGrey50, RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -1613,7 +1711,7 @@ fun AssistiveBudgetTabsComparison() {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(PureWhite, RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
                 .padding(4.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -1654,7 +1752,7 @@ fun TabBadge(title: String, isSelected: Boolean, color: Color) {
             text = title,
             fontSize = 9.sp,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-            color = if (isSelected) PureWhite else SlateGrey600,
+            color = if (isSelected) color.contrastingInk() else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
         )
     }
@@ -1662,27 +1760,29 @@ fun TabBadge(title: String, isSelected: Boolean, color: Color) {
 
 @Composable
 fun ComparisonRow(tabName: String, role: String, feature: String, color: Color) {
+    val financeColors = LocalFinanceColors.current
+    val readableColor = if (financeColors.isDark) color.ensureDarkSurfaceReadable() else color
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(PureWhite, RoundedCornerShape(8.dp))
-            .border(1.dp, color.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+            .border(1.dp, readableColor.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
             .padding(8.dp),
         verticalAlignment = Alignment.Top
     ) {
-        Surface(color = color.copy(alpha = 0.15f), shape = RoundedCornerShape(4.dp)) {
+        Surface(color = readableColor.copy(alpha = 0.16f), shape = RoundedCornerShape(4.dp)) {
             Text(
                 text = tabName,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                color = color,
+                color = readableColor,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
         Column {
-            Text(text = role, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = SlateGrey500)
-            Text(text = feature, fontSize = 10.sp, color = SlateGrey800)
+            Text(text = role, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(text = feature, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -1731,10 +1831,11 @@ fun AssistiveMilestoneGraphic() {
 
 @Composable
 fun AssistiveJournalGraphic() {
+    val financeColors = LocalFinanceColors.current
     Surface(
-        color = SlateGrey50,
+        color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, SlateGrey300),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -1743,24 +1844,24 @@ fun AssistiveJournalGraphic() {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Reflection & Due Date Reminders", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SlateGrey900)
-                Surface(color = WarningAmber.copy(alpha = 0.2f), shape = RoundedCornerShape(4.dp)) {
-                    Text("Due in 3 Days", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = GracedGold, modifier = Modifier.padding(4.dp))
+                Text("Reflection & Due Date Reminders", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Surface(color = financeColors.warningContainer, shape = RoundedCornerShape(4.dp)) {
+                    Text("Due in 3 Days", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = financeColors.warning, modifier = Modifier.padding(4.dp))
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 "\"Reviewed monthly dining expenditure. Cooked at home 4 times this week, saved $85 towards emergency fund!\"",
                 fontSize = 11.sp,
-                color = SlateGrey700
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Surface(color = PaleGreenContainer, shape = RoundedCornerShape(4.dp)) {
-                    Text("#SmartHabit", fontSize = 9.sp, color = ForestGreenPrimary, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(4.dp)) {
+                    Text("#SmartHabit", fontSize = 9.sp, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
                 }
-                Surface(color = NavyLightContainer, shape = RoundedCornerShape(4.dp)) {
-                    Text("#MilestoneBoost", fontSize = 9.sp, color = NavyPrimary, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(4.dp)) {
+                    Text("#MilestoneBoost", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
                 }
             }
         }
@@ -1770,22 +1871,22 @@ fun AssistiveJournalGraphic() {
 @Composable
 fun AssistiveAiAdvisoryGraphic() {
     Surface(
-        color = PaleGreenContainer,
+        color = MaterialTheme.colorScheme.primaryContainer,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, ForestGreenLight.copy(alpha = 0.4f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("AI Advisory Audit Engine", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ForestGreenPrimary)
+                Text("AI Advisory Audit Engine", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 "Detected: Subscription overhead is 14% higher than your 50/30/20 target. Canceling 2 dormant streaming services could save ~$38/month.",
                 fontSize = 11.sp,
-                color = SlateGrey800
+                color = MaterialTheme.colorScheme.onPrimaryContainer
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(
@@ -1793,7 +1894,7 @@ fun AssistiveAiAdvisoryGraphic() {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Potential Impact: +$456/year", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ForestGreenPrimary)
+                Text("Potential Impact: +$456/year", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 Surface(color = ForestGreenPrimary, shape = RoundedCornerShape(6.dp)) {
                     Text("Apply to Budget", fontSize = 9.sp, color = PureWhite, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                 }
@@ -1863,7 +1964,7 @@ fun FlowStepBadge(step: String, label: String, color: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(shape = CircleShape, color = color, modifier = Modifier.size(26.dp)) {
             Box(contentAlignment = Alignment.Center) {
-                Text(text = step, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+                Text(text = step, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = color.contrastingInk())
             }
         }
         Spacer(modifier = Modifier.height(2.dp))
@@ -1875,20 +1976,52 @@ fun FlowStepBadge(step: String, label: String, color: Color) {
 fun HelpSectionItem(
     stepNumber: String,
     title: String,
-    content: String
+    content: String,
+    initialExpanded: Boolean = true,
+    highlighted: Boolean = false,
+    sectionId: String? = null
 ) {
+    val animationsEnabled = LocalAnimationsEnabled.current
+    var expanded by remember(sectionId, initialExpanded, highlighted) {
+        mutableStateOf(initialExpanded || highlighted)
+    }
+
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth()
+        colors = CardDefaults.cardColors(
+            containerColor = if (highlighted) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (highlighted) 3.dp else 1.dp),
+        border = BorderStroke(
+            width = if (highlighted) 2.dp else 1.dp,
+            color = if (highlighted) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .let { mod -> if (sectionId != null) mod.testTag("help_section_$sectionId") else mod }
+            .animateContentSize(animationSpec = if (animationsEnabled) tween(220) else snap())
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Surface(
                     shape = CircleShape,
-                    color = ForestGreenPrimary.copy(alpha = 0.15f),
+                    color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.size(24.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -1896,7 +2029,7 @@ fun HelpSectionItem(
                             text = stepNumber,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = ForestGreenPrimary
+                            color = if (highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
@@ -1905,16 +2038,608 @@ fun HelpSectionItem(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                if (highlighted) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primary
+                    ) {
+                        Text(
+                            text = "MATCHED",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) "Collapse section" else "Expand section",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            if (expanded) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = content,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 18.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandableHowToCard(
+    title: String,
+    titleColor: Color,
+    borderColor: Color? = null,
+    badgeContent: (@Composable () -> Unit)? = null,
+    initialExpanded: Boolean = true,
+    highlighted: Boolean = false,
+    sectionId: String? = null,
+    body: @Composable ColumnScope.() -> Unit
+) {
+    val animationsEnabled = LocalAnimationsEnabled.current
+    var expanded by remember(sectionId, initialExpanded, highlighted) {
+        mutableStateOf(initialExpanded || highlighted)
+    }
+
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (highlighted) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (highlighted) 4.dp else 2.dp),
+        border = when {
+            highlighted -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+            borderColor != null -> BorderStroke(1.dp, borderColor)
+            else -> null
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .let { mod -> if (sectionId != null) mod.testTag("help_section_$sectionId") else mod }
+            .animateContentSize(animationSpec = if (animationsEnabled) tween(220) else snap())
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (badgeContent != null) {
+                    badgeContent()
+                    Spacer(modifier = Modifier.width(10.dp))
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = titleColor,
+                    modifier = Modifier.weight(1f)
+                )
+                if (highlighted) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primary
+                    ) {
+                        Text(
+                            text = "MATCHED",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) "Collapse guide" else "Expand guide",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            if (expanded) {
+                Spacer(modifier = Modifier.height(10.dp))
+                body()
+            }
+        }
+    }
+}
+
+private fun LazyListScope.getStartedTopicItems(targetSection: String?) {
+    item {
+        AssistiveSectionCard(
+            title = "Assistive Visual: App Architecture Roadmap",
+            icon = Icons.Default.Map
+        ) {
+            AssistiveRoadmapDiagram()
+        }
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "1",
+            title = "What is GFinance?",
+            content = "GFinance is a Unified Wealth & Lifestyle Mastery application engineered to bridge the gap between daily transactions, strategic income allocation frameworks (like 50/30/20), milestone goals, mindfulness journaling, and algorithmic AI advisory.",
+            initialExpanded = targetSection == null,
+            highlighted = false,
+            sectionId = "what_is_gfinance"
+        )
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "2",
+            title = "First Steps to Complete",
+            content = "1. Navigate to Settings -> Multi-currency: Set your primary base currency (e.g. USD $, EUR €, KES, UGX).\n" +
+                "2. Navigate to Dashboard -> Accounts tab: Review or customize Cash, Bank, Mobile Money, and Savings accounts.\n" +
+                "3. Navigate to Budget -> Income Evaluator: Select an allocation framework (e.g. 50% Needs, 30% Wants, 20% Savings).\n" +
+                "4. Tap the '+' Floating Action Button (FAB) at any time to record your first income or expense.",
+            initialExpanded = targetSection == null || targetSection == "onboarding",
+            highlighted = targetSection == "onboarding",
+            sectionId = "onboarding"
+        )
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "3",
+            title = "Navigation Bar Guide",
+            content = "• Dashboard: Overview of total net balance, liquidity cards, unified wealth meter, cash flow chart, and quick actions.\n" +
+                "• Records: Comprehensive transactions ledger with date filtering and search.\n" +
+                "• Budgets: Three top tabs (Visual Evaluator, Income Evaluator, Budget Limits) for full financial evaluation.\n" +
+                "• Milestones: Goal savings targets, linked accounts, progress percentages, and habit streaks.\n" +
+                "• Journal: Financial diary, emotional spending logs, reflection tags, and bill reminders.\n" +
+                "• AI Advisory: Automated financial audit engine analyzing your leaks and suggesting optimizations.\n" +
+                "• Settings: Multi-currency converter, theme options, security, and daily entry reminders.",
+            initialExpanded = targetSection == null,
+            highlighted = false,
+            sectionId = "navigation_guide"
+        )
+    }
+}
+
+private fun LazyListScope.dashboardTopicItems(targetSection: String?) {
+    item {
+        AssistiveSectionCard(
+            title = "Assistive Visual: Dashboard Anatomy & Key Callouts",
+            icon = Icons.Default.ViewQuilt
+        ) {
+            AssistiveDashboardMockup()
+        }
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "1",
+            title = "Net Liquidity & Multi-Account Cards",
+            content = "Displays your total consolidated wealth across all liquid channels:\n" +
+                "• Cash on Hand: Physical cash balances.\n" +
+                "• Bank Accounts: Checking, payroll, and current accounts.\n" +
+                "• Mobile Money: M-Pesa, Airtel Money, or digital wallets.\n" +
+                "• Savings & Investments: High-yield savings, emergency reserves.\n" +
+                "• Credit & Liabilities: Outstanding credit card or borrowed obligations.",
+            initialExpanded = targetSection == null || targetSection == "net_balance",
+            highlighted = targetSection == "net_balance",
+            sectionId = "net_balance"
+        )
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "2",
+            title = "Unified Wealth Meter & Financial Health Score",
+            content = "The gauge in the middle evaluates your monthly health score from 0 to 100 based on:\n" +
+                "• Savings Ratio: Total savings relative to total income.\n" +
+                "• Budget Discipline: Adherence to budget limits without exceeding warning thresholds.\n" +
+                "• Cash Flow Trend: Positive net cash flow increases the index to 'Optimal' or 'Mastery'.",
+            initialExpanded = targetSection == null || targetSection == "wealth_meter",
+            highlighted = targetSection == "wealth_meter",
+            sectionId = "wealth_meter"
+        )
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "3",
+            title = "Quick Actions & Customizable Widgets",
+            content = "• Add Entry (+): Opens the comprehensive classified entry dialog to record income, expense, or transfer.\n" +
+                "• Fast Evaluation: Quickly navigates to the Visual Evaluator.\n" +
+                "• Tune Icon (Top Right): Customize which cards appear on your dashboard (show/hide cloud sync status, wealth meter, visual distribution bar, or quick actions).",
+            initialExpanded = targetSection == null || targetSection == "customize_dashboard",
+            highlighted = targetSection == "customize_dashboard",
+            sectionId = "customize_dashboard"
+        )
+    }
+}
+
+private fun LazyListScope.budgetTopicItems(targetSection: String?) {
+    item {
+        AssistiveSectionCard(
+            title = "Assistive Visual: The Three Budget Tabs",
+            icon = Icons.Default.CompareArrows
+        ) {
+            AssistiveBudgetTabsComparison()
+        }
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "1",
+            title = "Tab 1: Visual Evaluator (Default Screen)",
+            content = "When you tap the Budget tab, it defaults to the Visual Evaluator.\n" +
+                "• Visual Financial Distribution Bar: Real-time proportion bar illustrating where money flowed (Housing, Food, Transport, Savings, Leisure).\n" +
+                "• Key Metrics: Total spent, remaining surplus, average daily burn rate, and projected end-of-month balance.\n" +
+                "• Interactive Breakdown: Tap on any category to view individual transaction contributions.",
+            initialExpanded = targetSection == null || targetSection == "visual_evaluator",
+            highlighted = targetSection == "visual_evaluator",
+            sectionId = "visual_evaluator"
+        )
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "2",
+            title = "Tab 2: Income Evaluator",
+            content = "The core engine for strategic wealth planning. Swipe right or tap the top tab:\n" +
+                "• Base Revenue: Evaluates your revenue dynamically from recorded income entries, or lets you choose manual presets ($1,000, $2,000, $5,000, $10,000, etc.).\n" +
+                "• Allocation Frameworks: Pick proven strategies:\n" +
+                "   - 50/30/20 Rule: 50% Needs, 30% Wants, 20% Savings.\n" +
+                "   - 70/20/10 Rule: 70% Living, 20% Savings/Investments, 10% Debt/Giving.\n" +
+                "   - 80/20 Rule: 80% Living, 20% Savings.\n" +
+                "   - Custom Pillar Rules: Build your own bespoke financial allocation pillars.\n" +
+                "• Sync to Budget Groups: Automatically push strategic pillar amounts directly into your category budget limits.",
+            initialExpanded = targetSection == null || targetSection == "income_evaluator",
+            highlighted = targetSection == "income_evaluator",
+            sectionId = "income_evaluator"
+        )
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "3",
+            title = "Tab 3: Budget Limits",
+            content = "Set hard and soft spending ceilings on each expense category:\n" +
+                "• Safe Zone (Green <80%): You are well within your planned expenditure.\n" +
+                "• Warning Zone (Amber 80%–100%): You are approaching the limit; cautionary alerts appear.\n" +
+                "• Exceeded Zone (Red >100%): Budget breached; dynamic notifications prompt corrective action.",
+            initialExpanded = targetSection == null || targetSection == "budget_limits",
+            highlighted = targetSection == "budget_limits",
+            sectionId = "budget_limits"
+        )
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "4",
+            title = "How to Evaluate Your Finances in 4 Steps",
+            content = "1. Open Visual Evaluator: Inspect the Distribution Bar to see which categories consume the largest share.\n" +
+                "2. Switch to Income Evaluator: Align your income with a recognized framework (e.g. 50/30/20) and check if your actual spending fits inside the Needs/Wants buckets.\n" +
+                "3. Check Budget Limits: Note any amber or red categories, and adjust habits before month end.\n" +
+                "4. Review AI Advisory: View algorithmically detected anomalies and leakages.",
+            initialExpanded = targetSection == null,
+            highlighted = false,
+            sectionId = "evaluate_4_steps"
+        )
+    }
+}
+
+private fun LazyListScope.milestonesTopicItems(targetSection: String?) {
+    item {
+        AssistiveSectionCard(
+            title = "Assistive Visual: Milestone Goal & Habit Tracker",
+            icon = Icons.Default.Flag
+        ) {
+            AssistiveMilestoneGraphic()
+        }
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "1",
+            title = "Financial Goals & Target Tracking",
+            content = "Set measurable financial goals:\n" +
+                "• Short Term: Emergency Fund ($1,000), Vacation, Laptop.\n" +
+                "• Medium Term: Car Down Payment, Wedding, Debt Snowball payoff.\n" +
+                "• Long Term: House Mortgage Down Payment, Retirement corpus.\n" +
+                "Each goal tracks target amount, current saved amount, target date, and computes daily saving requirements.",
+            initialExpanded = targetSection == null || targetSection == "goal_tracker",
+            highlighted = targetSection == "goal_tracker",
+            sectionId = "goal_tracker"
+        )
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "2",
+            title = "Financial Habit Disciplines",
+            content = "Wealth is built through daily consistency:\n" +
+                "• Track micro-habits like 'Log every expense daily', 'No impulse takeout today', 'Transfer $10 to savings'.\n" +
+                "• Maintain streaks to cultivate financial mindfulness.",
+            initialExpanded = targetSection == null || targetSection == "habits",
+            highlighted = targetSection == "habits",
+            sectionId = "habits"
+        )
+    }
+}
+
+private fun LazyListScope.journalTopicItems(targetSection: String?) {
+    item {
+        AssistiveSectionCard(
+            title = "Assistive Visual: Financial Journal & Reminders",
+            icon = Icons.Default.Book
+        ) {
+            AssistiveJournalGraphic()
+        }
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "1",
+            title = "Mindful Financial Diary",
+            content = "Log the emotional context behind your financial moves:\n" +
+                "• Emotional Triggers: Identify stress spending, celebration purchases, or peer-pressure expenses.\n" +
+                "• Tags & Wins: Tag entries with #SmartChoice, #ImpulseResisted, #LessonLearned.\n" +
+                "• Reflection Notes: Write weekly or monthly takeaways on what worked well.",
+            initialExpanded = targetSection == null || targetSection == "reflections",
+            highlighted = targetSection == "reflections",
+            sectionId = "reflections"
+        )
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "2",
+            title = "Bill & Due-Date Reminders",
+            content = "Prevent late fees and preserve credit scores:\n" +
+                "• Add reminders for rent, utilities, credit card statements, and loan installments.\n" +
+                "• Visual badges show 'Due Soon' and 'Overdue' statuses.",
+            initialExpanded = targetSection == null || targetSection == "reminders",
+            highlighted = targetSection == "reminders",
+            sectionId = "reminders"
+        )
+    }
+}
+
+private fun LazyListScope.aiAdvisoryTopicItems(targetSection: String?) {
+    item {
+        AssistiveSectionCard(
+            title = "Assistive Visual: AI Audit Engine",
+            icon = Icons.Default.AutoAwesome
+        ) {
+            AssistiveAiAdvisoryGraphic()
+        }
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "1",
+            title = "How AI Advisory Analyzes Your Finances",
+            content = "The engine compares your recorded transactions against your selected Income Evaluator framework and Budget Limits:\n" +
+                "• Spending Leak Detection: Identifies recurring small expenses that balloon over the month.\n" +
+                "• Framework Drift: Flags when 'Wants' exceed your 30% guideline.\n" +
+                "• Surplus Allocation: Suggests how to route surplus income toward your top Milestone goals.",
+            initialExpanded = targetSection == null || targetSection == "ai_insights",
+            highlighted = targetSection == "ai_insights",
+            sectionId = "ai_insights"
+        )
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "2",
+            title = "Actionable Recommendations",
+            content = "Each advisory card provides:\n" +
+                "• Severity Level: Optimization (Green), Caution (Amber), Alert (Red).\n" +
+                "• Estimated Savings: Quantified monthly impact.\n" +
+                "• Action Buttons: Direct links to adjust budget caps or transfer funds.",
+            initialExpanded = targetSection == null,
+            highlighted = false,
+            sectionId = "ai_recommendations"
+        )
+    }
+}
+
+private fun LazyListScope.settingsTopicItems(targetSection: String?) {
+    item {
+        AssistiveSectionCard(
+            title = "Assistive Visual: Cloud Sync & Data Security",
+            icon = Icons.Default.CloudSync
+        ) {
+            AssistiveSettingsGraphic()
+        }
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "1",
+            title = "App Mode & Personalization",
+            content = "Tailor your user experience:\n" +
+                "• Learner Mode: Includes comprehensive financial definitions, tips, and step guides.\n" +
+                "• Pro Mode: Compact, high-density professional dashboard for fast bookkeeping.",
+            initialExpanded = targetSection == null,
+            highlighted = false,
+            sectionId = "app_mode"
+        )
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "2",
+            title = "Multi-Currency & Conversion",
+            content = "• Change base display currency ($ USD, € EUR, £ GBP, KES, UGX, INR, CAD, etc.).\n" +
+                "• Manage custom exchange rates for foreign currency spending.",
+            initialExpanded = targetSection == null || targetSection == "currency_setup",
+            highlighted = targetSection == "currency_setup",
+            sectionId = "currency_setup"
+        )
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "3",
+            title = "Daily Entry Reminders",
+            content = "• Configure scheduled alerts to never forget to record daily transactions.\n" +
+                "• Smart quiet mode automatically pauses reminders once entries have been made.",
+            initialExpanded = targetSection == null,
+            highlighted = false,
+            sectionId = "daily_reminders"
+        )
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "4",
+            title = "Language Settings & Option 2: Swahili (Kiswahili)",
+            content = "Tailor the app language to your preference:\n" +
+                "• Option 1: English (Default system language).\n" +
+                "• Option 2: Swahili (Kiswahili) - fully localized for East Africa.\n" +
+                "• Followed by French, Spanish, Arabic, German, Portuguese, Hindi, and Chinese.\n" +
+                "• Includes a comprehensive financial glossary translating key terms like Mapato, Matumizi, Bajeti, Malengo & Shajara.",
+            initialExpanded = targetSection == null || targetSection == "language_settings",
+            highlighted = targetSection == "language_settings",
+            sectionId = "language_settings"
+        )
+    }
+}
+
+private fun LazyListScope.howToTopicItems(targetSection: String?) {
+    item {
+        AssistiveSectionCard(
+            title = "Assistive Visual: Step-by-Step Entry Flow",
+            icon = Icons.Default.PlaylistAddCheck
+        ) {
+            AssistiveHowToEntryFlowDiagram()
+        }
+    }
+    // Index 2: Action 1 - enter_entry
+    item {
+        ExpandableHowToCard(
+            title = "HOW TO ENTER A NEW ENTRY (EXPENSE OR INCOME)",
+            titleColor = MaterialTheme.colorScheme.primary,
+            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+            badgeContent = {
+                Surface(
+                    shape = CircleShape,
+                    color = ForestGreenPrimary,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Add, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
+                    }
+                }
+            },
+            initialExpanded = targetSection == null || targetSection == "enter_entry",
+            highlighted = targetSection == "enter_entry",
+            sectionId = "enter_entry"
+        ) {
             Text(
-                text = content,
+                text = "Follow these precise steps whenever you spend or receive money:",
                 style = MaterialTheme.typography.bodySmall,
-                color = SlateGrey700,
-                lineHeight = 18.sp
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            HowToStepRow(step = "Step 1", title = "Tap the '+' FAB Button", description = "Locate the emerald circular '+' button at the bottom-right corner of the screen, or tap 'Quick Add' on the Dashboard.")
+            HowToStepRow(step = "Step 2", title = "Select Entry Type", description = "Toggle between 'Expense' (Red), 'Income' (Blue), or 'Transfer' (Navy) at the top of the dialog.")
+            HowToStepRow(step = "Step 3", title = "Enter Amount & Title", description = "Use the built-in clean financial keypad to punch in the exact amount (e.g. 45.00). Type a brief title (e.g. 'Grocery Shopping' or 'Freelance Payment').")
+            HowToStepRow(step = "Step 4", title = "Choose Category & Account", description = "Pick an appropriate category (e.g. Food & Dining, Utilities, Housing, Salary). Select the account debited or credited (Cash, Bank, Mobile Money).")
+            HowToStepRow(step = "Step 5", title = "Optional Notes, Date & Tags", description = "Add optional notes, assign to a subcategory, or choose a custom transaction date if logging a past receipt.")
+            HowToStepRow(step = "Step 6", title = "Tap 'Save Entry'", description = "Hit the emerald 'Save Entry' button. The app immediately updates your Net Balance, Visual Evaluator, Budget Limits, and Cash Flow trends!")
+        }
+    }
+    // Index 3: Action 2 - evaluate_finances
+    item {
+        val financeColors = LocalFinanceColors.current
+        ExpandableHowToCard(
+            title = "HOW TO EVALUATE YOUR FINANCES",
+            titleColor = financeColors.warning,
+            borderColor = financeColors.warning.copy(alpha = 0.35f),
+            badgeContent = {
+                Surface(
+                    shape = CircleShape,
+                    color = GracedGold,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.QueryStats, contentDescription = null, tint = GracedGold.contrastingInk(), modifier = Modifier.size(20.dp))
+                    }
+                }
+            },
+            initialExpanded = targetSection == null || targetSection == "evaluate_finances",
+            highlighted = targetSection == "evaluate_finances",
+            sectionId = "evaluate_finances"
+        ) {
+            HowToStepRow(step = "Step 1", title = "Open the Budget Tab", description = "Tap 'Budgets' on the bottom navigation bar. It opens straight into the Visual Evaluator by default.")
+            HowToStepRow(step = "Step 2", title = "Inspect Visual Distribution Bar", description = "Look at the colorful distribution bar: are essential Needs taking more than 50%? Are Wants expanding excessively?")
+            HowToStepRow(step = "Step 3", title = "Swipe Left to Income Evaluator", description = "Review your revenue allocation. Compare actual monthly spending against the 50/30/20 or 70/20/10 strategic targets. Use manual presets if your income fluctuates.")
+            HowToStepRow(step = "Step 4", title = "Swipe to Budget Limits", description = "Check if any category progress bar turned Amber (warning) or Red (exceeded). Rebalance your discretionary budget accordingly.")
+            HowToStepRow(step = "Step 5", title = "Consult AI Advisory", description = "Open AI Advisory to see algorithmic recommendations for reducing overhead and increasing monthly savings.")
+        }
+    }
+    // Index 4: Action 3 - Budget limits
+    item {
+        ExpandableHowToCard(
+            title = "HOW TO SET AND EDIT BUDGET LIMITS",
+            titleColor = MaterialTheme.colorScheme.secondary,
+            initialExpanded = targetSection == null,
+            highlighted = false,
+            sectionId = "set_budget_limits"
+        ) {
+            HowToStepRow(step = "1", title = "Go to Budget -> Budget Limits", description = "Swipe to the 3rd tab 'Budget Limits'.")
+            HowToStepRow(step = "2", title = "Tap 'Set Category Limit'", description = "Choose the category (e.g. Dining Out) and enter your monthly ceiling.")
+            HowToStepRow(step = "3", title = "Monitor Progress", description = "The bar will stay green until 80%, turns amber at 80%-100%, and warns with red if exceeded.")
+        }
+    }
+    // Index 5: Action 4 - Create Milestone
+    item {
+        ExpandableHowToCard(
+            title = "HOW TO CREATE A MILESTONE GOAL",
+            titleColor = MaterialTheme.colorScheme.primary,
+            initialExpanded = targetSection == null,
+            highlighted = false,
+            sectionId = "create_milestone"
+        ) {
+            HowToStepRow(step = "1", title = "Navigate to Milestones", description = "Select Milestones from the bottom navigation bar.")
+            HowToStepRow(step = "2", title = "Tap 'Add Milestone'", description = "Set title, target amount (e.g. $5,000 for Emergency Fund), deadline date, and category icon.")
+            HowToStepRow(step = "3", title = "Fund the Goal", description = "Tap 'Deposit' on the goal card to allocate savings directly from your accounts.")
+        }
+    }
+    // Index 6: Daily Reminders
+    item {
+        ExpandableHowToCard(
+            title = "HOW TO SET DAILY ENTRY REMINDERS",
+            titleColor = MaterialTheme.colorScheme.onSurface,
+            initialExpanded = targetSection == null,
+            highlighted = false,
+            sectionId = "set_daily_reminders"
+        ) {
+            HowToStepRow(step = "1", title = "Go to Settings", description = "Tap Settings on the bottom navigation bar.")
+            HowToStepRow(step = "2", title = "Select Daily Entry Reminders", description = "Turn on reminders and choose your desired evening or morning notification time.")
+            HowToStepRow(step = "3", title = "Choose Frequency & Preferences", description = "Select daily, weekdays, or smart quiet mode when entries are already logged.")
+        }
+    }
+    // Index 7: Action 5 - change_language
+    item {
+        ExpandableHowToCard(
+            title = "HOW TO CHANGE LANGUAGE (OPTION 2: SWAHILI)",
+            titleColor = MaterialTheme.colorScheme.onSurface,
+            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+            badgeContent = {
+                Surface(
+                    shape = CircleShape,
+                    color = ForestGreenPrimary,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("5", color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+            },
+            initialExpanded = targetSection == null || targetSection == "change_language",
+            highlighted = targetSection == "change_language",
+            sectionId = "change_language"
+        ) {
+            HowToStepRow(step = "1", title = "Open Settings", description = "Tap 'Settings' on the bottom navigation bar.")
+            HowToStepRow(step = "2", title = "Select Language Settings", description = "Tap 'Language Settings' (Option 2: Swahili & other languages).")
+            HowToStepRow(step = "3", title = "Choose Swahili (Option 2)", description = "Tap on 'Swahili (Kiswahili)' or any other desired language. It activates instantly with toast feedback.")
+            HowToStepRow(step = "4", title = "Explore Financial Terms", description = "View the 'Financial Terms & Glossary' tab to see translations for Mapato, Matumizi, Bajeti and Shajara.")
         }
     }
 }
@@ -1933,14 +2658,14 @@ fun HowToStepRow(
     ) {
         Surface(
             shape = RoundedCornerShape(6.dp),
-            color = ForestGreenPrimary.copy(alpha = 0.15f),
+            color = MaterialTheme.colorScheme.primaryContainer,
             modifier = Modifier.widthIn(min = 52.dp)
         ) {
             Text(
                 text = step,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                color = ForestGreenPrimary,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)
             )
@@ -1951,13 +2676,13 @@ fun HowToStepRow(
                 text = title,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = SlateGrey900
+                color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = description,
                 fontSize = 11.sp,
-                color = SlateGrey600,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 16.sp
             )
         }

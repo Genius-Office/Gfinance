@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -55,6 +58,17 @@ fun MilestoneGoalCard(
     modifier: Modifier = Modifier
 ) {
     var showDropdownMenu by remember { mutableStateOf(false) }
+    val animationsEnabled = LocalAnimationsEnabled.current
+
+    val rawProgressFraction = if (goal.targetAmount > 0) {
+        (goal.currentAmount / goal.targetAmount).toFloat().coerceIn(0f, 1f)
+    } else 0f
+
+    val animatedProgressFraction by animateFloatAsState(
+        targetValue = rawProgressFraction,
+        animationSpec = if (animationsEnabled) tween(durationMillis = 600, easing = FastOutSlowInEasing) else tween(0),
+        label = "goal_progress_${goal.id}"
+    )
 
     val pct = if (goal.targetAmount > 0) {
         ((goal.currentAmount / goal.targetAmount) * 100).toInt().coerceIn(0, 999)
@@ -81,8 +95,8 @@ fun MilestoneGoalCard(
 
     val (statusText, statusColor) = when {
         goal.isAchieved || goal.currentAmount >= goal.targetAmount -> "Completed" to GoalMintAccent
-        daysRemaining < 0 -> "Behind" to ExpenseRed
-        daysRemaining in 0..14 && pct < 80 -> "Attention" to WarningAmber
+        daysRemaining < 0 -> "Behind" to ExpenseRedDarkSurface
+        daysRemaining in 0..14 && pct < 80 -> "Attention" to WarningAmberLightText
         else -> "On Track" to GoalMintAccent
     }
 
@@ -243,14 +257,14 @@ fun MilestoneGoalCard(
                                     }
                                 },
                                 modifier = Modifier
-                                    .size(24.dp)
+                                    .size(40.dp)
                                     .testTag("goal_more_options_${goal.id}")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.MoreVert,
                                     contentDescription = "More Options",
                                     tint = GoalSlateMuted,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
 
@@ -264,7 +278,7 @@ fun MilestoneGoalCard(
                                         Icon(
                                             Icons.Default.TrackChanges,
                                             contentDescription = null,
-                                            tint = GoalMintAccent
+                                            tint = MaterialTheme.colorScheme.primary
                                         )
                                     },
                                     onClick = {
@@ -278,7 +292,7 @@ fun MilestoneGoalCard(
                                         Icon(
                                             Icons.Default.TrendingUp,
                                             contentDescription = null,
-                                            tint = GoalMintAccent
+                                            tint = MaterialTheme.colorScheme.primary
                                         )
                                     },
                                     onClick = {
@@ -293,7 +307,7 @@ fun MilestoneGoalCard(
                                             Icon(
                                                 Icons.Default.Edit,
                                                 contentDescription = null,
-                                                tint = NavyPrimary
+                                                tint = MaterialTheme.colorScheme.secondary
                                             )
                                         },
                                         onClick = {
@@ -309,7 +323,7 @@ fun MilestoneGoalCard(
                                             Icon(
                                                 Icons.Default.EditCalendar,
                                                 contentDescription = null,
-                                                tint = GoalMintAccent
+                                                tint = MaterialTheme.colorScheme.primary
                                             )
                                         },
                                         onClick = {
@@ -325,7 +339,7 @@ fun MilestoneGoalCard(
                                             Icon(
                                                 Icons.Default.Link,
                                                 contentDescription = null,
-                                                tint = GoalMintAccent
+                                                tint = MaterialTheme.colorScheme.primary
                                             )
                                         },
                                         onClick = {
@@ -341,7 +355,7 @@ fun MilestoneGoalCard(
                                             Icon(
                                                 Icons.Default.CheckCircle,
                                                 contentDescription = null,
-                                                tint = GoalMintAccent
+                                                tint = MaterialTheme.colorScheme.primary
                                             )
                                         },
                                         onClick = {
@@ -357,7 +371,7 @@ fun MilestoneGoalCard(
                                             Icon(
                                                 Icons.Default.Share,
                                                 contentDescription = null,
-                                                tint = GoalSlateMuted
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         },
                                         onClick = {
@@ -369,12 +383,12 @@ fun MilestoneGoalCard(
                                 if (onDeleteGoal != null) {
                                     HorizontalDivider()
                                     DropdownMenuItem(
-                                        text = { Text("Delete Goal", color = ExpenseRed) },
+                                        text = { Text("Delete Goal", color = MaterialTheme.colorScheme.error) },
                                         leadingIcon = {
                                             Icon(
                                                 Icons.Default.DeleteOutline,
                                                 contentDescription = null,
-                                                tint = ExpenseRed
+                                                tint = MaterialTheme.colorScheme.error
                                             )
                                         },
                                         onClick = {
@@ -531,12 +545,11 @@ fun MilestoneGoalCard(
                     .clip(RoundedCornerShape(3.dp))
                     .background(GoalTrackBg)
             ) {
-                val progressFraction = (pct / 100f).coerceIn(0f, 1f)
-                if (progressFraction > 0f) {
+                if (animatedProgressFraction > 0f) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .fillMaxWidth(progressFraction)
+                            .fillMaxWidth(animatedProgressFraction.coerceAtLeast(0.01f))
                             .clip(RoundedCornerShape(3.dp))
                             .background(GoalMintAccent)
                     )

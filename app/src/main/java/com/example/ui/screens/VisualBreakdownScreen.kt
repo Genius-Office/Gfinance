@@ -2,6 +2,12 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -23,6 +29,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -510,7 +518,7 @@ fun VisualBreakdownScreen(
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = Color(0xFF2A2A35),
-                                border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.5f)),
+                                border = BorderStroke(1.dp, MintAccent.copy(alpha = 0.55f)),
                                 modifier = Modifier
                                     .clickable { periodDropdownExpanded = true }
                                     .testTag("breakdown_period_dropdown_button")
@@ -522,7 +530,7 @@ fun VisualBreakdownScreen(
                                     Icon(
                                         Icons.Default.CalendarToday,
                                         contentDescription = null,
-                                        tint = ForestGreenPrimary,
+                                        tint = MintAccent,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -538,7 +546,7 @@ fun VisualBreakdownScreen(
                                     Icon(
                                         Icons.Default.ArrowDropDown,
                                         contentDescription = "Period Options Dropdown",
-                                        tint = ForestGreenPrimary,
+                                        tint = MintAccent,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -567,12 +575,12 @@ fun VisualBreakdownScreen(
                                             Text(
                                                 text = periodLabel,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (isSelected) ForestGreenPrimary else Color.Unspecified
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Unspecified
                                             )
                                         },
                                         leadingIcon = {
                                             if (isSelected) {
-                                                Icon(Icons.Default.Check, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(16.dp))
+                                                Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                             } else {
                                                 Spacer(modifier = Modifier.size(16.dp))
                                             }
@@ -613,14 +621,14 @@ fun VisualBreakdownScreen(
 
                     // Entries Count Badge on right
                     Surface(
-                        color = ForestGreenPrimary.copy(alpha = 0.2f),
+                        color = MintAccent.copy(alpha = 0.16f),
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
                             text = "${periodTransactions.size} Entries",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = ForestGreenLight,
+                            color = MintAccent,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                         )
                     }
@@ -654,7 +662,7 @@ fun VisualBreakdownScreen(
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = Color(0xFF2A2A35),
-                        border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.5f)),
+                        border = BorderStroke(1.dp, MintAccent.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("breakdown_custom_date_range_bar")
@@ -725,15 +733,15 @@ fun VisualBreakdownScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Icon(Icons.Default.CalendarToday, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(14.dp))
+                                        Icon(Icons.Default.CalendarToday, contentDescription = null, tint = MintAccent, modifier = Modifier.size(14.dp))
                                         Column {
-                                            Text("FIRST DATE", fontSize = 8.5.sp, color = Color(0xFF94A3B8), fontWeight = FontWeight.Bold)
+                                            Text("FIRST DATE", fontSize = 8.5.sp, color = SlateGrey400, fontWeight = FontWeight.Bold)
                                             Text(startStr, fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
 
-                                Icon(Icons.Default.ArrowForward, contentDescription = null, tint = Color(0xFF64748B), modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = SlateGrey400, modifier = Modifier.size(16.dp))
 
                                 // End date picker trigger
                                 Surface(
@@ -770,9 +778,9 @@ fun VisualBreakdownScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Icon(Icons.Default.Event, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(14.dp))
+                                        Icon(Icons.Default.Event, contentDescription = null, tint = MintAccent, modifier = Modifier.size(14.dp))
                                         Column {
-                                            Text("END DATE", fontSize = 8.5.sp, color = Color(0xFF94A3B8), fontWeight = FontWeight.Bold)
+                                            Text("END DATE", fontSize = 8.5.sp, color = SlateGrey400, fontWeight = FontWeight.Bold)
                                             Text(endStr, fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
@@ -818,7 +826,7 @@ fun VisualBreakdownScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                Icons.Default.TrendingUp,
+                                Icons.AutoMirrored.Filled.TrendingUp,
                                 contentDescription = null,
                                 tint = if (selectedViewType == BreakdownViewType.INCOME) Color(0xFFA7F3D0) else Color.LightGray,
                                 modifier = Modifier.size(16.dp)
@@ -858,7 +866,7 @@ fun VisualBreakdownScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                Icons.Default.TrendingDown,
+                                Icons.AutoMirrored.Filled.TrendingDown,
                                 contentDescription = null,
                                 tint = if (selectedViewType == BreakdownViewType.EXPENSES) Color(0xFFFF8A80) else Color.LightGray,
                                 modifier = Modifier.size(16.dp)
@@ -1115,12 +1123,12 @@ fun VisualBreakdownScreen(
                             Text(
                                 text = "Net Balance",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.Gray,
+                                color = SlateGrey400,
                                 fontSize = 10.sp
                             )
                             Text(
                                 text = (if (netBalance >= 0) "+" else "") + CurrencyService.formatDisplayAmount(netBalance, baseCurrency, withSuffixSlashEquals = true),
-                                color = if (netBalance >= 0) Color(0xFF66BB6A) else Color(0xFFEF5350),
+                                color = if (netBalance >= 0) MintAccent else ExpenseRedDarkSurface,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.5.sp
                             )
@@ -1166,7 +1174,7 @@ fun VisualBreakdownScreen(
                             Icon(
                                 Icons.Default.PieChartOutline,
                                 contentDescription = null,
-                                tint = Color.Gray,
+                                tint = SlateGrey400,
                                 modifier = Modifier.size(48.dp)
                             )
                             Spacer(modifier = Modifier.height(8.dp))
@@ -1181,6 +1189,29 @@ fun VisualBreakdownScreen(
                             )
                         }
                     } else {
+                        val activeChartTotal = when (selectedViewType) {
+                            BreakdownViewType.INCOME -> totalIncome
+                            BreakdownViewType.EXPENSES -> totalExpenses
+                            BreakdownViewType.VISUAL_EVALUATOR -> {
+                                if (selectedEvaluatorGroup != null) {
+                                    evaluatedGroups.find {
+                                        it.group.name.equals(selectedEvaluatorGroup, ignoreCase = true)
+                                    }?.totalAmount ?: 0.0
+                                } else {
+                                    totalExpenses
+                                }
+                            }
+                        }
+                        val donutTotalLabel = CurrencyService.formatDisplayAmount(
+                            activeChartTotal,
+                            baseCurrency,
+                            withSuffixSlashEquals = false
+                        )
+                        val donutPeriodLabel = if (selectedViewType == BreakdownViewType.VISUAL_EVALUATOR && selectedEvaluatorGroup != null) {
+                            selectedEvaluatorGroup!!
+                        } else {
+                            periodDisplayString
+                        }
                         InteractiveLeaderPieChart(
                             slices = categoryTotals,
                             selectedCategory = selectedCategory,
@@ -1208,21 +1239,36 @@ fun VisualBreakdownScreen(
                                     }
                                 }
                             },
+                            centerTotalLabel = donutTotalLabel,
+                            centerPeriodLabel = donutPeriodLabel,
                             modifier = Modifier.fillMaxSize()
                         )
 
-                        // Floating Draggable Top-Left Popup (Curved / filleted corner rectangle with readable font size as requested in PDF Page 3)
-                        val activeSlice = categoryTotals.find { it.category == selectedCategory }
-                        if (activeSlice != null) {
+                        // Floating Draggable Top-Left Popup with smooth AnimatedVisibility & readable contrast
+                        val currentActiveSlice = categoryTotals.find { it.category == selectedCategory }
+                        var cachedPopupSlice by remember { mutableStateOf(currentActiveSlice) }
+                        LaunchedEffect(currentActiveSlice) {
+                            if (currentActiveSlice != null) cachedPopupSlice = currentActiveSlice
+                        }
+                        val animationsEnabled = LocalAnimationsEnabled.current
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = currentActiveSlice != null,
+                            enter = if (animationsEnabled) fadeIn() + scaleIn(initialScale = 0.88f) else fadeIn(tween(0)),
+                            exit = if (animationsEnabled) fadeOut() + scaleOut(targetScale = 0.88f) else fadeOut(tween(0)),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(start = 6.dp, top = 6.dp)
+                                .offset { IntOffset(popupOffsetX.roundToInt(), popupOffsetY.roundToInt()) }
+                        ) {
+                            val activeSlice = cachedPopupSlice ?: return@AnimatedVisibility
+                            val readableSliceAccent = activeSlice.color.ensureDarkSurfaceReadable()
+                            val detailsButtonInk = activeSlice.color.contrastingInk()
                             Surface(
                                 color = Color(0xFF1B1B22).copy(alpha = 0.96f),
                                 shape = RoundedCornerShape(12.dp),
                                 shadowElevation = 8.dp,
-                                border = androidx.compose.foundation.BorderStroke(1.5.dp, activeSlice.color),
+                                border = androidx.compose.foundation.BorderStroke(1.5.dp, readableSliceAccent),
                                 modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(start = 6.dp, top = 6.dp)
-                                    .offset { IntOffset(popupOffsetX.roundToInt(), popupOffsetY.roundToInt()) }
                                     .pointerInput(selectedCategory) {
                                         detectDragGestures { change, dragAmount ->
                                             change.consume()
@@ -1230,7 +1276,7 @@ fun VisualBreakdownScreen(
                                             popupOffsetY = (popupOffsetY + dragAmount.y).coerceIn(-10f, 220f)
                                         }
                                     }
-                                    .widthIn(min = 120.dp, max = 155.dp)
+                                    .widthIn(min = 125.dp, max = 160.dp)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -1249,7 +1295,7 @@ fun VisualBreakdownScreen(
                                             Icon(
                                                 Icons.Default.DragIndicator,
                                                 contentDescription = "Drag to float",
-                                                tint = Color.LightGray.copy(alpha = 0.8f),
+                                                tint = SlateGrey400,
                                                 modifier = Modifier.size(12.dp)
                                             )
                                             Spacer(modifier = Modifier.width(3.dp))
@@ -1266,12 +1312,12 @@ fun VisualBreakdownScreen(
                                         }
                                         IconButton(
                                             onClick = { selectedCategory = null },
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(22.dp)
                                         ) {
                                             Icon(
                                                 Icons.Default.Close,
                                                 contentDescription = "Close",
-                                                tint = Color.LightGray,
+                                                tint = SlateGrey300,
                                                 modifier = Modifier.size(14.dp)
                                             )
                                         }
@@ -1288,7 +1334,7 @@ fun VisualBreakdownScreen(
 
                                     Text(
                                         text = "${String.format(Locale.US, "%.1f", activeSlice.percentage)}%",
-                                        color = activeSlice.color,
+                                        color = readableSliceAccent,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -1298,17 +1344,21 @@ fun VisualBreakdownScreen(
                                     Button(
                                         onClick = { onSelectCategory(activeSlice.category) },
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = activeSlice.color),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = activeSlice.color,
+                                            contentColor = detailsButtonInk
+                                        ),
                                         shape = RoundedCornerShape(8.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(26.dp)
+                                            .height(28.dp)
                                     ) {
-                                        Text("Details", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text("Details", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = detailsButtonInk)
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Icon(
                                             Icons.AutoMirrored.Filled.ArrowForward,
                                             contentDescription = null,
+                                            tint = detailsButtonInk,
                                             modifier = Modifier.size(12.dp)
                                         )
                                     }
@@ -1324,9 +1374,10 @@ fun VisualBreakdownScreen(
                 if (selectedEvaluatorGroup == null) {
                     // All Groups Overview Cards
                     val sortedGroups = evaluatedGroups.sortedByDescending { it.percentageOfTotalExpenses }
-                    items(sortedGroups) { grpData ->
+                    items(sortedGroups, key = { it.group.name }) { grpData ->
                         val grpRankIdx = sortedGroups.indexOfFirst { it.group.name.equals(grpData.group.name, ignoreCase = true) }
                         val grpColor = if (grpRankIdx >= 0) ChartColorPalettes.getRankedExpenseColor(grpRankIdx) else parseHexColor(grpData.group.colorHex)
+                        val readableGrpColor = grpColor.ensureDarkSurfaceReadable()
                         Surface(
                             color = Color(0xFF272732),
                             shape = RoundedCornerShape(10.dp),
@@ -1344,14 +1395,19 @@ fun VisualBreakdownScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                    ) {
                                         Box(modifier = Modifier.size(10.dp).background(grpColor, CircleShape))
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = grpData.group.name,
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 13.5.sp
+                                            fontSize = 13.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
 
@@ -1369,10 +1425,10 @@ fun VisualBreakdownScreen(
                                         ) {
                                             Text(
                                                 text = "${grpData.percentageOfTotalExpenses.roundToInt()}%",
-                                                color = Color.White,
+                                                color = grpColor.contrastingInk(),
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
                                             )
                                         }
                                     }
@@ -1382,7 +1438,7 @@ fun VisualBreakdownScreen(
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = grpData.group.description,
-                                        color = Color.LightGray,
+                                        color = SlateGrey300,
                                         fontSize = 11.sp
                                     )
                                 }
@@ -1401,7 +1457,7 @@ fun VisualBreakdownScreen(
                                         } else {
                                             "No expenses logged in this group"
                                         },
-                                        color = Color.Gray,
+                                        color = SlateGrey400,
                                         fontSize = 10.5.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -1409,8 +1465,8 @@ fun VisualBreakdownScreen(
                                     )
 
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("View breakdown", color = grpColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = grpColor, modifier = Modifier.size(16.dp))
+                                        Text("View breakdown", color = readableGrpColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = readableGrpColor, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
@@ -1422,12 +1478,13 @@ fun VisualBreakdownScreen(
                     val grpRankIdx = evaluatedGroups.sortedByDescending { it.percentageOfTotalExpenses }
                         .indexOfFirst { it.group.name.equals(activeGrp?.group?.name, ignoreCase = true) }
                     val grpColor = if (grpRankIdx >= 0) ChartColorPalettes.getRankedExpenseColor(grpRankIdx) else parseHexColor(activeGrp?.group?.colorHex ?: "#FB8C00")
+                    val readableGrpColor = grpColor.ensureDarkSurfaceReadable()
 
                     item {
                         Surface(
                             color = Color(0xFF23232E),
                             shape = RoundedCornerShape(10.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, grpColor.copy(alpha = 0.5f)),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, readableGrpColor.copy(alpha = 0.55f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -1450,7 +1507,7 @@ fun VisualBreakdownScreen(
                                     }
                                     Text(
                                         text = "Total: ${CurrencyService.formatDisplayAmount(activeGrp?.totalAmount ?: 0.0, baseCurrency, withSuffixSlashEquals = true)} (${activeGrp?.percentageOfTotalExpenses?.roundToInt() ?: 0}% of all spending)",
-                                        color = Color.LightGray,
+                                        color = SlateGrey300,
                                         fontSize = 11.sp
                                     )
                                 }
@@ -1462,9 +1519,9 @@ fun VisualBreakdownScreen(
                                     },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
-                                    Icon(Icons.Default.ArrowBack, contentDescription = null, tint = grpColor, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = readableGrpColor, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("All Groups", color = grpColor, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("All Groups", color = readableGrpColor, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -1474,22 +1531,23 @@ fun VisualBreakdownScreen(
                     if (expenseItems.isEmpty()) {
                         item {
                             Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                                Text("No expenses logged in ${activeGrp?.group?.name} for $periodDisplayString", color = Color.Gray, fontSize = 12.sp)
+                                Text("No expenses logged in ${activeGrp?.group?.name} for $periodDisplayString", color = SlateGrey400, fontSize = 12.sp)
                             }
                         }
                     } else {
-                        items(expenseItems) { item ->
+                        items(expenseItems, key = { it.category }) { item ->
                             val isSelected = item.category == selectedCategory
                             val itemColor = categoryTotals.find { it.category.equals(item.category, ignoreCase = true) }?.color
                                 ?: run {
                                     val rankIdx = expenseItems.indexOfFirst { it.category.equals(item.category, ignoreCase = true) }
                                     if (rankIdx >= 0) ChartColorPalettes.getRankedExpenseColor(rankIdx) else ChartColorPalettes.getRankedExpenseColor(0)
                                 }
+                            val readableItemColor = itemColor.ensureDarkSurfaceReadable()
 
                             Surface(
                                 color = if (isSelected) Color(0xFF323240) else Color(0xFF272730),
                                 shape = RoundedCornerShape(10.dp),
-                                border = if (isSelected) androidx.compose.foundation.BorderStroke(1.5.dp, itemColor) else null,
+                                border = if (isSelected) androidx.compose.foundation.BorderStroke(1.5.dp, readableItemColor) else null,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
@@ -1512,7 +1570,7 @@ fun VisualBreakdownScreen(
                                             ) {
                                                 Text(
                                                     text = "${item.percentageOfGroup.roundToInt()}%",
-                                                    color = Color.White,
+                                                    color = itemColor.contrastingInk(),
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     textAlign = TextAlign.Center,
@@ -1531,7 +1589,7 @@ fun VisualBreakdownScreen(
                                                 )
                                                 Text(
                                                     text = "${item.transactionCount} entries  •  ${String.format(Locale.US, "%.1f", item.percentageOfTotalExpenses)}% of overall expenses",
-                                                    color = Color.Gray,
+                                                    color = SlateGrey400,
                                                     fontSize = 10.sp
                                                 )
                                             }
@@ -1547,12 +1605,12 @@ fun VisualBreakdownScreen(
                                             Spacer(modifier = Modifier.width(6.dp))
                                             IconButton(
                                                 onClick = { onSelectCategory(item.category) },
-                                                modifier = Modifier.size(24.dp)
+                                                modifier = Modifier.size(36.dp)
                                             ) {
                                                 Icon(
                                                     Icons.Default.ChevronRight,
                                                     contentDescription = "Inspect ${item.category}",
-                                                    tint = itemColor,
+                                                    tint = readableItemColor,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                             }
@@ -1567,7 +1625,7 @@ fun VisualBreakdownScreen(
                                             .fillMaxWidth()
                                             .height(4.dp)
                                             .clip(RoundedCornerShape(2.dp)),
-                                        color = itemColor,
+                                        color = readableItemColor,
                                         trackColor = Color(0xFF383848)
                                     )
                                 }
@@ -1577,12 +1635,13 @@ fun VisualBreakdownScreen(
                 }
             } else {
                 // Categories List (Income or Expenses)
-                items(categoryTotals) { slice ->
+                items(categoryTotals, key = { it.category }) { slice ->
                     val isSelected = slice.category == selectedCategory
+                    val readableSliceColor = slice.color.ensureDarkSurfaceReadable()
                     Surface(
                         color = if (isSelected) Color(0xFF323240) else Color(0xFF272730),
                         shape = RoundedCornerShape(10.dp),
-                        border = if (isSelected) androidx.compose.foundation.BorderStroke(1.5.dp, slice.color) else null,
+                        border = if (isSelected) androidx.compose.foundation.BorderStroke(1.5.dp, readableSliceColor) else null,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -1593,7 +1652,7 @@ fun VisualBreakdownScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1606,7 +1665,7 @@ fun VisualBreakdownScreen(
                                 ) {
                                     Text(
                                         text = "${slice.percentage.toInt()}%",
-                                        color = Color.White,
+                                        color = slice.color.contrastingInk(),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         textAlign = TextAlign.Center,
@@ -1632,15 +1691,15 @@ fun VisualBreakdownScreen(
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 IconButton(
                                     onClick = { onSelectCategory(slice.category) },
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(36.dp)
                                 ) {
                                     Icon(
                                         Icons.Default.ChevronRight,
                                         contentDescription = "Inspect ${slice.category}",
-                                        tint = slice.color,
+                                        tint = readableSliceColor,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -1781,10 +1840,13 @@ fun VisualBreakdownScreen(
                             selectedPeriodType = "Custom"
                             showCustomDateDialog = false
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ForestGreenPrimary,
+                            contentColor = PureWhite
+                        ),
                         modifier = Modifier.testTag("breakdown_confirm_custom_dates_button")
                     ) {
-                        Text("Apply Range", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Apply Range", color = PureWhite, fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
@@ -1797,26 +1859,96 @@ fun VisualBreakdownScreen(
     }
 }
 
+private data class LeaderLabelCandidate(
+    val slice: CategorySlice,
+    val leaderColor: Color,
+    val innerPoint: Offset,
+    val elbowX: Float,
+    val desiredY: Float,
+    val isRightSide: Boolean
+)
+
+private fun resolveVerticalLabelCollisions(
+    items: List<LeaderLabelCandidate>,
+    minY: Float,
+    maxY: Float,
+    minSpacingPx: Float
+): List<Pair<LeaderLabelCandidate, Float>> {
+    if (items.isEmpty()) return emptyList()
+    val sorted = items.sortedBy { it.desiredY }
+    val ys = FloatArray(sorted.size) { idx -> sorted[idx].desiredY.coerceIn(minY, maxY) }
+
+    // Pass 1: Top-down push to enforce minimum vertical spacing
+    for (i in 1 until ys.size) {
+        if (ys[i] < ys[i - 1] + minSpacingPx) {
+            ys[i] = ys[i - 1] + minSpacingPx
+        }
+    }
+
+    // Pass 2: Bottom-up clamp so bottom labels stay inside canvas bounds
+    if (ys.last() > maxY) {
+        ys[ys.lastIndex] = maxY
+        for (i in ys.lastIndex - 1 downTo 0) {
+            if (ys[i] > ys[i + 1] - minSpacingPx) {
+                ys[i] = ys[i + 1] - minSpacingPx
+            }
+        }
+    }
+
+    // Final top clamp if densely packed
+    if (ys.first() < minY) {
+        ys[0] = minY
+        for (i in 1 until ys.size) {
+            ys[i] = maxOf(ys[i], ys[i - 1] + minSpacingPx).coerceAtMost(maxY)
+        }
+    }
+
+    return sorted.mapIndexed { idx, candidate -> candidate to ys[idx] }
+}
+
 @Composable
 fun InteractiveLeaderPieChart(
     slices: List<CategorySlice>,
     selectedCategory: String?,
     onSelectSlice: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    centerTotalLabel: String = "",
+    centerPeriodLabel: String = ""
 ) {
+    val animationsEnabled = LocalAnimationsEnabled.current
+    var playSweep by remember(slices.size) { mutableStateOf(!animationsEnabled) }
+    LaunchedEffect(slices) {
+        playSweep = true
+    }
+    val sweepProgress by animateFloatAsState(
+        targetValue = if (playSweep) 1f else 0f,
+        animationSpec = if (animationsEnabled) tween(durationMillis = 650, easing = FastOutSlowInEasing) else tween(0),
+        label = "leader_pie_sweep"
+    )
+    val animatedExplosionDp by animateDpAsState(
+        targetValue = if (selectedCategory != null) 14.dp else 0.dp,
+        animationSpec = if (animationsEnabled) {
+            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+        } else {
+            tween(0)
+        },
+        label = "slice_pullout_dp"
+    )
+
     Canvas(
         modifier = modifier.pointerInput(slices) {
             detectTapGestures { tapOffset ->
                 val center = Offset(size.width / 2f, size.height / 2f)
                 val diameter = minOf(size.width, size.height) * 0.52f
                 val radius = diameter / 2f
+                val innerRadius = radius * 0.48f
 
                 val dx = tapOffset.x - center.x
                 val dy = tapOffset.y - center.y
                 val dist = hypot(dx, dy)
 
-                // Check if tap falls within pie chart bounds (with tolerance for explosion)
-                if (dist <= radius * 1.35f) {
+                // Check if tap falls within donut ring bounds (with tolerance for explosion)
+                if (dist >= innerRadius * 0.95f && dist <= radius * 1.35f) {
                     val angleFromTop = (Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat() + 450f) % 360f
 
                     var currentStartAngle = 0f
@@ -1834,20 +1966,24 @@ fun InteractiveLeaderPieChart(
     ) {
         val diameter = size.minDimension * 0.52f
         val radius = diameter / 2f
+        val innerRadius = radius * 0.48f
         val center = Offset(size.width / 2f, size.height / 2f)
 
         var startAngle = -90f
+        val leftCandidates = mutableListOf<LeaderLabelCandidate>()
+        val rightCandidates = mutableListOf<LeaderLabelCandidate>()
 
-        // Draw Slices with Explosion effect when selected
+        // Pass 1: Draw Slices with smooth spring Explosion & entry sweep animation
         slices.forEach { slice ->
-            val sweepAngle = (slice.percentage / 100f) * 360f
+            val rawSweep = (slice.percentage / 100f) * 360f
+            val sweepAngle = rawSweep * sweepProgress
             val isSelected = slice.category == selectedCategory
 
             if (sweepAngle > 0.5f) {
                 val midAngleRad = Math.toRadians((startAngle + sweepAngle / 2f).toDouble())
 
-                // Explosion offset
-                val explosionDist = if (isSelected) 14.dp.toPx() else 0f
+                // Animated explosion offset
+                val explosionDist = if (isSelected) animatedExplosionDp.toPx() else 0f
                 val offsetX = (explosionDist * cos(midAngleRad)).toFloat()
                 val offsetY = (explosionDist * sin(midAngleRad)).toFloat()
                 val sliceCenter = Offset(center.x + offsetX, center.y + offsetY)
@@ -1862,6 +1998,19 @@ fun InteractiveLeaderPieChart(
                     size = Size(diameter, diameter)
                 )
 
+                // Crisp 1.5dp separator stroke between slices
+                if (slices.size > 1 && !isSelected) {
+                    drawArc(
+                        color = Color(0xFF1E1E24),
+                        startAngle = startAngle,
+                        sweepAngle = sweepAngle,
+                        useCenter = true,
+                        topLeft = Offset(sliceCenter.x - radius, sliceCenter.y - radius),
+                        size = Size(diameter, diameter),
+                        style = Stroke(width = 1.5.dp.toPx())
+                    )
+                }
+
                 // If exploded, draw an outer accent highlight border
                 if (isSelected) {
                     drawArc(
@@ -1875,60 +2024,146 @@ fun InteractiveLeaderPieChart(
                     )
                 }
 
-                // Draw Leader Lines and Labels for significant slices when not selected
-                if (slice.percentage >= 1.5f && !isSelected) {
+                // Collect Leader Line candidates for collision-avoidance layout
+                if (sweepProgress > 0.85f && slice.percentage >= 1.5f && !isSelected) {
+                    val leaderColor = slice.color.ensureDarkSurfaceReadable()
                     val innerPoint = Offset(
-                        (center.x + radius * 0.85f * cos(midAngleRad)).toFloat(),
-                        (center.y + radius * 0.85f * sin(midAngleRad)).toFloat()
+                        (center.x + radius * 0.90f * cos(midAngleRad)).toFloat(),
+                        (center.y + radius * 0.90f * sin(midAngleRad)).toFloat()
                     )
                     val outerPoint = Offset(
-                        (center.x + (radius + 22.dp.toPx()) * cos(midAngleRad)).toFloat(),
-                        (center.y + (radius + 22.dp.toPx()) * sin(midAngleRad)).toFloat()
+                        (center.x + (radius + 20.dp.toPx()) * cos(midAngleRad)).toFloat(),
+                        (center.y + (radius + 20.dp.toPx()) * sin(midAngleRad)).toFloat()
                     )
-
-                    // Line from slice to outer point
-                    drawLine(
-                        color = slice.color,
-                        start = innerPoint,
-                        end = outerPoint,
-                        strokeWidth = 1.4f,
-                        cap = StrokeCap.Round
-                    )
-
-                    // Horizontal stub
                     val isRightSide = outerPoint.x >= center.x
-                    val endStub = Offset(
-                        if (isRightSide) outerPoint.x + 16.dp.toPx() else outerPoint.x - 16.dp.toPx(),
-                        outerPoint.y
+                    val candidate = LeaderLabelCandidate(
+                        slice = slice,
+                        leaderColor = leaderColor,
+                        innerPoint = innerPoint,
+                        elbowX = outerPoint.x,
+                        desiredY = outerPoint.y,
+                        isRightSide = isRightSide
                     )
-                    drawLine(
-                        color = slice.color,
-                        start = outerPoint,
-                        end = endStub,
-                        strokeWidth = 1.4f,
-                        cap = StrokeCap.Round
-                    )
-
-                    // Text drawing via Android native Canvas
-                    val paint = android.graphics.Paint().apply {
-                        color = android.graphics.Color.WHITE
-                        textSize = 10.sp.toPx()
-                        isAntiAlias = true
-                        textAlign = if (isRightSide) android.graphics.Paint.Align.LEFT else android.graphics.Paint.Align.RIGHT
-                    }
-
-                    val catLabel = if (slice.category.length > 10) slice.category.take(9) + "…" else slice.category
-                    val labelText = "$catLabel ${String.format(Locale.US, "%.0f", slice.percentage)}%"
-
-                    drawContext.canvas.nativeCanvas.drawText(
-                        labelText,
-                        if (isRightSide) endStub.x + 3.dp.toPx() else endStub.x - 3.dp.toPx(),
-                        endStub.y + 3.dp.toPx(),
-                        paint
-                    )
+                    if (isRightSide) rightCandidates.add(candidate) else leftCandidates.add(candidate)
                 }
             }
             startAngle += sweepAngle
+        }
+
+        // Pass 2: Inner Donut Cutout with Total Amount & Period centered cleanly
+        drawCircle(
+            color = Color(0xFF1E1E24),
+            radius = innerRadius,
+            center = center
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.14f),
+            radius = innerRadius,
+            center = center,
+            style = Stroke(width = 1.5.dp.toPx())
+        )
+
+        if (centerTotalLabel.isNotBlank() || centerPeriodLabel.isNotBlank()) {
+            val maxInnerTextWidth = innerRadius * 1.72f
+            val totalPaint = android.graphics.Paint().apply {
+                color = android.graphics.Color.WHITE
+                isAntiAlias = true
+                isFakeBoldText = true
+                textAlign = android.graphics.Paint.Align.CENTER
+                textSize = 12.sp.toPx()
+            }
+            // Dynamically shrink total font size if needed so it always fits inside the donut
+            while (totalPaint.measureText(centerTotalLabel) > maxInnerTextWidth && totalPaint.textSize > 7.5.sp.toPx()) {
+                totalPaint.textSize -= 0.75.sp.toPx()
+            }
+
+            val periodPaint = android.graphics.Paint().apply {
+                color = android.graphics.Color.parseColor("#94A3B8")
+                isAntiAlias = true
+                textAlign = android.graphics.Paint.Align.CENTER
+                textSize = 8.5.sp.toPx()
+            }
+            var fittedPeriod = centerPeriodLabel
+            if (fittedPeriod.isNotBlank() && periodPaint.measureText(fittedPeriod) > maxInnerTextWidth) {
+                while (fittedPeriod.length > 3 && periodPaint.measureText("$fittedPeriod…") > maxInnerTextWidth) {
+                    fittedPeriod = fittedPeriod.dropLast(1)
+                }
+                fittedPeriod = "$fittedPeriod…"
+            }
+
+            if (centerTotalLabel.isNotBlank() && fittedPeriod.isNotBlank()) {
+                drawContext.canvas.nativeCanvas.drawText(
+                    centerTotalLabel,
+                    center.x,
+                    center.y + 1.dp.toPx(),
+                    totalPaint
+                )
+                drawContext.canvas.nativeCanvas.drawText(
+                    fittedPeriod,
+                    center.x,
+                    center.y + 13.dp.toPx(),
+                    periodPaint
+                )
+            } else if (centerTotalLabel.isNotBlank()) {
+                drawContext.canvas.nativeCanvas.drawText(
+                    centerTotalLabel,
+                    center.x,
+                    center.y + 4.dp.toPx(),
+                    totalPaint
+                )
+            }
+        }
+
+        // Pass 3: Render Leader Lines & Labels with two-pass vertical collision avoidance
+        val minSpacingPx = 30.dp.toPx()
+        val minY = 16.dp.toPx()
+        val maxY = (size.height - 16.dp.toPx()).coerceAtLeast(minY)
+        val resolvedLabels = resolveVerticalLabelCollisions(leftCandidates, minY, maxY, minSpacingPx) +
+                resolveVerticalLabelCollisions(rightCandidates, minY, maxY, minSpacingPx)
+
+        val stubLen = 14.dp.toPx()
+        val textGap = 3.dp.toPx()
+        val textVerticalOffset = 3.dp.toPx()
+        val leftClampX = 4.dp.toPx()
+        val rightClampX = size.width - 4.dp.toPx()
+
+        resolvedLabels.forEach { (item, adjustedY) ->
+            val elbowPoint = Offset(item.elbowX, adjustedY)
+            val rawEndX = if (item.isRightSide) item.elbowX + stubLen else item.elbowX - stubLen
+            val endStubX = rawEndX.coerceIn(leftClampX + 24.dp.toPx(), rightClampX - 24.dp.toPx())
+            val endStub = Offset(endStubX, adjustedY)
+
+            drawLine(
+                color = item.leaderColor,
+                start = item.innerPoint,
+                end = elbowPoint,
+                strokeWidth = 1.6f,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = item.leaderColor,
+                start = elbowPoint,
+                end = endStub,
+                strokeWidth = 1.6f,
+                cap = StrokeCap.Round
+            )
+
+            val paint = android.graphics.Paint().apply {
+                color = android.graphics.Color.WHITE
+                textSize = 10.sp.toPx()
+                isAntiAlias = true
+                textAlign = if (item.isRightSide) android.graphics.Paint.Align.LEFT else android.graphics.Paint.Align.RIGHT
+            }
+
+            val catLabel = if (item.slice.category.length > 10) item.slice.category.take(9) + "…" else item.slice.category
+            val labelText = "$catLabel ${String.format(Locale.US, "%.0f", item.slice.percentage)}%"
+
+            drawContext.canvas.nativeCanvas.drawText(
+                labelText,
+                if (item.isRightSide) endStub.x + textGap else endStub.x - textGap,
+                adjustedY + textVerticalOffset,
+                paint
+            )
         }
     }
 }

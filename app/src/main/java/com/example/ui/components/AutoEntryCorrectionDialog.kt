@@ -103,6 +103,7 @@ fun AutoEntryCorrectionDialog(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.92f)
+                .imePadding()
                 .padding(vertical = 12.dp)
                 .testTag("correct_auto_entry_dialog"),
             shape = RoundedCornerShape(24.dp),
@@ -131,9 +132,11 @@ fun AutoEntryCorrectionDialog(
                             fontWeight = FontWeight.Bold
                         )
 
+                        val flagBg = if (transaction.needsCheck) Color(0xFFFEE2E2) else Color(0xFF86EFAC)
+                        val flagInk = if (transaction.needsCheck) Color(0xFF991B1B) else Color(0xFF064E3B)
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFF86EFAC)
+                            color = flagBg
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -141,16 +144,16 @@ fun AutoEntryCorrectionDialog(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Bolt,
-                                    contentDescription = null,
-                                    tint = Color(0xFF064E3B),
+                                    imageVector = if (transaction.needsCheck) Icons.Default.Flag else Icons.Default.Bolt,
+                                    contentDescription = if (transaction.needsCheck) "Needs check" else "Auto verified",
+                                    tint = flagInk,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = "AUTO",
+                                    text = if (transaction.needsCheck) "CHECK" else "AUTO",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Color(0xFF064E3B)
+                                    color = flagInk
                                 )
                             }
                         }
@@ -158,7 +161,7 @@ fun AutoEntryCorrectionDialog(
 
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.size(32.dp).testTag("dialog_close_button")
+                        modifier = Modifier.size(44.dp).testTag("dialog_close_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -242,7 +245,7 @@ fun AutoEntryCorrectionDialog(
                                 horizontalArrangement = Arrangement.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.FileUpload,
+                                    imageVector = Icons.Default.TrendingUp,
                                     contentDescription = null,
                                     tint = if (type == "INCOME") Color(0xFF06281E) else textGrey,
                                     modifier = Modifier.size(18.dp)
@@ -302,6 +305,67 @@ fun AutoEntryCorrectionDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    if (transaction.needsCheck || transaction.balanceGap != null || transaction.possibleDuplicateOf != null || transaction.referenceCode.isNotBlank()) {
+                        val isFlagged = transaction.needsCheck || (transaction.balanceGap != null && kotlin.math.abs(transaction.balanceGap) > 0.01) || transaction.possibleDuplicateOf != null
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isFlagged) Color(0xFF3F1215) else Color(0xFF0B2E22),
+                            border = BorderStroke(1.dp, if (isFlagged) expenseRed else mintAccent),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(
+                                        imageVector = if (isFlagged) Icons.Default.Flag else Icons.Default.Verified,
+                                        contentDescription = null,
+                                        tint = if (isFlagged) expenseRed else mintAccent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = if (isFlagged) "Needs Review — saving clears this flag" else "Verified SMS Entry",
+                                        color = if (isFlagged) Color(0xFFFCA5A5) else mintAccent,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                if (transaction.checkNote.isNotBlank()) {
+                                    Text(text = transaction.checkNote, color = textWhite, fontSize = 11.5.sp)
+                                }
+                                if (transaction.balanceGap != null && kotlin.math.abs(transaction.balanceGap) > 0.01) {
+                                    Text(
+                                        text = "Balance gap: ${transaction.currency} ${String.format(java.util.Locale.US, "%,.2f", transaction.balanceGap)}",
+                                        color = Color(0xFFFCA5A5),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                if (transaction.possibleDuplicateOf != null) {
+                                    Text(
+                                        text = "Possible duplicate of entry #${transaction.possibleDuplicateOf}",
+                                        color = Color(0xFFFCA5A5),
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                val metaLine = listOfNotNull(
+                                    transaction.provider.takeIf { it.isNotBlank() },
+                                    transaction.referenceCode.takeIf { it.isNotBlank() }?.let { "Ref: $it" },
+                                    transaction.transferRateOrFee.takeIf { it > 0.0 }?.let { "Fee: ${transaction.currency} ${String.format(java.util.Locale.US, "%,.2f", it)}" }
+                                ).joinToString(" • ")
+                                if (metaLine.isNotBlank()) {
+                                    Text(text = metaLine, color = textGrey, fontSize = 10.5.sp)
+                                }
+                                Text(
+                                    text = "Saving remembers this merchant's category for future SMS.",
+                                    color = textMuted,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+                    }
+
                     // Field 1: Title / Counterparty Name
                     OutlinedTextField(
                         value = title,
@@ -317,12 +381,12 @@ fun AutoEntryCorrectionDialog(
                         },
                         trailingIcon = {
                             if (title.isNotEmpty()) {
-                                IconButton(onClick = { title = "" }, modifier = Modifier.size(24.dp)) {
+                                IconButton(onClick = { title = "" }, modifier = Modifier.size(40.dp)) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = "Clear",
-                                        tint = textMuted,
-                                        modifier = Modifier.size(16.dp)
+                                        tint = textGrey,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
@@ -342,10 +406,18 @@ fun AutoEntryCorrectionDialog(
                         modifier = Modifier.fillMaxWidth().testTag("auto_entry_title_field")
                     )
 
-                    // Field 2: Amount (Currency)
+                    // Field 2: Amount (Currency) with single-decimal validation
                     OutlinedTextField(
                         value = amountText,
-                        onValueChange = { amountText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        onValueChange = { input ->
+                            val filtered = input.filter { ch -> ch.isDigit() || ch == '.' }
+                            val dotIdx = filtered.indexOf('.')
+                            amountText = if (dotIdx >= 0) {
+                                filtered.substring(0, dotIdx + 1) + filtered.substring(dotIdx + 1).replace(".", "")
+                            } else {
+                                filtered
+                            }
+                        },
                         label = { Text("Amount (${transaction.currency})") },
                         leadingIcon = {
                             Icon(
@@ -417,14 +489,14 @@ fun AutoEntryCorrectionDialog(
                         )
                     }
 
-                    // Field 4: Sub Category
+                    // Field 4: Sub Category (real placeholder instead of fake value string)
                     Box(modifier = Modifier.fillMaxWidth()) {
-                        val subText = if (subcategory.isNotBlank()) subcategory else "Select sub category"
                         OutlinedTextField(
-                            value = subText,
+                            value = subcategory,
                             onValueChange = {},
                             readOnly = true,
                             label = { Text("Sub Category") },
+                            placeholder = { Text("Select sub category", color = textGrey) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Default.LocalOffer,
@@ -446,8 +518,8 @@ fun AutoEntryCorrectionDialog(
                                 unfocusedBorderColor = fieldBorderColor,
                                 focusedContainerColor = fieldBackground,
                                 unfocusedContainerColor = fieldBackground,
-                                focusedTextColor = if (subcategory.isNotBlank()) textWhite else textMuted,
-                                unfocusedTextColor = if (subcategory.isNotBlank()) textWhite else textMuted,
+                                focusedTextColor = textWhite,
+                                unfocusedTextColor = textWhite,
                                 focusedLabelColor = mintAccent,
                                 unfocusedLabelColor = textGrey
                             ),
@@ -606,7 +678,7 @@ fun AutoEntryCorrectionDialog(
                         value = description,
                         onValueChange = { description = it },
                         label = { Text("Description") },
-                        placeholder = { Text("Add a brief description (optional)", color = textMuted) },
+                        placeholder = { Text("Add a brief description (optional)", color = textGrey) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Info,
@@ -806,8 +878,12 @@ fun AutoEntryCorrectionDialog(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = mintAccent,
                             unfocusedBorderColor = fieldBorderColor,
+                            focusedContainerColor = fieldBackground,
+                            unfocusedContainerColor = fieldBackground,
                             focusedTextColor = textWhite,
-                            unfocusedTextColor = textWhite
+                            unfocusedTextColor = textWhite,
+                            focusedLabelColor = mintAccent,
+                            unfocusedLabelColor = textGrey
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )

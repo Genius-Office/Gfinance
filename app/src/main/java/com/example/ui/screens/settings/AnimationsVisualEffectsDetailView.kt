@@ -1,9 +1,10 @@
 package com.example.ui.screens.settings
 
-import androidx.compose.animation.*
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -15,10 +16,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -32,21 +32,148 @@ fun AnimationsVisualEffectsDetailView(
     modifier: Modifier = Modifier
 ) {
     val isAnimationsEnabled by viewModel.isAnimationsEnabled.collectAsState()
+    val themePreference by viewModel.themePreference.collectAsState()
+    val financeColors = LocalFinanceColors.current
+    val colorScheme = MaterialTheme.colorScheme
+
+    val infiniteTransition = rememberInfiniteTransition(label = "preview_pulse")
+    val previewPulseScale by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = if (isAnimationsEnabled) 1.08f else 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse_scale"
+    )
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(SlateGrey50)
+            .background(colorScheme.background)
             .testTag("animations_settings_detail_view"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // Appearance / Theme Mode Selector Card
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, financeColors.cardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("appearance_theme_mode_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = CircleShape,
+                            color = colorScheme.primary.copy(alpha = 0.14f),
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = when (themePreference) {
+                                        ThemePreference.DARK -> Icons.Default.DarkMode
+                                        ThemePreference.LIGHT -> Icons.Default.LightMode
+                                        ThemePreference.SYSTEM -> Icons.Default.SettingsBrightness
+                                    },
+                                    contentDescription = null,
+                                    tint = colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Appearance & Theme Mode",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Active: ${themePreference.label}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.primary,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val options = listOf(
+                            Triple(ThemePreference.SYSTEM, "System", Icons.Default.SettingsBrightness),
+                            Triple(ThemePreference.LIGHT, "Light", Icons.Default.LightMode),
+                            Triple(ThemePreference.DARK, "Dark", Icons.Default.DarkMode)
+                        )
+                        options.forEach { (pref, shortLabel, icon) ->
+                            val selected = themePreference == pref
+                            val containerBg by animateColorAsState(
+                                targetValue = if (selected) colorScheme.primaryContainer else colorScheme.surfaceVariant,
+                                animationSpec = tween(if (isAnimationsEnabled) 180 else 0),
+                                label = "theme_chip_bg"
+                            )
+                            val borderColor by animateColorAsState(
+                                targetValue = if (selected) colorScheme.primary else financeColors.cardBorder,
+                                animationSpec = tween(if (isAnimationsEnabled) 180 else 0),
+                                label = "theme_chip_border"
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = containerBg,
+                                border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { viewModel.setThemePreference(pref) }
+                                    .testTag("theme_mode_${pref.name.lowercase()}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = pref.label,
+                                        tint = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = shortLabel,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "Choose System Default to follow your Android theme automatically, or lock Light or Dark mode across every screen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                        lineHeight = 17.sp
+                    )
+                }
+            }
+        }
+
         // Master Toggle Card
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                 shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                border = BorderStroke(1.dp, financeColors.cardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
@@ -61,14 +188,14 @@ fun AnimationsVisualEffectsDetailView(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (isAnimationsEnabled) ForestGreenPrimary.copy(alpha = 0.15f) else SlateGrey200,
+                                color = if (isAnimationsEnabled) colorScheme.primary.copy(alpha = 0.15f) else colorScheme.surfaceVariant,
                                 modifier = Modifier.size(44.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.Animation,
                                         contentDescription = null,
-                                        tint = if (isAnimationsEnabled) ForestGreenPrimary else SlateGrey500,
+                                        tint = if (isAnimationsEnabled) colorScheme.primary else colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(24.dp)
                                     )
                                 }
@@ -79,12 +206,12 @@ fun AnimationsVisualEffectsDetailView(
                                     text = "App Animations & Motion",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = SlateGrey900
+                                    color = colorScheme.onSurface
                                 )
                                 Text(
                                     text = if (isAnimationsEnabled) "Enabled (Fluid motion & sync effects)" else "Disabled (Static performance mode)",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (isAnimationsEnabled) ForestGreenPrimary else SlateGrey500
+                                    color = if (isAnimationsEnabled) colorScheme.primary else colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -101,40 +228,65 @@ fun AnimationsVisualEffectsDetailView(
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = SlateGrey100)
+                    HorizontalDivider(color = financeColors.cardBorder)
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
-                        text = "When enabled, the app plays subtle Compose animations to indicate when a transaction syncs with linked accounts, updates savings milestones, and animates line chart and graph transitions.",
+                        text = "When enabled, the app plays smooth Compose transitions between Settings screens, sync banners when transactions update linked accounts, and animated chart paths.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = SlateGrey600,
+                        color = colorScheme.onSurfaceVariant,
                         lineHeight = 18.sp
                     )
                 }
             }
         }
 
-        // Test Animation Action
+        // Interactive Preview Card
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                 shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                border = BorderStroke(1.dp, financeColors.cardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
-                    Text(
-                        text = "Interactive Preview",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = SlateGrey900
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Press the button below to test how the subtle sync animation banner appears when transactions affect linked accounts and milestones.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = SlateGrey600
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Interactive Preview",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Test how the subtle sync banner appears when transactions update linked accounts and milestones.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isAnimationsEnabled) colorScheme.primaryContainer else colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .scale(if (isAnimationsEnabled) previewPulseScale else 1f)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Sync,
+                                    contentDescription = null,
+                                    tint = if (isAnimationsEnabled) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
 
                     Spacer(modifier = Modifier.height(14.dp))
 
@@ -149,19 +301,22 @@ fun AnimationsVisualEffectsDetailView(
                             .fillMaxWidth()
                             .testTag("test_sync_animation_button"),
                         enabled = isAnimationsEnabled,
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ForestGreenPrimary,
+                            contentColor = PureWhite,
+                            disabledContainerColor = colorScheme.surfaceVariant,
+                            disabledContentColor = colorScheme.onSurfaceVariant
+                        ),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.PlayArrow,
+                            imageVector = if (isAnimationsEnabled) Icons.Default.PlayArrow else Icons.Default.PauseCircleOutline,
                             contentDescription = null,
-                            tint = PureWhite,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = if (isAnimationsEnabled) "Preview Sync Animation" else "Enable Animations to Preview",
-                            color = PureWhite,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -174,7 +329,7 @@ fun AnimationsVisualEffectsDetailView(
             Text(
                 text = "ANIMATION CAPABILITIES",
                 style = MaterialTheme.typography.labelSmall,
-                color = SlateGrey500,
+                color = colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.sp,
                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -183,9 +338,9 @@ fun AnimationsVisualEffectsDetailView(
 
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                 shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                border = BorderStroke(1.dp, financeColors.cardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -196,25 +351,25 @@ fun AnimationsVisualEffectsDetailView(
                         icon = Icons.Default.SyncAlt,
                         title = "Account & Milestone Synchronization",
                         description = "Triggers a subtle glowing sync indicator when an income deposit, expense deduction, or internal transfer moves funds and adjusts milestone balances.",
-                        tint = ForestGreenPrimary
+                        tint = financeColors.positive
                     )
 
-                    HorizontalDivider(color = SlateGrey100)
+                    HorizontalDivider(color = financeColors.cardBorder)
 
                     AnimationFeatureRow(
                         icon = Icons.Default.ShowChart,
                         title = "Visual Evaluator & Line Charts",
                         description = "Smoothly animates line paths, points, and horizontal scrolling across front and backward months on category trend graphs.",
-                        tint = NavyAccent
+                        tint = financeColors.income
                     )
 
-                    HorizontalDivider(color = SlateGrey100)
+                    HorizontalDivider(color = financeColors.cardBorder)
 
                     AnimationFeatureRow(
                         icon = Icons.Default.Flag,
                         title = "Milestone Goals Progress Pulse",
                         description = "Displays a gentle pulse effect on goal progress meters when account deposits increase accumulation toward target goals.",
-                        tint = GracedGold
+                        tint = financeColors.warning
                     )
                 }
             }
@@ -223,9 +378,9 @@ fun AnimationsVisualEffectsDetailView(
         // Account Balances Recalculation Card
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                 shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                border = BorderStroke(1.dp, financeColors.cardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
@@ -233,7 +388,7 @@ fun AnimationsVisualEffectsDetailView(
                         Icon(
                             imageVector = Icons.Default.Calculate,
                             contentDescription = null,
-                            tint = ForestGreenPrimary,
+                            tint = colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -241,14 +396,14 @@ fun AnimationsVisualEffectsDetailView(
                             text = "Account Ledger Formulas & Re-Sync",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = SlateGrey900
+                            color = colorScheme.onSurface
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "Recalculate every account's current balance strictly from its starting balance plus all income entries, minus expense entries, and adjusted for account transfers and fees.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = SlateGrey600
+                        color = colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     OutlinedButton(
@@ -257,11 +412,12 @@ fun AnimationsVisualEffectsDetailView(
                             .fillMaxWidth()
                             .testTag("recalculate_balances_button"),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, ForestGreenPrimary)
+                        border = BorderStroke(1.dp, colorScheme.primary),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.primary)
                     ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Recalculate & Reconcile All Accounts", color = ForestGreenPrimary, fontWeight = FontWeight.Bold)
+                        Text("Recalculate & Reconcile All Accounts", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -271,18 +427,19 @@ fun AnimationsVisualEffectsDetailView(
 
 @Composable
 private fun AnimationFeatureRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     description: String,
     tint: Color
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top
     ) {
         Surface(
             shape = CircleShape,
-            color = tint.copy(alpha = 0.12f),
+            color = tint.copy(alpha = 0.14f),
             modifier = Modifier.size(36.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -300,13 +457,13 @@ private fun AnimationFeatureRow(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
-                color = SlateGrey900
+                color = colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodySmall,
-                color = SlateGrey600,
+                color = colorScheme.onSurfaceVariant,
                 lineHeight = 16.sp
             )
         }

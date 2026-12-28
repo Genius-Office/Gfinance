@@ -1,22 +1,17 @@
 package com.example.ui.screens.settings
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,7 +30,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.local.AccountEntity
 import com.example.domain.*
 import com.example.ui.FinanceViewModel
 import com.example.ui.screens.QuickEntryDialog
@@ -49,6 +43,9 @@ fun WidgetSettingsDetailView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
+
     val widgetConfig by viewModel.widgetConfig.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val baseCurrency by viewModel.baseCurrency.collectAsState()
@@ -61,8 +58,16 @@ fun WidgetSettingsDetailView(
     val currentIconItem = remember(widgetConfig.selectedIconId) {
         WidgetIconRegistry.getIconById(widgetConfig.selectedIconId)
     }
-    val currentThemeColor = remember(widgetConfig.colorTheme) {
-        Color(widgetConfig.colorTheme.hexColor)
+    val currentThemeColor = remember(widgetConfig.colorTheme, widgetConfig.customColorHex) {
+        Color(widgetConfig.resolvedColorHex)
+    }
+    var showCustomColorPicker by remember {
+        mutableStateOf(widgetConfig.colorTheme == WidgetGreenColor.CUSTOM)
+    }
+    LaunchedEffect(widgetConfig.colorTheme) {
+        if (widgetConfig.colorTheme == WidgetGreenColor.CUSTOM) {
+            showCustomColorPicker = true
+        }
     }
 
     val financeIcons = remember {
@@ -122,16 +127,16 @@ fun WidgetSettingsDetailView(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(SlateGrey50),
+            .background(colorScheme.background),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // 1. LIVE INTERACTIVE WIDGET SIMULATOR & PREVIEW CARD
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                 shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.2.dp, ForestGreenPrimary.copy(alpha = 0.35f)),
+                border = BorderStroke(1.2.dp, colorScheme.primary.copy(alpha = 0.4f)),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -146,31 +151,31 @@ fun WidgetSettingsDetailView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Screen Floating Widget",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
-                                color = SlateGrey900
+                                color = colorScheme.onSurface
                             )
                             if (!isPro) {
                                 Text(
                                     text = "Tap button to test instant transaction entry popup",
                                     fontSize = 11.5.sp,
-                                    color = SlateGrey600
+                                    color = colorScheme.onSurfaceVariant
                                 )
                             }
                         }
 
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = PaleGreenContainer
+                            color = colorScheme.primaryContainer
                         ) {
                             Text(
                                 text = "${widgetConfig.transparencyPercent}% OPAQUE",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = ForestGreenPrimary,
+                                color = colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
@@ -179,14 +184,13 @@ fun WidgetSettingsDetailView(
                     // Interactive Mock Phone Screen Simulator
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF1E293B),
-                        border = BorderStroke(1.dp, SlateGrey700),
+                        color = financeColors.heroCardContainer,
+                        border = BorderStroke(1.dp, financeColors.heroCardBorder),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(170.dp)
                     ) {
                         Box(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-                            // Simulated App screen background elements
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth(0.65f)
@@ -194,18 +198,18 @@ fun WidgetSettingsDetailView(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.2f), modifier = Modifier.size(16.dp)) {}
+                                    Surface(shape = CircleShape, color = PureWhite.copy(alpha = 0.2f), modifier = Modifier.size(16.dp)) {}
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("GFinance Screen", color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("GFinance Screen", color = PureWhite.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = Color.White.copy(alpha = 0.1f),
+                                    color = PureWhite.copy(alpha = 0.1f),
                                     modifier = Modifier.fillMaxWidth().height(36.dp)
                                 ) {}
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = Color.White.copy(alpha = 0.08f),
+                                    color = PureWhite.copy(alpha = 0.08f),
                                     modifier = Modifier.fillMaxWidth().height(48.dp)
                                 ) {}
                             }
@@ -215,7 +219,7 @@ fun WidgetSettingsDetailView(
                                 shape = CircleShape,
                                 color = currentThemeColor.copy(alpha = widgetConfig.alphaFloat),
                                 shadowElevation = 10.dp,
-                                border = BorderStroke(2.dp, Color.White.copy(alpha = 0.85f)),
+                                border = BorderStroke(2.dp, PureWhite.copy(alpha = 0.85f)),
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
                                     .size(widgetConfig.buttonSize.sizeDp.dp)
@@ -226,7 +230,7 @@ fun WidgetSettingsDetailView(
                                     Icon(
                                         imageVector = currentIconItem.icon,
                                         contentDescription = "Test Quick Entry",
-                                        tint = PureWhite,
+                                        tint = currentThemeColor.contrastingInk(),
                                         modifier = Modifier.size((widgetConfig.buttonSize.sizeDp * 0.45).dp)
                                     )
                                 }
@@ -241,13 +245,18 @@ fun WidgetSettingsDetailView(
                     ) {
                         Button(
                             onClick = { showTestQuickEntryDialog = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = currentThemeColor),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = currentThemeColor,
+                                contentColor = currentThemeColor.contrastingInk()
+                            ),
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f).testTag("test_quick_entry_button")
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("test_quick_entry_button")
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Test Quick Entry Popup", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Test Quick Entry", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
 
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -263,13 +272,15 @@ fun WidgetSettingsDetailView(
                                     }
                                 },
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, ForestGreenPrimary),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = ForestGreenPrimary),
-                                modifier = Modifier.weight(1f).testTag("pin_widget_home_button")
+                                border = BorderStroke(1.dp, colorScheme.primary),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.primary),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("pin_widget_home_button")
                             ) {
                                 Icon(Icons.Default.AddHome, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Pin to Home Screen", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Pin to Home", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -280,9 +291,9 @@ fun WidgetSettingsDetailView(
         // 2. TRANSPARENCY & GREEN PALETTE CUSTOMIZATION
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                 shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, SlateGrey200),
+                border = BorderStroke(1.dp, financeColors.cardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -293,7 +304,7 @@ fun WidgetSettingsDetailView(
                         text = "Structure & Transparency",
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
-                        color = SlateGrey900
+                        color = colorScheme.onSurface
                     )
 
                     // Transparency Slider
@@ -307,13 +318,13 @@ fun WidgetSettingsDetailView(
                                 text = "Widget Transparency",
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.5.sp,
-                                color = SlateGrey800
+                                color = colorScheme.onSurface
                             )
                             Text(
                                 text = "${widgetConfig.transparencyPercent}% Opacity (${100 - widgetConfig.transparencyPercent}% Transparent)",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = currentThemeColor
+                                color = colorScheme.primary
                             )
                         }
 
@@ -323,68 +334,232 @@ fun WidgetSettingsDetailView(
                             valueRange = 20f..100f,
                             steps = 15,
                             colors = SliderDefaults.colors(
-                                thumbColor = currentThemeColor,
-                                activeTrackColor = currentThemeColor,
-                                inactiveTrackColor = PaleGreenContainer
+                                thumbColor = colorScheme.primary,
+                                activeTrackColor = colorScheme.primary,
+                                inactiveTrackColor = colorScheme.surfaceVariant
                             ),
                             modifier = Modifier.testTag("widget_transparency_slider")
                         )
 
                         if (!isPro) {
                             Text(
-                                text = "Adjust the slider to make the green floating button semi-transparent or fully solid on your screen.",
+                                text = "Adjust the slider to make the floating button semi-transparent or fully solid on your screen.",
                                 fontSize = 11.sp,
-                                color = SlateGrey500
+                                color = colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    HorizontalDivider(color = SlateGrey100)
+                    HorizontalDivider(color = financeColors.cardBorder)
 
-                    // Green Palette Selector
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Green Tone & Style",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.5.sp,
-                            color = SlateGrey800
-                        )
+                    // Widget Color Palette Selector (Dark Navy, Dark Green, Classics & Custom Color)
+                    val activeHexString = remember(widgetConfig.resolvedColorHex) {
+                        String.format("#%06X", (widgetConfig.resolvedColorHex and 0x00FFFFFFL))
+                    }
+                    val activeColorLabel = remember(widgetConfig.colorTheme, activeHexString) {
+                        if (widgetConfig.colorTheme == WidgetGreenColor.CUSTOM) {
+                            "Custom ($activeHexString)"
+                        } else {
+                            "${widgetConfig.colorTheme.displayName} • $activeHexString"
+                        }
+                    }
 
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            WidgetGreenColor.values().forEach { greenColor ->
-                                val isSelected = widgetConfig.colorTheme == greenColor
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = Color(greenColor.hexColor),
-                                    border = BorderStroke(
-                                        2.5.dp,
-                                        if (isSelected) SlateGrey900 else Color.Transparent
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
-                                        .clickable { viewModel.setWidgetColorTheme(greenColor) }
-                                        .testTag("color_pill_${greenColor.id}")
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        if (isSelected) {
-                                            Icon(
-                                                imageVector = Icons.Default.Check,
-                                                contentDescription = "Selected",
-                                                tint = PureWhite,
-                                                modifier = Modifier.size(20.dp)
+                            Text(
+                                text = "Widget Color & Style",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.5.sp,
+                                color = colorScheme.onSurface
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = currentThemeColor.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, currentThemeColor.copy(alpha = 0.4f))
+                            ) {
+                                Text(
+                                    text = activeHexString,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
+                        // Preset theme rows (including Dark Navy & Dark Green)
+                        val presetThemes = remember {
+                            listOf(
+                                WidgetGreenColor.DARK_NAVY,
+                                WidgetGreenColor.DARK_GREEN,
+                                WidgetGreenColor.FOREST_GREEN,
+                                WidgetGreenColor.EMERALD,
+                                WidgetGreenColor.DEEP_JADE,
+                                WidgetGreenColor.NEON_MINT
+                            )
+                        }
+
+                        presetThemes.chunked(3).forEach { rowColors ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowColors.forEach { preset ->
+                                    val isSelected = widgetConfig.colorTheme == preset
+                                    val swatchColor = Color(preset.hexColor)
+                                    val shortLabel = when (preset) {
+                                        WidgetGreenColor.DARK_NAVY -> "Dark Navy"
+                                        WidgetGreenColor.DARK_GREEN -> "Dark Green"
+                                        WidgetGreenColor.FOREST_GREEN -> "Forest"
+                                        WidgetGreenColor.EMERALD -> "Emerald"
+                                        WidgetGreenColor.DEEP_JADE -> "Deep Jade"
+                                        WidgetGreenColor.NEON_MINT -> "Mint"
+                                        WidgetGreenColor.CUSTOM -> "Custom"
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isSelected) colorScheme.primaryContainer else colorScheme.surfaceVariant,
+                                        border = BorderStroke(
+                                            width = if (isSelected) 2.dp else 1.dp,
+                                            color = if (isSelected) swatchColor else financeColors.cardBorder
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                viewModel.setWidgetColorTheme(preset)
+                                                showCustomColorPicker = false
+                                            }
+                                            .testTag("color_pill_${preset.id}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                                    .background(swatchColor)
+                                                    .border(1.dp, PureWhite.copy(alpha = 0.6f), CircleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (isSelected) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Check,
+                                                        contentDescription = "Selected $shortLabel",
+                                                        tint = swatchColor.contrastingInk(),
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = shortLabel,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
                                 }
                             }
                         }
+
+                        // Custom Favorite Color trigger button
+                        val isCustomSelected = widgetConfig.colorTheme == WidgetGreenColor.CUSTOM
+                        val customSwatchColor = Color(widgetConfig.customColorHex)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isCustomSelected) colorScheme.primaryContainer else colorScheme.surfaceVariant,
+                            border = BorderStroke(
+                                width = if (isCustomSelected || showCustomColorPicker) 2.dp else 1.dp,
+                                color = if (isCustomSelected) customSwatchColor else if (showCustomColorPicker) colorScheme.primary else financeColors.cardBorder
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    if (!isCustomSelected) {
+                                        viewModel.setWidgetCustomColor(widgetConfig.customColorHex)
+                                        showCustomColorPicker = true
+                                    } else {
+                                        showCustomColorPicker = !showCustomColorPicker
+                                    }
+                                }
+                                .testTag("color_pill_custom")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(customSwatchColor)
+                                            .border(1.dp, PureWhite.copy(alpha = 0.7f), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isCustomSelected) Icons.Default.Check else Icons.Default.Palette,
+                                            contentDescription = "Custom Color",
+                                            tint = customSwatchColor.contrastingInk(),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = "Customize Favorite Color",
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isCustomSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = activeColorLabel,
+                                            fontSize = 10.5.sp,
+                                            color = if (isCustomSelected) colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = if (showCustomColorPicker) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = if (showCustomColorPicker) "Hide custom color picker" else "Show custom color picker",
+                                    tint = if (isCustomSelected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        // Inline Custom Color Picker (Quick Swatches + RGB Sliders + Hex Input)
+                        AnimatedVisibility(visible = showCustomColorPicker) {
+                            WidgetCustomColorPicker(
+                                currentColorHex = widgetConfig.customColorHex,
+                                iconVector = currentIconItem.icon,
+                                onColorSelected = { newHex ->
+                                    viewModel.setWidgetCustomColor(newHex)
+                                }
+                            )
+                        }
                     }
 
-                    HorizontalDivider(color = SlateGrey100)
+                    HorizontalDivider(color = financeColors.cardBorder)
 
                     // Button Size
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -392,7 +567,7 @@ fun WidgetSettingsDetailView(
                             text = "Button Size",
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.5.sp,
-                            color = SlateGrey800
+                            color = colorScheme.onSurface
                         )
 
                         Row(
@@ -403,13 +578,14 @@ fun WidgetSettingsDetailView(
                                 val isSelected = widgetConfig.buttonSize == size
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = if (isSelected) PaleGreenContainer else SlateGrey50,
+                                    color = if (isSelected) colorScheme.primaryContainer else colorScheme.surfaceVariant,
                                     border = BorderStroke(
                                         1.5.dp,
-                                        if (isSelected) ForestGreenPrimary else SlateGrey200
+                                        if (isSelected) colorScheme.primary else financeColors.cardBorder
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
                                         .clickable { viewModel.setWidgetButtonSize(size) }
                                         .testTag("size_button_${size.id}")
                                 ) {
@@ -421,7 +597,7 @@ fun WidgetSettingsDetailView(
                                             text = size.displayName,
                                             fontSize = 12.sp,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) ForestGreenPrimary else SlateGrey800
+                                            color = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface
                                         )
                                     }
                                 }
@@ -429,7 +605,7 @@ fun WidgetSettingsDetailView(
                         }
                     }
 
-                    HorizontalDivider(color = SlateGrey100)
+                    HorizontalDivider(color = financeColors.cardBorder)
 
                     // Toggle: Floating Button On Screen in App
                     Row(
@@ -442,19 +618,20 @@ fun WidgetSettingsDetailView(
                                 text = "Show Floating Widget on Screen",
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.5.sp,
-                                color = SlateGrey900
+                                color = colorScheme.onSurface
                             )
                             if (!isPro) {
                                 Text(
                                     text = "Keeps this quick entry button floating on the screen across the app",
                                     fontSize = 11.sp,
-                                    color = SlateGrey600
+                                    color = colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                         Switch(
                             checked = widgetConfig.showInAppFloatingButton,
                             onCheckedChange = { viewModel.setWidgetInAppFloatingButton(it) },
+                            colors = SwitchDefaults.colors(checkedThumbColor = PureWhite, checkedTrackColor = ForestGreenPrimary),
                             modifier = Modifier.testTag("toggle_in_app_floating_widget")
                         )
                     }
@@ -465,9 +642,9 @@ fun WidgetSettingsDetailView(
         // 3. ICON SELECTION (FINANCE VS LIFESTYLE ICONS)
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                 shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, SlateGrey200),
+                border = BorderStroke(1.dp, financeColors.cardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -483,13 +660,13 @@ fun WidgetSettingsDetailView(
                             text = "Widget Icon Structure",
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
-                            color = SlateGrey900
+                            color = colorScheme.onSurface
                         )
                         Text(
                             text = currentIconItem.name,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = currentThemeColor
+                            color = colorScheme.primary
                         )
                     }
 
@@ -497,32 +674,34 @@ fun WidgetSettingsDetailView(
                         Text(
                             text = "Select an icon representing your primary usage structure — Finance or Lifestyle:",
                             fontSize = 11.5.sp,
-                            color = SlateGrey600
+                            color = colorScheme.onSurfaceVariant
                         )
                     }
 
                     // Tabs: Finance Icons vs Lifestyle Icons
                     TabRow(
                         selectedTabIndex = selectedIconTab,
-                        containerColor = SlateGrey100,
-                        contentColor = currentThemeColor,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).height(42.dp)
+                        containerColor = colorScheme.surfaceVariant,
+                        contentColor = colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .height(42.dp)
                     ) {
                         Tab(
                             selected = selectedIconTab == 0,
                             onClick = { selectedIconTab = 0 },
-                            text = { Text("💰 Finance (${financeIcons.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                            text = { Text("💰 Finance (${financeIcons.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
                         )
                         Tab(
                             selected = selectedIconTab == 1,
                             onClick = { selectedIconTab = 1 },
-                            text = { Text("🌟 Lifestyle (${lifestyleIcons.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                            text = { Text("🌟 Lifestyle (${lifestyleIcons.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
                         )
                     }
 
                     val activeIconList = if (selectedIconTab == 0) financeIcons else lifestyleIcons
 
-                    // Grid of icons
+                    // Grid of icons (with balanced spacers for trailing 1-2 item rows)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         activeIconList.chunked(3).forEach { rowIcons ->
                             Row(
@@ -533,13 +712,14 @@ fun WidgetSettingsDetailView(
                                     val isSelected = widgetConfig.selectedIconId.equals(iconItem.id, ignoreCase = true)
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
-                                        color = if (isSelected) PaleGreenContainer else SlateGrey50,
+                                        color = if (isSelected) colorScheme.primaryContainer else colorScheme.surfaceVariant,
                                         border = BorderStroke(
                                             1.5.dp,
-                                            if (isSelected) currentThemeColor else SlateGrey200
+                                            if (isSelected) colorScheme.primary else financeColors.cardBorder
                                         ),
                                         modifier = Modifier
                                             .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
                                             .clickable { viewModel.setWidgetIcon(iconItem.id) }
                                             .testTag("widget_icon_${iconItem.id}")
                                     ) {
@@ -550,14 +730,14 @@ fun WidgetSettingsDetailView(
                                         ) {
                                             Surface(
                                                 shape = CircleShape,
-                                                color = if (isSelected) currentThemeColor else SlateGrey200,
+                                                color = if (isSelected) currentThemeColor else colorScheme.surface,
                                                 modifier = Modifier.size(34.dp)
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
                                                     Icon(
                                                         imageVector = iconItem.icon,
                                                         contentDescription = iconItem.name,
-                                                        tint = if (isSelected) PureWhite else SlateGrey700,
+                                                        tint = if (isSelected) currentThemeColor.contrastingInk() else colorScheme.onSurfaceVariant,
                                                         modifier = Modifier.size(18.dp)
                                                     )
                                                 }
@@ -567,13 +747,16 @@ fun WidgetSettingsDetailView(
                                                 text = iconItem.name,
                                                 fontSize = 10.5.sp,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelected) currentThemeColor else SlateGrey800,
+                                                color = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 textAlign = TextAlign.Center
                                             )
                                         }
                                     }
+                                }
+                                repeat(3 - rowIcons.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
                         }
@@ -585,9 +768,9 @@ fun WidgetSettingsDetailView(
         // 4. DEFAULT ACCOUNT & CATEGORY PRE-SELECTION
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                 shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, SlateGrey200),
+                border = BorderStroke(1.dp, financeColors.cardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -598,32 +781,35 @@ fun WidgetSettingsDetailView(
                         text = "Default Pre-selections",
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
-                        color = SlateGrey900
+                        color = colorScheme.onSurface
                     )
 
                     if (!isPro) {
                         Text(
                             text = "Set what is automatically pre-selected when you tap the floating widget for fastest 1-second entry:",
                             fontSize = 11.5.sp,
-                            color = SlateGrey600
+                            color = colorScheme.onSurfaceVariant
                         )
                     }
 
                     // Default Entry Type (Expense vs Income)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Default Entry Type:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SlateGrey700)
+                        Text("Default Entry Type:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             listOf("EXPENSE" to "Expense", "INCOME" to "Income").forEach { (typeKey, typeLabel) ->
                                 val isSelected = widgetConfig.defaultEntryType == typeKey
+                                val activeBg = if (typeKey == "EXPENSE") financeColors.expenseContainer else financeColors.positiveContainer
+                                val activeColor = if (typeKey == "EXPENSE") financeColors.expense else financeColors.positive
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = if (isSelected) (if (typeKey == "EXPENSE") CrimsonExpense.copy(alpha = 0.15f) else PaleGreenContainer) else SlateGrey50,
-                                    border = BorderStroke(1.5.dp, if (isSelected) (if (typeKey == "EXPENSE") CrimsonExpense else ForestGreenPrimary) else SlateGrey200),
+                                    color = if (isSelected) activeBg else colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.5.dp, if (isSelected) activeColor else financeColors.cardBorder),
                                     modifier = Modifier
                                         .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
                                         .clickable { viewModel.setWidgetDefaultEntryType(typeKey) }
                                 ) {
                                     Row(
@@ -634,7 +820,7 @@ fun WidgetSettingsDetailView(
                                         Text(
                                             text = typeLabel,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) (if (typeKey == "EXPENSE") CrimsonExpense else ForestGreenPrimary) else SlateGrey700,
+                                            color = if (isSelected) activeColor else colorScheme.onSurface,
                                             fontSize = 12.5.sp
                                         )
                                     }
@@ -643,11 +829,11 @@ fun WidgetSettingsDetailView(
                         }
                     }
 
-                    HorizontalDivider(color = SlateGrey100)
+                    HorizontalDivider(color = financeColors.cardBorder)
 
                     // Default Account Selector
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Default Account:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SlateGrey700)
+                        Text("Default Account:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -659,24 +845,36 @@ fun WidgetSettingsDetailView(
                                 FilterChip(
                                     selected = isSelected,
                                     onClick = { viewModel.setWidgetDefaultAccount(acc.id, acc.name) },
-                                    label = { Text("${acc.name} (${acc.currency})", fontSize = 11.5.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
+                                    label = {
+                                        Text(
+                                            "${acc.name} (${acc.currency})",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.widthIn(max = 180.dp)
+                                        )
+                                    },
                                     leadingIcon = if (isSelected) {
                                         { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
                                     } else null,
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = PaleGreenContainer,
-                                        selectedLabelColor = ForestGreenPrimary
+                                        containerColor = colorScheme.surfaceVariant,
+                                        labelColor = colorScheme.onSurface,
+                                        selectedContainerColor = colorScheme.primaryContainer,
+                                        selectedLabelColor = colorScheme.onPrimaryContainer,
+                                        selectedLeadingIconColor = colorScheme.onPrimaryContainer
                                     )
                                 )
                             }
                         }
                     }
 
-                    HorizontalDivider(color = SlateGrey100)
+                    HorizontalDivider(color = financeColors.cardBorder)
 
                     // Default Category Selector
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Default Category:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SlateGrey700)
+                        Text("Default Category:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
                         val categoriesForType = if (widgetConfig.defaultEntryType == "EXPENSE") expenseCategories else incomeCategories
                         Row(
                             modifier = Modifier
@@ -689,20 +887,32 @@ fun WidgetSettingsDetailView(
                                 FilterChip(
                                     selected = isSelected,
                                     onClick = { viewModel.setWidgetDefaultCategory(0L, cat) },
-                                    label = { Text(cat, fontSize = 11.5.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
+                                    label = {
+                                        Text(
+                                            cat,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.widthIn(max = 160.dp)
+                                        )
+                                    },
                                     leadingIcon = if (isSelected) {
                                         { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
                                     } else null,
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = PaleGreenContainer,
-                                        selectedLabelColor = ForestGreenPrimary
+                                        containerColor = colorScheme.surfaceVariant,
+                                        labelColor = colorScheme.onSurface,
+                                        selectedContainerColor = colorScheme.primaryContainer,
+                                        selectedLabelColor = colorScheme.onPrimaryContainer,
+                                        selectedLeadingIconColor = colorScheme.onPrimaryContainer
                                     )
                                 )
                             }
                         }
                     }
 
-                    HorizontalDivider(color = SlateGrey100)
+                    HorizontalDivider(color = financeColors.cardBorder)
 
                     // Toggle: Show Quick Amount Presets
                     Row(
@@ -715,13 +925,13 @@ fun WidgetSettingsDetailView(
                                 text = "Quick Amount Presets",
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.5.sp,
-                                color = SlateGrey900
+                                color = colorScheme.onSurface
                             )
                             if (!isPro) {
                                 Text(
                                     text = "Show +1,000, +5,000, +10,000 preset chips inside the popup",
                                     fontSize = 11.sp,
-                                    color = SlateGrey600
+                                    color = colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -729,15 +939,18 @@ fun WidgetSettingsDetailView(
                             checked = widgetConfig.showQuickAmountPresets,
                             onCheckedChange = { show ->
                                 viewModel.updateWidgetConfig { copy(showQuickAmountPresets = show) }
-                            }
+                            },
+                            colors = SwitchDefaults.colors(checkedThumbColor = PureWhite, checkedTrackColor = ForestGreenPrimary)
                         )
                     }
 
-                    HorizontalDivider(color = SlateGrey100)
+                    HorizontalDivider(color = financeColors.cardBorder)
 
                     // Setting: Quick Entry Default Note
                     Column(
-                        modifier = Modifier.fillMaxWidth().testTag("quick_entry_default_note_section"),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("quick_entry_default_note_section"),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
@@ -750,12 +963,12 @@ fun WidgetSettingsDetailView(
                                     text = "Default Note",
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.5.sp,
-                                    color = SlateGrey900
+                                    color = colorScheme.onSurface
                                 )
                                 Text(
                                     text = "Automatically appear in every new Quick Entry transaction",
                                     fontSize = 11.sp,
-                                    color = SlateGrey600
+                                    color = colorScheme.onSurfaceVariant
                                 )
                             }
                             Switch(
@@ -763,6 +976,7 @@ fun WidgetSettingsDetailView(
                                 onCheckedChange = { enable ->
                                     viewModel.updateWidgetConfig { copy(useDefaultNote = enable) }
                                 },
+                                colors = SwitchDefaults.colors(checkedThumbColor = PureWhite, checkedTrackColor = ForestGreenPrimary),
                                 modifier = Modifier.testTag("use_default_note_switch")
                             )
                         }
@@ -780,14 +994,16 @@ fun WidgetSettingsDetailView(
                                     .fillMaxWidth()
                                     .testTag("default_note_input_field"),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = ForestGreenPrimary,
-                                    unfocusedBorderColor = SlateGrey300
+                                    focusedBorderColor = colorScheme.primary,
+                                    unfocusedBorderColor = financeColors.cardBorder,
+                                    focusedTextColor = colorScheme.onSurface,
+                                    unfocusedTextColor = colorScheme.onSurface
                                 )
                             )
                             Text(
                                 text = "☑ Uses this default note for new entries (editable per entry)",
                                 fontSize = 11.sp,
-                                color = ForestGreenPrimary,
+                                color = colorScheme.primary,
                                 fontWeight = FontWeight.Medium
                             )
                         }
@@ -799,9 +1015,9 @@ fun WidgetSettingsDetailView(
         // 5. HOME SCREEN WIDGET ADDITION GUIDE
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                 shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, SlateGrey200),
+                border = BorderStroke(1.dp, financeColors.cardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -809,23 +1025,23 @@ fun WidgetSettingsDetailView(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Widgets, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Default.Widgets, contentDescription = null, tint = colorScheme.primary, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "How to add on your Phone's Home Screen",
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
-                            color = SlateGrey900
+                            color = colorScheme.onSurface
                         )
                     }
 
                     Text(
                         text = "1. Long press on any empty space on your Android home screen launcher.\n" +
-                                "2. Tap 'Widgets' from the popup menu.\n" +
-                                "3. Scroll to 'GFinance' and drag the green floating button onto your screen.\n" +
-                                "4. Whenever you tap the floating widget on your home screen, it pops up the quick entry dialog instantly without opening the full application!",
+                            "2. Tap 'Widgets' from the popup menu.\n" +
+                            "3. Scroll to 'GFinance' and drag the floating button onto your screen.\n" +
+                            "4. Whenever you tap the floating widget on your home screen, it pops up the quick entry dialog instantly without opening the full application!",
                         fontSize = 12.sp,
-                        color = SlateGrey700,
+                        color = colorScheme.onSurfaceVariant,
                         lineHeight = 18.sp
                     )
                 }
@@ -833,3 +1049,239 @@ fun WidgetSettingsDetailView(
         }
     }
 }
+
+@Composable
+private fun WidgetCustomColorPicker(
+    currentColorHex: Long,
+    iconVector: androidx.compose.ui.graphics.vector.ImageVector,
+    onColorSelected: (Long) -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
+
+    val opaqueHex = (currentColorHex and 0x00FFFFFFL) or 0xFF000000L
+    val red = ((opaqueHex shr 16) and 0xFFL).toInt()
+    val green = ((opaqueHex shr 8) and 0xFFL).toInt()
+    val blue = (opaqueHex and 0xFFL).toInt()
+    val previewColor = Color(opaqueHex)
+
+    var hexText by remember(opaqueHex) {
+        mutableStateOf(String.format("#%06X", opaqueHex and 0x00FFFFFFL))
+    }
+    var hexError by remember { mutableStateOf(false) }
+
+    val favoriteSwatches = remember {
+        listOf(
+            0xFF0F2540L to "Navy",
+            0xFF1E3A8AL to "Royal Blue",
+            0xFF4338CAL to "Indigo",
+            0xFF0F766EL to "Teal",
+            0xFF0B3B24L to "Dark Green",
+            0xFF7F1D1DL to "Burgundy",
+            0xFFBE123CL to "Crimson",
+            0xFFB45309L to "Amber",
+            0xFF6D28D9L to "Violet",
+            0xFF334155L to "Slate"
+        )
+    }
+
+    fun emitRgb(r: Int, g: Int, b: Int) {
+        val next = 0xFF000000L or
+            ((r.coerceIn(0, 255).toLong()) shl 16) or
+            ((g.coerceIn(0, 255).toLong()) shl 8) or
+            (b.coerceIn(0, 255).toLong())
+        onColorSelected(next)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = colorScheme.surfaceVariant.copy(alpha = 0.6f),
+        border = BorderStroke(1.dp, financeColors.cardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("widget_custom_color_picker")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Live preview row + Hex code entry
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = previewColor,
+                    border = BorderStroke(2.dp, PureWhite.copy(alpha = 0.85f)),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = iconVector,
+                            contentDescription = "Custom color preview",
+                            tint = previewColor.contrastingInk(),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = hexText,
+                    onValueChange = { raw ->
+                        val cleaned = raw.uppercase().filter { it == '#' || it in '0'..'9' || it in 'A'..'F' }
+                        val normalized = if (cleaned.startsWith("#")) cleaned.take(7) else "#${cleaned.take(6)}"
+                        hexText = normalized
+                        val digits = normalized.removePrefix("#")
+                        if (digits.length == 6) {
+                            val parsed = digits.toLongOrNull(16)
+                            if (parsed != null) {
+                                hexError = false
+                                onColorSelected(0xFF000000L or parsed)
+                            } else {
+                                hexError = true
+                            }
+                        } else {
+                            hexError = digits.isNotEmpty()
+                        }
+                    },
+                    label = { Text("Hex Color") },
+                    placeholder = { Text("#0F2540") },
+                    isError = hexError,
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("widget_custom_hex_input")
+                )
+            }
+
+            // Quick favorite color swatches
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Quick Favorite Colors",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    favoriteSwatches.forEach { (hex, label) ->
+                        val swatch = Color(hex)
+                        val isMatch = (opaqueHex and 0x00FFFFFFL) == (hex and 0x00FFFFFFL)
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    hexError = false
+                                    onColorSelected(hex)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                                    .border(
+                                        width = if (isMatch) 2.5.dp else 1.dp,
+                                        color = if (isMatch) colorScheme.onSurface else PureWhite.copy(alpha = 0.55f),
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isMatch) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Selected $label",
+                                        tint = swatch.contrastingInk(),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // RGB Sliders for fine-tuning any favorite color
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                RgbColorSliderRow(
+                    label = "R",
+                    value = red,
+                    activeColor = Color(0xFFEF4444),
+                    testTag = "widget_color_slider_r",
+                    onValueChange = { emitRgb(it, green, blue) }
+                )
+                RgbColorSliderRow(
+                    label = "G",
+                    value = green,
+                    activeColor = Color(0xFF10B981),
+                    testTag = "widget_color_slider_g",
+                    onValueChange = { emitRgb(red, it, blue) }
+                )
+                RgbColorSliderRow(
+                    label = "B",
+                    value = blue,
+                    activeColor = Color(0xFF3B82F6),
+                    testTag = "widget_color_slider_b",
+                    onValueChange = { emitRgb(red, green, it) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RgbColorSliderRow(
+    label: String,
+    value: Int,
+    activeColor: Color,
+    testTag: String,
+    onValueChange: (Int) -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = activeColor,
+            modifier = Modifier.width(14.dp),
+            textAlign = TextAlign.Center
+        )
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onValueChange(it.toInt()) },
+            valueRange = 0f..255f,
+            colors = SliderDefaults.colors(
+                thumbColor = activeColor,
+                activeTrackColor = activeColor,
+                inactiveTrackColor = colorScheme.outlineVariant
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .testTag(testTag)
+        )
+        Text(
+            text = value.toString(),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(28.dp),
+            textAlign = TextAlign.End
+        )
+    }
+}
+

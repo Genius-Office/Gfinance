@@ -1,9 +1,22 @@
 package com.example.ui.screens.security
 
+import android.view.WindowManager
 import android.widget.Toast
-import androidx.compose.animation.*
+import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -11,25 +24,42 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.fragment.app.FragmentActivity
 import com.example.domain.security.AppLockManager
 import com.example.domain.security.AuthMethod
 import com.example.domain.security.BiometricStatus
 import com.example.domain.security.LockTimeoutOption
 import com.example.ui.components.GracedFooter
-import com.example.ui.theme.*
+import com.example.ui.theme.CrimsonExpense
+import com.example.ui.theme.ExpenseRedDarkSurface
+import com.example.ui.theme.PureWhite
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private enum class SensitiveSecurityAction {
+    DISABLE_LOCK,
+    CHANGE_PIN
+}
 
 @Composable
 fun SecuritySettingsDetailView(
@@ -40,13 +70,93 @@ fun SecuritySettingsDetailView(
     val isAppLockEnabled by AppLockManager.isAppLockEnabledFlow.collectAsState()
     val authMethod by AppLockManager.currentAuthMethodFlow.collectAsState()
     val lockTimeout by AppLockManager.lockTimeoutFlow.collectAsState()
+    val isPrivacyScreenEnabled by AppLockManager.privacyScreenEnabledFlow.collectAsState()
 
     var showPinSetupDialog by remember { mutableStateOf(false) }
-    var pinSetupPurpose by remember { mutableStateOf("SETUP") } // "SETUP", "CHANGE", "VERIFY_THEN_CHANGE_METHOD", "VERIFY_THEN_DISABLE"
+    var pinSetupPurpose by remember { mutableStateOf("SETUP") } // "SETUP", "CHANGE"
+    var pendingVerificationAction by remember { mutableStateOf<SensitiveSecurityAction?>(null) }
     var showDisableConfirmDialog by remember { mutableStateOf(false) }
     var showTimeoutDropdown by remember { mutableStateOf(false) }
 
     val biometricStatus = remember(context) { AppLockManager.checkBiometricStatus(context) }
+
+    fun executeVerifiedAction(action: SensitiveSecurityAction) {
+        when (action) {
+            SensitiveSecurityAction.DISABLE_LOCK -> {
+                AppLockManager.setAppLockEnabled(false)
+                Toast.makeText(context, "App Lock disabled", Toast.LENGTH_SHORT).show()
+            }
+            SensitiveSecurityAction.CHANGE_PIN -> {
+                pinSetupPurpose = "CHANGE"
+                showPinSetupDialog = true
+            }
+        }
+    }
+
+    fun requestVerificationFor(action: SensitiveSecurityAction) {
+        if (!AppLockManager.hasPinConfigured()) {
+            executeVerifiedAction(action)
+            return
+        }
+        val canUseBiometric = authMethod == AuthMethod.BIOMETRIC &&
+                biometricStatus == BiometricStatus.AVAILABLE
+
+        if (canUseBiometric && activity != null) {
+            val title = if (action == SensitiveSecurityAction.DISABLE_LOCK) {
+                "Verify to Disable App Lock"
+            } else {
+                "Verify to Change PIN"
+            }
+            val subtitle = if (action == SensitiveSecurityAction.DISABLE_LOCK) {
+                "Confirm biometric credential to disable protection"
+            } else {
+                "Confirm biometric credential before changing your PIN"
+            }
+            AppLockManager.authenticateWithBiometrics(
+                activity = activity,
+                title = title,
+                subtitle = subtitle,
+                negativeButtonText = "Use PIN",
+                onSuccess = {
+                    executeVerifiedAction(action)
+                },
+                onError = { errorCode, err ->
+                    if (errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON) {
+                        // User chose PIN fallback
+                        pendingVerificationAction = action
+                    } else if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+                        errorCode != BiometricPrompt.ERROR_CANCELED
+                    ) {
+                        Toast.makeText(context, "Authentication required: $err", Toast.LENGTH_SHORT).show()
+                        pendingVerificationAction = action
+                    }
+                }
+            )
+        } else {
+            pendingVerificationAction = action
+        }
+    }
+
+    // Current PIN Verification Dialog (enforced before disabling lock or changing PIN)
+    pendingVerificationAction?.let { action ->
+        VerifyCurrentPinDialog(
+            title = if (action == SensitiveSecurityAction.DISABLE_LOCK) {
+                "Verify PIN to Disable Lock"
+            } else {
+                "Verify Current PIN"
+            },
+            subtitle = if (action == SensitiveSecurityAction.DISABLE_LOCK) {
+                "Enter your current PIN to disable App Lock"
+            } else {
+                "Enter your current PIN before creating a new one"
+            },
+            onDismiss = { pendingVerificationAction = null },
+            onVerified = {
+                pendingVerificationAction = null
+                executeVerifiedAction(action)
+            }
+        )
+    }
 
     // PIN Setup / Change Flow
     if (showPinSetupDialog) {
@@ -56,7 +166,12 @@ fun SecuritySettingsDetailView(
             onPinSetSuccess = {
                 showPinSetupDialog = false
                 AppLockManager.setAppLockEnabled(true)
-                Toast.makeText(context, "Security PIN configured and App Lock enabled!", Toast.LENGTH_SHORT).show()
+                val msg = if (pinSetupPurpose == "CHANGE") {
+                    "Security PIN updated successfully!"
+                } else {
+                    "Security PIN configured and App Lock enabled!"
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -69,12 +184,12 @@ fun SecuritySettingsDetailView(
                 Text(
                     text = "Disable App Lock?",
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = PureWhite
                 )
             },
             text = {
                 Text(
-                    text = "Your financial information will no longer require authentication when opening GFinance. Are you sure you want to disable protection?",
+                    text = "Your financial information will no longer require authentication when opening GFinance. You will be asked to verify your current PIN or biometrics to continue.",
                     fontSize = 13.5.sp,
                     color = Color(0xFFCBD5E1)
                 )
@@ -83,27 +198,12 @@ fun SecuritySettingsDetailView(
                 Button(
                     onClick = {
                         showDisableConfirmDialog = false
-                        // Require authentication first
-                        if (authMethod == AuthMethod.BIOMETRIC && activity != null) {
-                            AppLockManager.authenticateWithBiometrics(
-                                activity = activity,
-                                title = "Disable App Lock",
-                                subtitle = "Confirm biometric authentication to disable App Lock",
-                                onSuccess = {
-                                    AppLockManager.setAppLockEnabled(false)
-                                    Toast.makeText(context, "App Lock disabled", Toast.LENGTH_SHORT).show()
-                                },
-                                onError = { _, err ->
-                                    Toast.makeText(context, "Authentication required: $err", Toast.LENGTH_SHORT).show()
-                                }
-                            )
-                        } else {
-                            // If PIN, prompt to verify or disable
-                            AppLockManager.setAppLockEnabled(false)
-                            Toast.makeText(context, "App Lock disabled", Toast.LENGTH_SHORT).show()
-                        }
+                        requestVerificationFor(SensitiveSecurityAction.DISABLE_LOCK)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ExpenseRed)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CrimsonExpense,
+                        contentColor = PureWhite
+                    )
                 ) {
                     Text("Disable", fontWeight = FontWeight.Bold)
                 }
@@ -133,7 +233,10 @@ fun SecuritySettingsDetailView(
                 .testTag("app_lock_status_card"),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = Color(0xFF071B2B)),
-            border = BorderStroke(1.2.dp, if (isAppLockEnabled) Color(0xFF00E599).copy(alpha = 0.8f) else Color(0xFF1B384F))
+            border = BorderStroke(
+                1.2.dp,
+                if (isAppLockEnabled) Color(0xFF00E599).copy(alpha = 0.8f) else Color(0xFF1B384F)
+            )
         ) {
             Column(
                 modifier = Modifier
@@ -170,7 +273,7 @@ fun SecuritySettingsDetailView(
                                 text = "App Lock",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = PureWhite
                             )
                             Text(
                                 text = "Protect your financial information",
@@ -219,7 +322,7 @@ fun SecuritySettingsDetailView(
                             text = if (!isAppLockEnabled) "Not configured" else authMethod.title,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = PureWhite
                         )
                     }
 
@@ -229,7 +332,7 @@ fun SecuritySettingsDetailView(
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color(0xFF132B40),
-                                contentColor = Color.White
+                                contentColor = PureWhite
                             ),
                             modifier = Modifier.height(36.dp)
                         ) {
@@ -278,7 +381,6 @@ fun SecuritySettingsDetailView(
                 .clickable {
                     if (isBioAvailable) {
                         if (!AppLockManager.hasPinConfigured()) {
-                            // First ensure a fallback PIN is configured
                             Toast.makeText(context, "Please configure a fallback PIN first", Toast.LENGTH_SHORT).show()
                             pinSetupPurpose = "SETUP"
                             showPinSetupDialog = true
@@ -300,9 +402,17 @@ fun SecuritySettingsDetailView(
                             }
                         }
                     } else if (biometricStatus == BiometricStatus.NOT_ENROLLED) {
-                        Toast.makeText(context, "No biometrics enrolled. Please add a fingerprint in Android Settings.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(
+                            context,
+                            "No biometrics enrolled. Please add a fingerprint in Android Settings.",
+                            Toast.LENGTH_LONG
+                        ).show()
                     } else {
-                        Toast.makeText(context, "Biometric authentication is not available on this device.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(
+                            context,
+                            "Biometric authentication is not available on this device.",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
                 .testTag("auth_method_biometric"),
@@ -310,7 +420,11 @@ fun SecuritySettingsDetailView(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF0C1D2E)),
             border = BorderStroke(
                 1.dp,
-                if (authMethod == AuthMethod.BIOMETRIC && isAppLockEnabled) Color(0xFF00E599).copy(alpha = 0.6f) else Color(0xFF1B384F)
+                if (authMethod == AuthMethod.BIOMETRIC && isAppLockEnabled) {
+                    Color(0xFF00E599).copy(alpha = 0.6f)
+                } else {
+                    Color(0xFF1B384F)
+                }
             )
         ) {
             Row(
@@ -335,7 +449,10 @@ fun SecuritySettingsDetailView(
                     )
 
                     Column {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Fingerprint,
                                 contentDescription = null,
@@ -346,7 +463,7 @@ fun SecuritySettingsDetailView(
                                 text = "Biometric",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isBioAvailable) Color.White else Color(0xFF88A2B8)
+                                color = if (isBioAvailable) PureWhite else Color(0xFF88A2B8)
                             )
                         }
                         Spacer(modifier = Modifier.height(2.dp))
@@ -357,7 +474,11 @@ fun SecuritySettingsDetailView(
                                 BiometricStatus.NOT_SUPPORTED -> "Biometric authentication is not available on this device."
                             },
                             fontSize = 12.sp,
-                            color = if (biometricStatus == BiometricStatus.NOT_SUPPORTED) Color(0xFFEF4444) else Color(0xFF88A2B8)
+                            color = if (biometricStatus == BiometricStatus.NOT_SUPPORTED) {
+                                ExpenseRedDarkSurface
+                            } else {
+                                Color(0xFF88A2B8)
+                            }
                         )
                     }
                 }
@@ -383,7 +504,11 @@ fun SecuritySettingsDetailView(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF0C1D2E)),
             border = BorderStroke(
                 1.dp,
-                if (authMethod == AuthMethod.PIN && isAppLockEnabled) Color(0xFF00E599).copy(alpha = 0.6f) else Color(0xFF1B384F)
+                if (authMethod == AuthMethod.PIN && isAppLockEnabled) {
+                    Color(0xFF00E599).copy(alpha = 0.6f)
+                } else {
+                    Color(0xFF1B384F)
+                }
             )
         ) {
             Row(
@@ -408,7 +533,10 @@ fun SecuritySettingsDetailView(
                     )
 
                     Column {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Pin,
                                 contentDescription = null,
@@ -419,7 +547,7 @@ fun SecuritySettingsDetailView(
                                 text = "PIN Code",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = PureWhite
                             )
                         }
                         Spacer(modifier = Modifier.height(2.dp))
@@ -433,9 +561,9 @@ fun SecuritySettingsDetailView(
             }
         }
 
-        // ================= 3. LOCK TIMEOUT SECTION =================
+        // ================= 3. LOCK TIMEOUT & PRIVACY SCREEN =================
         Text(
-            text = "LOCK TIMING",
+            text = "LOCK TIMING & PRIVACY",
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
             color = Color(0xFF88A2B8),
@@ -452,8 +580,9 @@ fun SecuritySettingsDetailView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // Lock Automatically dropdown
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -473,7 +602,7 @@ fun SecuritySettingsDetailView(
                             text = "Lock Automatically",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                            color = PureWhite
                         )
                     }
 
@@ -506,14 +635,16 @@ fun SecuritySettingsDetailView(
 
                         DropdownMenu(
                             expanded = showTimeoutDropdown,
-                            onDismissRequest = { showTimeoutDropdown = false }
+                            onDismissRequest = { showTimeoutDropdown = false },
+                            containerColor = Color(0xFF0C1D2E)
                         ) {
                             LockTimeoutOption.values().forEach { option ->
                                 DropdownMenuItem(
                                     text = {
                                         Text(
                                             text = option.label,
-                                            fontWeight = if (option == lockTimeout) FontWeight.Bold else FontWeight.Normal
+                                            fontWeight = if (option == lockTimeout) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (option == lockTimeout) Color(0xFF00E599) else PureWhite
                                         )
                                     },
                                     onClick = {
@@ -525,6 +656,73 @@ fun SecuritySettingsDetailView(
                             }
                         }
                     }
+                }
+
+                HorizontalDivider(color = Color(0xFF132D42), thickness = 0.8.dp)
+
+                // Privacy Screen Toggle (FLAG_SECURE)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("privacy_screen_toggle_row"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.VisibilityOff,
+                            contentDescription = null,
+                            tint = Color(0xFF00E599),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Privacy Screen",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PureWhite
+                            )
+                            Text(
+                                text = "Block Screenshots & Hide in Recents",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFF88A2B8)
+                            )
+                        }
+                    }
+
+                    Switch(
+                        checked = isPrivacyScreenEnabled,
+                        onCheckedChange = { enabled ->
+                            AppLockManager.setPrivacyScreenEnabled(enabled)
+                            activity?.window?.let { win ->
+                                if (enabled) {
+                                    win.setFlags(
+                                        WindowManager.LayoutParams.FLAG_SECURE,
+                                        WindowManager.LayoutParams.FLAG_SECURE
+                                    )
+                                } else {
+                                    win.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                                }
+                            }
+                            Toast.makeText(
+                                context,
+                                if (enabled) "Privacy Screen enabled" else "Privacy Screen disabled",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color(0xFF07121B),
+                            checkedTrackColor = Color(0xFF00E599),
+                            uncheckedThumbColor = Color(0xFF88A2B8),
+                            uncheckedTrackColor = Color(0xFF132B40),
+                            uncheckedBorderColor = Color(0xFF224460)
+                        ),
+                        modifier = Modifier.testTag("privacy_screen_switch")
+                    )
                 }
             }
         }
@@ -546,15 +744,15 @@ fun SecuritySettingsDetailView(
                 border = BorderStroke(1.dp, Color(0xFF1B384F))
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    // Action 1: Change PIN
+                    // Action 1: Change PIN (requires verifying current PIN/biometric first!)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                pinSetupPurpose = "CHANGE"
-                                showPinSetupDialog = true
+                                requestVerificationFor(SensitiveSecurityAction.CHANGE_PIN)
                             }
-                            .padding(14.dp),
+                            .padding(14.dp)
+                            .testTag("action_change_pin"),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -572,7 +770,7 @@ fun SecuritySettingsDetailView(
                                 text = "Change PIN Code",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White
+                                color = PureWhite
                             )
                         }
 
@@ -586,12 +784,13 @@ fun SecuritySettingsDetailView(
 
                     HorizontalDivider(color = Color(0xFF132D42), thickness = 0.8.dp)
 
-                    // Action 2: Disable App Lock
+                    // Action 2: Disable App Lock (requires confirmation + verifying current PIN/biometric!)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { showDisableConfirmDialog = true }
-                            .padding(14.dp),
+                            .padding(14.dp)
+                            .testTag("action_disable_app_lock"),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -602,21 +801,21 @@ fun SecuritySettingsDetailView(
                             Icon(
                                 imageVector = Icons.Default.LockOpen,
                                 contentDescription = null,
-                                tint = ExpenseRed,
+                                tint = ExpenseRedDarkSurface,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = "Disable App Lock",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = ExpenseRed
+                                color = ExpenseRedDarkSurface
                             )
                         }
 
                         Icon(
                             imageVector = Icons.Default.ChevronRight,
                             contentDescription = null,
-                            tint = ExpenseRed.copy(alpha = 0.7f),
+                            tint = ExpenseRedDarkSurface.copy(alpha = 0.8f),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -626,5 +825,309 @@ fun SecuritySettingsDetailView(
 
         Spacer(modifier = Modifier.height(10.dp))
         GracedFooter(isDarkBackground = true)
+    }
+}
+
+@Composable
+private fun VerifyCurrentPinDialog(
+    title: String,
+    subtitle: String,
+    onDismiss: () -> Unit,
+    onVerified: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+
+    var enteredPin by remember { mutableStateOf("") }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val targetLength = remember { AppLockManager.getConfiguredPinLength() }
+    val hasExplicitLength = remember { AppLockManager.hasExplicitPinLength() }
+    val shakeOffset = remember { Animatable(0f) }
+
+    fun triggerErrorShake() {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        coroutineScope.launch {
+            val offsets = listOf(14f, -14f, 10f, -10f, 6f, -6f, 0f)
+            for (target in offsets) {
+                shakeOffset.animateTo(target, animationSpec = tween(durationMillis = 42))
+            }
+        }
+    }
+
+    fun attemptVerify(pin: String) {
+        if (AppLockManager.isLockoutActive()) {
+            val secs = AppLockManager.getRemainingLockoutSeconds()
+            errorMessage = "Temporarily locked. Wait $secs seconds."
+            enteredPin = ""
+            triggerErrorShake()
+            return
+        }
+        if (AppLockManager.verifyPin(pin)) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onVerified()
+        } else {
+            triggerErrorShake()
+            enteredPin = ""
+            errorMessage = if (AppLockManager.isLockoutActive()) {
+                "Too many failed attempts. Wait ${AppLockManager.getRemainingLockoutSeconds()}s."
+            } else {
+                "Incorrect PIN. Please try again."
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.65f))
+                .clickable(enabled = false) {},
+            contentAlignment = Alignment.Center
+        ) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = 380.dp)
+                    .testTag("verify_current_pin_dialog"),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF07121B)),
+                border = BorderStroke(1.2.dp, Color(0xFF162D42))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFF042F28),
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Shield,
+                                        contentDescription = null,
+                                        tint = Color(0xFF00E599),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = title,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = PureWhite
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close",
+                                tint = Color(0xFF88A2B8),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = subtitle,
+                        fontSize = 13.sp,
+                        color = Color(0xFF88A2B8),
+                        textAlign = TextAlign.Center
+                    )
+
+                    val dotCount = if (hasExplicitLength) targetLength else maxOf(4, enteredPin.length)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .padding(vertical = 8.dp)
+                            .offset { IntOffset(shakeOffset.value.roundToInt(), 0) }
+                    ) {
+                        for (i in 0 until dotCount) {
+                            val isFilled = i < enteredPin.length
+                            val dotScale by animateFloatAsState(
+                                targetValue = if (isFilled) 1.18f else 1.0f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                ),
+                                label = "verify_dot_scale_$i"
+                            )
+                            val dotColor by animateColorAsState(
+                                targetValue = if (isFilled) Color(0xFF00E599) else Color(0xFF162D42),
+                                animationSpec = tween(durationMillis = 150),
+                                label = "verify_dot_color_$i"
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .scale(dotScale)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                                    .border(
+                                        1.2.dp,
+                                        if (isFilled) Color(0xFF00E599) else Color(0xFF284862),
+                                        CircleShape
+                                    )
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = errorMessage != null,
+                        enter = fadeIn(tween(150)) + expandVertically(),
+                        exit = fadeOut(tween(120)) + shrinkVertically()
+                    ) {
+                        Text(
+                            text = errorMessage ?: "",
+                            color = ExpenseRedDarkSurface,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val rows = listOf(
+                            listOf("1", "2", "3"),
+                            listOf("4", "5", "6"),
+                            listOf("7", "8", "9"),
+                            listOf("C", "0", "DEL")
+                        )
+
+                        for (row in rows) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                for (key in row) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                when (key) {
+                                                    "C" -> {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        enteredPin = ""
+                                                        errorMessage = null
+                                                    }
+                                                    "DEL" -> {
+                                                        if (enteredPin.isNotEmpty()) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            enteredPin = enteredPin.dropLast(1)
+                                                            errorMessage = null
+                                                        }
+                                                    }
+                                                    else -> {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        errorMessage = null
+                                                        val maxDigits = if (hasExplicitLength) targetLength else 6
+                                                        if (enteredPin.length < maxDigits) {
+                                                            val next = enteredPin + key
+                                                            enteredPin = next
+                                                            if (hasExplicitLength && next.length == targetLength) {
+                                                                attemptVerify(next)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFF0C1D2E),
+                                        border = BorderStroke(1.dp, Color(0xFF1B384F))
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            if (key == "DEL") {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.Backspace,
+                                                    contentDescription = "Backspace",
+                                                    tint = Color(0xFF88A2B8),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = key,
+                                                    fontSize = if (key == "C") 14.sp else 19.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (key == "C") ExpenseRedDarkSurface else PureWhite
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFF1B384F))
+                        ) {
+                            Text(
+                                text = "Cancel",
+                                color = Color(0xFF88A2B8),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        if (!hasExplicitLength) {
+                            Button(
+                                onClick = { attemptVerify(enteredPin) },
+                                enabled = enteredPin.length >= 4,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF00E599),
+                                    contentColor = Color(0xFF07121B),
+                                    disabledContainerColor = Color(0xFF132B40),
+                                    disabledContentColor = Color(0xFF88A2B8)
+                                )
+                            ) {
+                                Text(
+                                    text = "Verify",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

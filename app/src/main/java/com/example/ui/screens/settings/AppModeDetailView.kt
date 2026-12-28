@@ -1,6 +1,5 @@
 package com.example.ui.screens.settings
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -17,7 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -33,11 +32,13 @@ fun AppModeDetailView(
 ) {
     val currentMode by viewModel.appMode.collectAsState()
     val isPro = currentMode == AppMode.PRO
+    val financeColors = LocalFinanceColors.current
+    val colorScheme = MaterialTheme.colorScheme
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(SlateGrey50)
+            .background(colorScheme.background)
             .testTag("app_mode_detail_view"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -45,13 +46,11 @@ fun AppModeDetailView(
         // Hero Active Status Card
         item {
             Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isPro) DarkNavyBackground else SlateGrey900
-                ),
+                colors = CardDefaults.cardColors(containerColor = financeColors.heroCardContainer),
                 shape = RoundedCornerShape(16.dp),
                 border = BorderStroke(
                     1.5.dp,
-                    if (isPro) MintAccent.copy(alpha = 0.5f) else EmeraldGreenLight.copy(alpha = 0.5f)
+                    if (isPro) MintAccent.copy(alpha = 0.6f) else financeColors.heroCardBorder
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -67,14 +66,14 @@ fun AppModeDetailView(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (isPro) MintAccent.copy(alpha = 0.2f) else ForestGreenPrimary.copy(alpha = 0.3f),
+                                color = if (isPro) MintAccent.copy(alpha = 0.2f) else ForestGreenPrimary.copy(alpha = 0.35f),
                                 modifier = Modifier.size(46.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = if (isPro) Icons.Default.WorkspacePremium else Icons.Default.School,
                                         contentDescription = null,
-                                        tint = if (isPro) MintAccent else EmeraldGreenLight,
+                                        tint = MintAccent,
                                         modifier = Modifier.size(26.dp)
                                     )
                                 }
@@ -103,7 +102,7 @@ fun AppModeDetailView(
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = PureWhite,
                                 checkedTrackColor = ForestGreenPrimary,
-                                uncheckedThumbColor = SlateGrey300,
+                                uncheckedThumbColor = SlateGrey200,
                                 uncheckedTrackColor = SlateGrey700
                             ),
                             modifier = Modifier.testTag("app_mode_toggle_switch")
@@ -111,7 +110,7 @@ fun AppModeDetailView(
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = SlateGrey700.copy(alpha = 0.6f))
+                    HorizontalDivider(color = SlateGrey700.copy(alpha = 0.7f))
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Row(
@@ -122,17 +121,17 @@ fun AppModeDetailView(
                         Text(
                             text = "Tap any card below to switch modes instantly",
                             fontSize = 12.sp,
-                            color = SlateGrey400
+                            color = SlateGrey300
                         )
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = if (isPro) MintAccent.copy(alpha = 0.2f) else EmeraldGreenLight.copy(alpha = 0.2f)
+                            color = MintAccent.copy(alpha = 0.18f)
                         ) {
                             Text(
                                 text = currentMode.badgeLabel,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isPro) MintAccent else EmeraldGreenLight,
+                                color = MintAccent,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
@@ -146,7 +145,7 @@ fun AppModeDetailView(
             Text(
                 text = "CHOOSE APPLICATION MODE",
                 style = MaterialTheme.typography.labelSmall,
-                color = SlateGrey600,
+                color = colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.sp,
                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -157,17 +156,16 @@ fun AppModeDetailView(
         item {
             val isSelected = currentMode == AppMode.LEARNER
             val borderColor by animateColorAsState(
-                if (isSelected) ForestGreenPrimary else Color(0xFFE2E8F0),
-                tween(200)
+                targetValue = if (isSelected) colorScheme.primary else financeColors.cardBorder,
+                animationSpec = tween(200),
+                label = "learner_border"
             )
 
             Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isSelected) PureWhite else Color(0xFFF8FAFC)
-                ),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                 shape = RoundedCornerShape(16.dp),
                 border = BorderStroke(if (isSelected) 2.dp else 1.dp, borderColor),
-                elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 3.dp else 1.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 2.dp else 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
@@ -186,14 +184,14 @@ fun AppModeDetailView(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (isSelected) ForestGreenPrimary.copy(alpha = 0.15f) else SlateGrey200,
+                                color = if (isSelected) colorScheme.primary.copy(alpha = 0.15f) else colorScheme.surfaceVariant,
                                 modifier = Modifier.size(44.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.School,
                                         contentDescription = null,
-                                        tint = if (isSelected) ForestGreenPrimary else SlateGrey600,
+                                        tint = if (isSelected) colorScheme.primary else colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(24.dp)
                                     )
                                 }
@@ -205,7 +203,7 @@ fun AppModeDetailView(
                                         text = "Learner Mode",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = SlateGrey900
+                                        color = colorScheme.onSurface
                                     )
                                     if (isSelected) {
                                         Spacer(modifier = Modifier.width(8.dp))
@@ -226,7 +224,7 @@ fun AppModeDetailView(
                                 Text(
                                     text = "Exploratory & educational with feature context",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = SlateGrey600
+                                    color = colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -234,19 +232,19 @@ fun AppModeDetailView(
                         RadioButton(
                             selected = isSelected,
                             onClick = { viewModel.setAppMode(AppMode.LEARNER) },
-                            colors = RadioButtonDefaults.colors(selectedColor = ForestGreenPrimary)
+                            colors = RadioButtonDefaults.colors(selectedColor = colorScheme.primary)
                         )
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = SlateGrey200)
+                    HorizontalDivider(color = financeColors.cardBorder)
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
                         text = "What is enabled in Learner Mode:",
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
-                        color = SlateGrey800
+                        color = colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(6.dp))
 
@@ -274,17 +272,16 @@ fun AppModeDetailView(
         item {
             val isSelected = currentMode == AppMode.PRO
             val borderColor by animateColorAsState(
-                if (isSelected) NavyAccent else Color(0xFFE2E8F0),
-                tween(200)
+                targetValue = if (isSelected) colorScheme.secondary else financeColors.cardBorder,
+                animationSpec = tween(200),
+                label = "pro_border"
             )
 
             Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isSelected) PureWhite else Color(0xFFF8FAFC)
-                ),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                 shape = RoundedCornerShape(16.dp),
                 border = BorderStroke(if (isSelected) 2.dp else 1.dp, borderColor),
-                elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 3.dp else 1.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 2.dp else 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
@@ -303,14 +300,14 @@ fun AppModeDetailView(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (isSelected) NavyAccent.copy(alpha = 0.15f) else SlateGrey200,
+                                color = if (isSelected) colorScheme.secondary.copy(alpha = 0.16f) else colorScheme.surfaceVariant,
                                 modifier = Modifier.size(44.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.WorkspacePremium,
                                         contentDescription = null,
-                                        tint = if (isSelected) NavyPrimary else SlateGrey600,
+                                        tint = if (isSelected) colorScheme.secondary else colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(24.dp)
                                     )
                                 }
@@ -322,13 +319,13 @@ fun AppModeDetailView(
                                         text = "Pro Mode",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = SlateGrey900
+                                        color = colorScheme.onSurface
                                     )
                                     if (isSelected) {
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
-                                            color = DarkNavyBackground
+                                            color = NavyPrimary
                                         ) {
                                             Text(
                                                 text = "ACTIVE",
@@ -343,7 +340,7 @@ fun AppModeDetailView(
                                 Text(
                                     text = "Clean, classic, icon-driven view • No explanations",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = SlateGrey600
+                                    color = colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -351,19 +348,19 @@ fun AppModeDetailView(
                         RadioButton(
                             selected = isSelected,
                             onClick = { viewModel.setAppMode(AppMode.PRO) },
-                            colors = RadioButtonDefaults.colors(selectedColor = NavyPrimary)
+                            colors = RadioButtonDefaults.colors(selectedColor = colorScheme.secondary)
                         )
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = SlateGrey200)
+                    HorizontalDivider(color = financeColors.cardBorder)
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
                         text = "What changes in Pro Mode:",
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
-                        color = SlateGrey800
+                        color = colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(6.dp))
 
@@ -390,9 +387,9 @@ fun AppModeDetailView(
         // Side-by-Side Comparison Matrix
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                 shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                border = BorderStroke(1.dp, financeColors.cardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
@@ -400,43 +397,79 @@ fun AppModeDetailView(
                         text = "Feature Layout Comparison",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = SlateGrey900
+                        color = colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Key visual differences between the two modes",
                         style = MaterialTheme.typography.bodySmall,
-                        color = SlateGrey600
+                        color = colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(14.dp))
+
+                    // Column Header Row
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "FEATURE",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
+                            color = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1.2f)
+                        )
+                        Text(
+                            text = "LEARNER",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
+                            color = financeColors.positive,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "PRO",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
+                            color = colorScheme.secondary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    HorizontalDivider(color = financeColors.cardBorder, modifier = Modifier.padding(bottom = 8.dp))
 
                     ComparisonRow(
                         attribute = "Feature Explanations",
                         learnerVal = "Detailed & visible",
                         proVal = "Hidden / Removed"
                     )
-                    HorizontalDivider(color = SlateGrey100, modifier = Modifier.padding(vertical = 8.dp))
+                    HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
 
                     ComparisonRow(
                         attribute = "Vacant Space & Padding",
                         learnerVal = "Standard spacing",
                         proVal = "Compact & classic"
                     )
-                    HorizontalDivider(color = SlateGrey100, modifier = Modifier.padding(vertical = 8.dp))
+                    HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
 
                     ComparisonRow(
                         attribute = "Top Bar Help Button",
                         learnerVal = "Always visible",
                         proVal = "Clean & uncluttered"
                     )
-                    HorizontalDivider(color = SlateGrey100, modifier = Modifier.padding(vertical = 8.dp))
+                    HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
 
                     ComparisonRow(
                         attribute = "Tab & Button Layout",
                         learnerVal = "Icons + Subtitles",
                         proVal = "Pure Icons & Metrics"
                     )
-                    HorizontalDivider(color = SlateGrey100, modifier = Modifier.padding(vertical = 8.dp))
+                    HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
 
                     ComparisonRow(
                         attribute = "Settings Items",
@@ -447,7 +480,6 @@ fun AppModeDetailView(
             }
         }
 
-        // Graced footer spacer
         item {
             Spacer(modifier = Modifier.height(16.dp))
         }
@@ -456,9 +488,10 @@ fun AppModeDetailView(
 
 @Composable
 private fun ModeFeatureBullet(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     text: String
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -468,7 +501,7 @@ private fun ModeFeatureBullet(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = ForestGreenPrimary,
+            tint = colorScheme.primary,
             modifier = Modifier
                 .size(16.dp)
                 .padding(top = 2.dp)
@@ -477,7 +510,7 @@ private fun ModeFeatureBullet(
         Text(
             text = text,
             fontSize = 12.sp,
-            color = SlateGrey700,
+            color = colorScheme.onSurfaceVariant,
             lineHeight = 16.sp
         )
     }
@@ -489,6 +522,8 @@ private fun ComparisonRow(
     learnerVal: String,
     proVal: String
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -498,34 +533,34 @@ private fun ComparisonRow(
             text = attribute,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
-            color = SlateGrey800,
+            color = colorScheme.onSurface,
             modifier = Modifier.weight(1.2f)
         )
         Surface(
             shape = RoundedCornerShape(6.dp),
-            color = EmeraldGreenLight.copy(alpha = 0.15f),
+            color = financeColors.positiveContainer,
             modifier = Modifier.weight(1f)
         ) {
             Text(
                 text = learnerVal,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
-                color = ForestGreenPrimary,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                color = colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
             )
         }
         Spacer(modifier = Modifier.width(6.dp))
         Surface(
             shape = RoundedCornerShape(6.dp),
-            color = NavyPrimary.copy(alpha = 0.1f),
+            color = colorScheme.secondaryContainer,
             modifier = Modifier.weight(1f)
         ) {
             Text(
                 text = proVal,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
-                color = NavyPrimary,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                color = colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
             )
         }
     }

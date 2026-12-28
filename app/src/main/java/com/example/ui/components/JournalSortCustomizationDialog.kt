@@ -42,7 +42,7 @@ fun JournalSortCustomizationDialog(
                 Icon(
                     imageVector = Icons.Default.Tune,
                     contentDescription = null,
-                    tint = ForestGreenPrimary,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -50,7 +50,7 @@ fun JournalSortCustomizationDialog(
                     text = "Planner & Records Sort",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = SlateGrey900
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         },
@@ -65,7 +65,7 @@ fun JournalSortCustomizationDialog(
                 Text(
                     text = "Select how your financial planner items, next expenses, reminders, notes, and rules are ordered:",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = SlateGrey700
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 optionsByCategory.forEach { (category, options) ->
@@ -73,7 +73,7 @@ fun JournalSortCustomizationDialog(
                         text = category.uppercase(),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = ForestGreenPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(top = 4.dp)
                     )
                     Column(
@@ -84,7 +84,7 @@ fun JournalSortCustomizationDialog(
                         options.forEach { option ->
                             val isSelected = option == currentSort
                             Surface(
-                                color = if (isSelected) ForestGreenPrimary.copy(alpha = 0.12f) else SlateGrey100,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -108,21 +108,24 @@ fun JournalSortCustomizationDialog(
                                         RadioButton(
                                             selected = isSelected,
                                             onClick = { viewModel.setJournalSortOption(option) },
-                                            colors = RadioButtonDefaults.colors(selectedColor = ForestGreenPrimary)
+                                            colors = RadioButtonDefaults.colors(
+                                                selectedColor = MaterialTheme.colorScheme.primary,
+                                                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = option.displayName,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isSelected) ForestGreenPrimary else SlateGrey900
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                         )
                                     }
                                     if (isSelected) {
                                         Icon(
                                             imageVector = Icons.Default.Check,
                                             contentDescription = "Selected",
-                                            tint = ForestGreenPrimary,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -136,7 +139,10 @@ fun JournalSortCustomizationDialog(
         confirmButton = {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestGreenPrimary,
+                    contentColor = PureWhite
+                ),
                 modifier = Modifier.testTag("confirm_sort_options_button")
             ) {
                 Text("Done", color = PureWhite, fontWeight = FontWeight.Bold)

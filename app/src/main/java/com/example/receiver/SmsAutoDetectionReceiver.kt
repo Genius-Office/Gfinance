@@ -6,26 +6,43 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Build
 import android.provider.Telephony
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.local.AccountEntity
 import com.example.data.local.AppDatabase
+import com.example.data.local.CustomCategoryEntity
+import com.example.data.local.GoalTrendEntity
 import com.example.data.local.TransactionEntity
+import com.example.domain.CategoryRegistry
 import com.example.domain.CurrencyService
+import com.example.domain.PendingSmsReview
+import com.example.domain.SmsCategoryCatalog
+import com.example.domain.SmsDetectionResult
+import com.example.domain.SmsOwnAccount
+import com.example.domain.SmsParseAction
+import com.example.domain.SmsRecentTransaction
 import com.example.domain.SmsSensorPreferences
 import com.example.domain.SmsTransactionParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.abs
 
 class SmsAutoDetectionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
 
-        val prefs = SmsSensorPreferences(context)
+        val appContext = context.applicationContext
+        CurrencyService.initialize(appContext)
+
+        val prefs = SmsSensorPreferences(appContext)
         val config = prefs.loadConfig()
         if (!config.isEnabled) return
 
@@ -34,138 +51,595 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
 
         val fullBodyBuilder = StringBuilder()
         var sender = ""
+        var receivedAtMillis = 0L
 
         for (sms in messages) {
             fullBodyBuilder.append(sms.displayMessageBody ?: "")
             if (sender.isBlank()) {
                 sender = sms.displayOriginatingAddress ?: ""
             }
+            if (receivedAtMillis == 0L && sms.timestampMillis > 0L) {
+                receivedAtMillis = sms.timestampMillis
+            }
         }
+        if (receivedAtMillis <= 0L) receivedAtMillis = System.currentTimeMillis()
 
         val fullBody = fullBodyBuilder.toString()
         if (fullBody.isBlank()) return
 
-        val baseCurrency = CurrencyService.baseCurrency.value
-        val detectionResult = SmsTransactionParser.parseSms(
-            senderAddress = sender,
-            smsBody = fullBody,
-            config = config,
-            fallbackCurrency = baseCurrency
-        )
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val database = AppDatabase.getDatabase(appContext)
+                val accounts = database.accountDao().getAllAccountsList()
+                val customCategories = database.customCategoryDao().getAllCategoriesList()
+                val now = System.currentTimeMillis()
+                val since72h = now - 72L * 60L * 60L * 1000L
+                val recentDbTxs = database.transactionDao().getTransactionsSince(since72h)
+                val pendingReviews = prefs.loadPendingReviews()
 
-        if (detectionResult.isMatched) {
-            val pendingResult = goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    val database = AppDatabase.getDatabase(context)
-                    val accounts = database.accountDao().getAllAccountsList()
+                val ownAccounts = accounts.map { it.toSmsOwnAccount() }
+                val categoryCatalog = buildCategoryCatalog(customCategories)
+                val recentTransactions = buildRecentTransactions(recentDbTxs, pendingReviews)
 
-                    // Match account: either user configured default or auto-match from sender name
-                    var targetAccount = if (config.autoMatchSenderToAccount) {
-                        accounts.find { acc ->
-                            val accNameLower = acc.name.lowercase()
-                            val senderLower = sender.lowercase()
-                            accNameLower.contains(senderLower) || senderLower.contains(accNameLower)
-                        }
-                    } else null
+                val baseCurrency = CurrencyService.baseCurrency.value
+                val detectionResult = SmsTransactionParser.parseSms(
+                    senderAddress = sender,
+                    smsBody = fullBody,
+                    config = config,
+                    fallbackCurrency = baseCurrency,
+                    ownAccounts = ownAccounts,
+                    recentTransactions = recentTransactions,
+                    categoryCatalog = categoryCatalog,
+                    receivedAtMillis = receivedAtMillis
+                )
 
-                    if (targetAccount == null && config.defaultAccountId > 0) {
-                        targetAccount = accounts.find { it.id == config.defaultAccountId }
-                    }
-                    if (targetAccount == null) {
-                        targetAccount = accounts.firstOrNull()
-                    }
-
-                    val finalCurrency = targetAccount?.currency ?: detectionResult.currency
-
-                    val tx = TransactionEntity(
-                        title = detectionResult.cleanTitle,
-                        amount = detectionResult.amount,
-                        currency = finalCurrency,
-                        type = detectionResult.type,
-                        category = detectionResult.category,
-                        subcategory = if (detectionResult.counterpartyName.isNotBlank()) detectionResult.counterpartyName else "SMS Feed",
-                        dateMillis = detectionResult.dateMillis,
-                        notes = "Auto-detected from SMS: $sender. Ref: ${detectionResult.referenceCode}".trim(),
-                        rawSharedText = fullBody,
-                        isAutoParsed = true, // Crucial AUTO marker
-                        fromAccountId = if (detectionResult.type == "EXPENSE") targetAccount?.id else null,
-                        toAccountId = if (detectionResult.type == "INCOME") targetAccount?.id else null
-                    )
-
-                    database.transactionDao().insertTransaction(tx)
-
-                    // Update account balance
-                    if (targetAccount != null) {
-                        val newBal = if (detectionResult.type == "EXPENSE") {
-                            targetAccount.currentBalance - detectionResult.amount
-                        } else {
-                            targetAccount.currentBalance + detectionResult.amount
-                        }
-                        database.accountDao().updateBalance(targetAccount.id, newBal)
-                    }
-
-                    // Post system notification if enabled
-                    if (config.notifyOnDetection) {
-                        showNotification(context, detectionResult, tx.id)
-                    }
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                } finally {
-                    pendingResult.finish()
+                if (!detectionResult.isMatched || detectionResult.action == SmsParseAction.IGNORE) {
+                    return@launch
                 }
+
+                // Review Mode: do NOT write to ledger directly — store pending review & notify user
+                if (!config.directAutoAdd) {
+                    val reviewId = if (detectionResult.action == SmsParseAction.MERGE && detectionResult.mergeWithId != null && detectionResult.mergeWithId < 0L) {
+                        detectionResult.mergeWithId
+                    } else {
+                        -abs(now * 31L + fullBody.hashCode().toLong()).coerceAtLeast(1L)
+                    }
+                    val existingReview = pendingReviews.find { it.id == reviewId }
+                    val review = PendingSmsReview(
+                        id = reviewId,
+                        senderAddress = sender,
+                        rawSmsBody = if (existingReview != null && !existingReview.rawSmsBody.contains(fullBody)) {
+                            "${existingReview.rawSmsBody}\n---\n$fullBody"
+                        } else fullBody,
+                        type = detectionResult.type,
+                        amount = detectionResult.amount,
+                        fee = detectionResult.fee,
+                        currency = detectionResult.currency,
+                        category = detectionResult.category,
+                        subcategory = detectionResult.subcategory,
+                        referenceCode = detectionResult.referenceCode.ifBlank { existingReview?.referenceCode ?: "" },
+                        provider = detectionResult.provider.ifBlank { existingReview?.provider ?: "" },
+                        counterpartyName = detectionResult.counterpartyName.ifBlank { existingReview?.counterpartyName ?: "" },
+                        counterpartyNumber = detectionResult.counterpartyNumber.ifBlank { existingReview?.counterpartyNumber ?: "" },
+                        fromAccountId = detectionResult.fromAccountId ?: existingReview?.fromAccountId,
+                        toAccountId = detectionResult.toAccountId ?: existingReview?.toAccountId,
+                        balanceAfter = detectionResult.balanceAfter ?: existingReview?.balanceAfter,
+                        balanceGap = detectionResult.balanceGap ?: existingReview?.balanceGap,
+                        dateMillis = detectionResult.dateMillis,
+                        needsCheck = detectionResult.needsCheck,
+                        checkNote = detectionResult.checkNote,
+                        note = detectionResult.note.ifBlank { existingReview?.note ?: "" },
+                        title = detectionResult.cleanTitle,
+                        confidence = detectionResult.confidence
+                    )
+                    prefs.upsertPendingReview(review)
+                    if (config.notifyOnDetection) {
+                        showReviewNotification(appContext, detectionResult, fullBody, sender, receivedAtMillis, reviewId)
+                    }
+                    return@launch
+                }
+
+                // Direct Auto-Add Mode: resolve merge or insert
+                if (detectionResult.action == SmsParseAction.MERGE && detectionResult.mergeWithId != null && detectionResult.mergeWithId > 0L) {
+                    val existing = database.transactionDao().getTransactionById(detectionResult.mergeWithId)
+                    if (existing != null) {
+                        val merged = mergeTransaction(existing, detectionResult, sender, fullBody, accounts)
+                        // Reverse old transaction balance & linked goal effects first
+                        applyTransactionBalanceEffect(database, existing, sign = -1.0, reasonPrefix = "Revert for SMS merge")
+                        database.transactionDao().updateTransaction(merged)
+                        applyTransactionBalanceEffect(database, merged, sign = 1.0, reasonPrefix = "Merged SMS update")
+                        if (config.notifyOnDetection) {
+                            showNotification(appContext, detectionResult, merged.id, merged.amount, merged.currency, isMerged = true)
+                        }
+                        return@launch
+                    }
+                }
+
+                val targetAcc = resolveTargetAccount(accounts, config.defaultAccountId, detectionResult)
+                val finalFromId = when (detectionResult.type.uppercase(Locale.ROOT)) {
+                    "INCOME" -> null
+                    "TRANSFER" -> detectionResult.fromAccountId ?: targetAcc?.id
+                    else -> detectionResult.fromAccountId ?: targetAcc?.id
+                }
+                val finalToId = when (detectionResult.type.uppercase(Locale.ROOT)) {
+                    "EXPENSE" -> null
+                    "TRANSFER" -> detectionResult.toAccountId
+                    else -> detectionResult.toAccountId ?: targetAcc?.id
+                }
+
+                val primaryAccount = accounts.find { it.id == (finalFromId ?: finalToId) } ?: targetAcc
+                val finalCurrency = primaryAccount?.currency ?: detectionResult.currency
+                val convertedAmount = convertCurrency(detectionResult.amount, detectionResult.currency, finalCurrency)
+                val convertedFee = convertCurrency(detectionResult.fee, detectionResult.currency, finalCurrency)
+
+                val notes = buildTransactionNotes(detectionResult, sender, finalCurrency)
+                val sub = when {
+                    detectionResult.subcategory.isNotBlank() -> detectionResult.subcategory
+                    detectionResult.counterpartyName.isNotBlank() -> detectionResult.counterpartyName
+                    else -> "SMS Feed"
+                }
+
+                val tx = TransactionEntity(
+                    title = detectionResult.cleanTitle.ifBlank { detectionResult.counterpartyName.ifBlank { sender } },
+                    amount = convertedAmount,
+                    currency = finalCurrency,
+                    type = detectionResult.type.uppercase(Locale.ROOT),
+                    category = detectionResult.category.ifBlank { "Others" },
+                    subcategory = sub,
+                    dateMillis = detectionResult.dateMillis,
+                    notes = notes,
+                    rawSharedText = fullBody,
+                    isAutoParsed = true,
+                    fromAccountId = finalFromId,
+                    toAccountId = finalToId,
+                    transferRateOrFee = convertedFee,
+                    needsCheck = detectionResult.needsCheck,
+                    checkNote = detectionResult.checkNote,
+                    referenceCode = detectionResult.referenceCode,
+                    provider = detectionResult.provider,
+                    balanceAfter = detectionResult.balanceAfter,
+                    balanceGap = detectionResult.balanceGap,
+                    counterpartyName = detectionResult.counterpartyName,
+                    counterpartyNumber = detectionResult.counterpartyNumber,
+                    possibleDuplicateOf = detectionResult.possibleDuplicateOf,
+                    confidence = detectionResult.confidence
+                )
+
+                val insertedId = database.transactionDao().insertTransaction(tx)
+                applyTransactionBalanceEffect(database, tx.copy(id = insertedId), sign = 1.0, reasonPrefix = "Auto SMS")
+
+                if (config.notifyOnDetection) {
+                    showNotification(appContext, detectionResult, insertedId, convertedAmount, finalCurrency, isMerged = false)
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            } finally {
+                pendingResult.finish()
             }
         }
     }
 
-    private fun showNotification(context: Context, result: com.example.domain.SmsDetectionResult, txId: Long) {
-        try {
-            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val channelId = "gfinance_auto_sms_feed"
+    private fun mergeTransaction(
+        existing: TransactionEntity,
+        incoming: SmsDetectionResult,
+        sender: String,
+        rawBody: String,
+        accounts: List<AccountEntity>
+    ): TransactionEntity {
+        val mergedType = when {
+            incoming.type.equals("TRANSFER", ignoreCase = true) || existing.type.equals("TRANSFER", ignoreCase = true) -> "TRANSFER"
+            else -> existing.type
+        }
+        val mergedFrom = if (mergedType == "TRANSFER") {
+            incoming.fromAccountId ?: existing.fromAccountId
+        } else {
+            existing.fromAccountId ?: incoming.fromAccountId
+        }
+        val mergedTo = if (mergedType == "TRANSFER") {
+            incoming.toAccountId ?: existing.toAccountId
+        } else {
+            existing.toAccountId ?: incoming.toAccountId
+        }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val channel = NotificationChannel(
-                    channelId,
-                    "GFinance Auto SMS Entries",
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = "Notifications when financial transactions are automatically detected from SMS"
-                    enableVibration(true)
-                }
-                notificationManager.createNotificationChannel(channel)
+        val primaryAcc = accounts.find { it.id == (mergedFrom ?: mergedTo) }
+        val finalCurrency = primaryAcc?.currency ?: existing.currency
+        val incomingFeeConverted = convertCurrency(incoming.fee, incoming.currency, finalCurrency)
+        val mergedFee = maxOf(existing.transferRateOrFee, incomingFeeConverted)
+
+        val richerName = if (incoming.counterpartyName.length > existing.counterpartyName.length) {
+            incoming.counterpartyName
+        } else existing.counterpartyName
+        val richerNumber = existing.counterpartyNumber.ifBlank { incoming.counterpartyNumber }
+        val mergedRef = existing.referenceCode.ifBlank { incoming.referenceCode }
+        val mergedProvider = when {
+            existing.provider.isBlank() -> incoming.provider
+            incoming.provider.isBlank() || existing.provider.contains(incoming.provider, ignoreCase = true) -> existing.provider
+            else -> "${existing.provider} / ${incoming.provider}"
+        }
+        val mergedRaw = if (existing.rawSharedText.isNullOrBlank()) {
+            rawBody
+        } else if (existing.rawSharedText.contains(rawBody)) {
+            existing.rawSharedText
+        } else {
+            "${existing.rawSharedText}\n---\n$rawBody"
+        }
+
+        val mergedNote = listOfNotNull(
+            existing.notes.takeIf { it.isNotBlank() },
+            "Merged SMS ($sender): ${incoming.note.ifBlank { incoming.reason }}"
+        ).joinToString(" | ")
+
+        val mergedTitle = if (mergedType == "TRANSFER" && mergedFrom != null && mergedTo != null) {
+            val fromName = accounts.find { it.id == mergedFrom }?.name ?: "Account"
+            val toName = accounts.find { it.id == mergedTo }?.name ?: "Account"
+            "Transfer: $fromName → $toName"
+        } else if (incoming.cleanTitle.length > existing.title.length && !existing.title.startsWith("Transfer:")) {
+            incoming.cleanTitle
+        } else {
+            existing.title
+        }
+
+        val mergedCategory = if (mergedType == "TRANSFER" && existing.category.equals("Others", ignoreCase = true)) {
+            incoming.category.ifBlank { existing.category }
+        } else {
+            existing.category
+        }
+
+        val mergedNeedsCheck = existing.needsCheck || incoming.needsCheck
+        val mergedCheckNote = listOf(existing.checkNote, incoming.checkNote)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString("; ")
+
+        return existing.copy(
+            title = mergedTitle,
+            type = mergedType,
+            category = mergedCategory,
+            fromAccountId = mergedFrom,
+            toAccountId = mergedTo,
+            transferRateOrFee = mergedFee,
+            counterpartyName = richerName,
+            counterpartyNumber = richerNumber,
+            referenceCode = mergedRef,
+            provider = mergedProvider,
+            balanceAfter = incoming.balanceAfter ?: existing.balanceAfter,
+            balanceGap = incoming.balanceGap ?: existing.balanceGap,
+            needsCheck = mergedNeedsCheck,
+            checkNote = mergedCheckNote,
+            possibleDuplicateOf = incoming.possibleDuplicateOf ?: existing.possibleDuplicateOf,
+            confidence = maxOf(existing.confidence, incoming.confidence),
+            notes = mergedNote,
+            rawSharedText = mergedRaw,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
+    private suspend fun applyTransactionBalanceEffect(
+        database: AppDatabase,
+        tx: TransactionEntity,
+        sign: Double, // +1 apply, -1 revert
+        reasonPrefix: String
+    ) {
+        suspend fun adjustAccount(accountId: Long?, txDeltaInTxCurrency: Double, note: String) {
+            if (accountId == null) return
+            val acc = database.accountDao().getAccountById(accountId) ?: return
+            val delta = convertCurrency(txDeltaInTxCurrency, tx.currency, acc.currency) * sign
+            if (abs(delta) < 0.0001) return
+            database.accountDao().updateBalance(acc.id, acc.currentBalance + delta)
+
+            // Keep linked goals in sync
+            val goals = database.goalDao().getGoalsByAccountId(acc.id)
+            goals.forEach { goal ->
+                val newAmt = (goal.currentAmount + delta).coerceAtLeast(0.0)
+                database.goalDao().updateGoal(
+                    goal.copy(currentAmount = newAmt, isAchieved = newAmt >= goal.targetAmount)
+                )
+                database.goalTrendDao().insertTrend(
+                    GoalTrendEntity(
+                        goalId = goal.id,
+                        amountChange = delta,
+                        resultingAmount = newAmt,
+                        note = "$reasonPrefix: $note",
+                        timestampMillis = tx.dateMillis
+                    )
+                )
             }
+        }
+
+        when (tx.type.uppercase(Locale.ROOT)) {
+            "INCOME" -> {
+                adjustAccount(tx.toAccountId ?: tx.fromAccountId, tx.amount, tx.title)
+            }
+            "EXPENSE" -> {
+                adjustAccount(tx.fromAccountId ?: tx.toAccountId, -(tx.amount + tx.transferRateOrFee), tx.title)
+            }
+            "TRANSFER" -> {
+                adjustAccount(tx.fromAccountId, -(tx.amount + tx.transferRateOrFee), "Transfer out: ${tx.title}")
+                adjustAccount(tx.toAccountId, tx.amount, "Transfer in: ${tx.title}")
+            }
+        }
+    }
+
+    private fun resolveTargetAccount(
+        accounts: List<AccountEntity>,
+        defaultAccountId: Long,
+        result: SmsDetectionResult
+    ): AccountEntity? {
+        val matchedId = result.fromAccountId ?: result.toAccountId
+        if (matchedId != null) {
+            accounts.find { it.id == matchedId }?.let { return it }
+        }
+        if (defaultAccountId > 0L) {
+            accounts.find { it.id == defaultAccountId }?.let { return it }
+        }
+        return accounts.firstOrNull()
+    }
+
+    private fun convertCurrency(amount: Double, from: String, to: String): Double {
+        return if (from.equals(to, ignoreCase = true) || amount == 0.0) {
+            amount
+        } else {
+            CurrencyService.convert(amount, from, to)
+        }
+    }
+
+    private fun buildTransactionNotes(
+        result: SmsDetectionResult,
+        sender: String,
+        finalCurrency: String
+    ): String {
+        val parts = mutableListOf<String>()
+        if (result.note.isNotBlank()) parts.add(result.note)
+        parts.add("SMS: ${sender.ifBlank { result.provider }}")
+        if (result.referenceCode.isNotBlank()) parts.add("Ref: ${result.referenceCode}")
+        if (result.fee > 0.0) parts.add("Fee: ${CurrencyService.format(result.fee, result.currency)}")
+        if (!result.currency.equals(finalCurrency, ignoreCase = true)) {
+            parts.add("Converted from ${CurrencyService.format(result.amount, result.currency)}")
+        }
+        if (result.balanceGap != null && abs(result.balanceGap) > 0.01) {
+            parts.add("Balance gap: ${CurrencyService.format(result.balanceGap, result.currency)}")
+        }
+        if (result.checkNote.isNotBlank()) {
+            parts.add("Flag: ${result.checkNote}")
+        }
+        return parts.joinToString(" • ")
+    }
+
+    private fun ensureChannel(notificationManager: NotificationManager): String {
+        val channelId = "gfinance_auto_sms_feed"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId,
+                "GFinance Auto SMS Entries",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Notifications when financial transactions are automatically detected from SMS"
+                enableVibration(true)
+            }
+            notificationManager.createNotificationChannel(channel)
+        }
+        return channelId
+    }
+
+    private fun showReviewNotification(
+        context: Context,
+        result: SmsDetectionResult,
+        rawSmsBody: String,
+        sender: String,
+        receivedAtMillis: Long,
+        reviewId: Long
+    ) {
+        try {
+            val notificationManager =
+                context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val channelId = ensureChannel(notificationManager)
+            val notificationId = 2001 + (abs(rawSmsBody.hashCode()) % 500)
+
+            val reviewIntent = Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_SEND
+                type = "text/plain"
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(Intent.EXTRA_TEXT, rawSmsBody)
+                putExtra("SMS_REVIEW_RAW_TEXT", rawSmsBody)
+                putExtra("SMS_REVIEW_SENDER", sender)
+                putExtra("SMS_REVIEW_RECEIVED_AT", receivedAtMillis)
+                putExtra("SMS_REVIEW_ID", reviewId)
+                putExtra("OPEN_SCREEN", "auto_parse")
+            }
+
+            val reviewPendingIntent = PendingIntent.getActivity(
+                context,
+                notificationId,
+                reviewIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val formattedAmount = CurrencyService.format(result.amount, result.currency)
+            val actionWord = when (result.type.uppercase(Locale.ROOT)) {
+                "INCOME" -> "Received"
+                "TRANSFER" -> "Transfer"
+                else -> "Spent"
+            }
+            val flagEmoji = if (result.needsCheck) "🔴" else "🟢"
+            val accentColor = if (result.needsCheck) Color.parseColor("#DC2626") else Color.parseColor("#16A34A")
+            val detailText = buildString {
+                append("$flagEmoji $actionWord $formattedAmount")
+                if (result.fee > 0) append(" (Fee: ${CurrencyService.format(result.fee, result.currency)})")
+                append(" • ${result.counterpartyName.ifBlank { result.senderAddress }}")
+                append("\nCategory: ${result.category}")
+                if (result.needsCheck && result.checkNote.isNotBlank()) {
+                    append("\nNeeds check: ${result.checkNote}")
+                }
+                if (result.balanceGap != null && abs(result.balanceGap) > 0.01) {
+                    append("\nBalance gap: ${CurrencyService.format(result.balanceGap, result.currency)}")
+                }
+                append("\nTap 'Review & Save' to verify before adding to your ledger.")
+            }
+
+            val notification = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(R.drawable.ic_stat_gfinance)
+                .setColor(accentColor)
+                .setContentTitle("$flagEmoji SMS Review: $actionWord $formattedAmount")
+                .setContentText("${result.cleanTitle} (${result.category})${if (result.needsCheck) " — Needs check" else ""}")
+                .setStyle(NotificationCompat.BigTextStyle().bigText(detailText))
+                .setContentIntent(reviewPendingIntent)
+                .addAction(R.drawable.ic_stat_gfinance, "Review & Save", reviewPendingIntent)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .build()
+
+            notificationManager.notify(notificationId, notification)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun showNotification(
+        context: Context,
+        result: SmsDetectionResult,
+        insertedId: Long,
+        displayAmount: Double = result.amount,
+        displayCurrency: String = result.currency,
+        isMerged: Boolean = false
+    ) {
+        try {
+            val notificationManager =
+                context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val channelId = ensureChannel(notificationManager)
+            val notificationId = (1001L + (abs(insertedId) % 500L)).toInt()
 
             val launchIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra("OPEN_SCREEN", "transactions")
-                putExtra("HIGHLIGHT_TX_ID", txId)
+                putExtra("HIGHLIGHT_TX_ID", insertedId)
             }
 
             val pendingIntent = PendingIntent.getActivity(
                 context,
-                txId.toInt(),
+                notificationId,
                 launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val formattedAmount = CurrencyService.formatDisplayAmount(result.amount, result.currency)
-            val actionWord = if (result.type == "INCOME") "Received" else "Spent"
+            val formattedAmount = CurrencyService.format(displayAmount, displayCurrency)
+            val actionWord = when (result.type.uppercase(Locale.ROOT)) {
+                "INCOME" -> "Received"
+                "TRANSFER" -> "Transfer"
+                else -> "Spent"
+            }
+            val flagEmoji = if (result.needsCheck) "🔴" else "🟢"
+            val accentColor = if (result.needsCheck) Color.parseColor("#DC2626") else Color.parseColor("#16A34A")
+            val prefix = if (isMerged) "Merged SMS" else "Auto Entry"
+
+            val bodyText = buildString {
+                append("$flagEmoji $prefix: $actionWord $formattedAmount (${result.counterpartyName.ifBlank { result.senderAddress }})")
+                append("\nCategory: ${result.category}")
+                if (result.fee > 0) append(" • Fee: ${CurrencyService.format(result.fee, result.currency)}")
+                if (result.needsCheck && result.checkNote.isNotBlank()) {
+                    append("\nNeeds check: ${result.checkNote}")
+                }
+                if (result.balanceGap != null && abs(result.balanceGap) > 0.01) {
+                    append("\nBalance gap: ${CurrencyService.format(result.balanceGap, result.currency)}")
+                }
+                append("\nTap to review or edit.")
+            }
 
             val notification = NotificationCompat.Builder(context, channelId)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("⚡ Auto Entry: $actionWord $formattedAmount")
-                .setContentText("${result.cleanTitle} (${result.category}) — Tap to review or correct")
-                .setStyle(NotificationCompat.BigTextStyle().bigText(
-                    "Recorded $actionWord of $formattedAmount to ${result.counterpartyName.ifBlank { result.senderAddress }}.\nCategory: ${result.category}\nTap to correct or add details."
-                ))
+                .setSmallIcon(R.drawable.ic_stat_gfinance)
+                .setColor(accentColor)
+                .setContentTitle("$flagEmoji $prefix: $actionWord $formattedAmount")
+                .setContentText("${result.cleanTitle} (${result.category})${if (result.needsCheck) " — Needs check" else ""}")
+                .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .build()
 
-            notificationManager.notify(txId.toInt().coerceAtLeast(1001), notification)
+            notificationManager.notify(notificationId, notification)
         } catch (e: Exception) {
             e.printStackTrace()
+        }
+    }
+
+    companion object {
+        fun AccountEntity.toSmsOwnAccount(): SmsOwnAccount = SmsOwnAccount(
+            id = id,
+            name = name,
+            type = type,
+            group = group,
+            currency = currency,
+            phoneNumbers = phoneNumbersCsv.split(",").map { it.trim() }.filter { it.isNotBlank() },
+            accountNumbers = accountNumbersCsv.split(",").map { it.trim() }.filter { it.isNotBlank() },
+            senderIds = smsSenderIdsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() },
+            currentBalance = currentBalance
+        )
+
+        fun buildCategoryCatalog(customCategories: List<CustomCategoryEntity>): SmsCategoryCatalog {
+            val exp = LinkedHashMap<String, List<String>>()
+            CategoryRegistry.expenseCategories.forEach { (k, v) -> exp[k] = v }
+            CategoryRegistry.otherCategories.forEach { (k, v) -> exp.putIfAbsent(k, v) }
+            val inc = LinkedHashMap<String, List<String>>()
+            CategoryRegistry.incomeCategories.forEach { (k, v) -> inc[k] = v }
+
+            customCategories.forEach { cc ->
+                val subs = cc.subcategoriesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                if (cc.type.equals("INCOME", ignoreCase = true)) {
+                    inc[cc.name] = ((inc[cc.name] ?: emptyList()) + subs).distinct()
+                } else {
+                    exp[cc.name] = ((exp[cc.name] ?: emptyList()) + subs).distinct()
+                }
+            }
+            return SmsCategoryCatalog(expenseGroups = exp, incomeGroups = inc)
+        }
+
+        fun buildRecentTransactions(
+            dbTxs: List<TransactionEntity>,
+            pendingReviews: List<PendingSmsReview>
+        ): List<SmsRecentTransaction> {
+            val fromDb = dbTxs.map { tx ->
+                SmsRecentTransaction(
+                    id = tx.id,
+                    type = tx.type,
+                    amount = tx.amount,
+                    fee = tx.transferRateOrFee,
+                    currency = tx.currency,
+                    dateMillis = tx.dateMillis,
+                    referenceCode = tx.referenceCode,
+                    provider = tx.provider,
+                    fromAccountId = tx.fromAccountId,
+                    toAccountId = tx.toAccountId,
+                    counterpartyName = tx.counterpartyName,
+                    counterpartyNumber = tx.counterpartyNumber,
+                    balanceAfter = tx.balanceAfter,
+                    rawText = tx.rawSharedText ?: "",
+                    isPendingReview = false,
+                    title = tx.title,
+                    notes = tx.notes
+                )
+            }
+            val fromPending = pendingReviews.map { r ->
+                SmsRecentTransaction(
+                    id = r.id,
+                    type = r.type,
+                    amount = r.amount,
+                    fee = r.fee,
+                    currency = r.currency,
+                    dateMillis = r.dateMillis,
+                    referenceCode = r.referenceCode,
+                    provider = r.provider,
+                    fromAccountId = r.fromAccountId,
+                    toAccountId = r.toAccountId,
+                    counterpartyName = r.counterpartyName,
+                    counterpartyNumber = r.counterpartyNumber,
+                    balanceAfter = r.balanceAfter,
+                    rawText = r.rawSmsBody,
+                    isPendingReview = true,
+                    title = r.title,
+                    notes = r.note
+                )
+            }
+            return fromDb + fromPending
         }
     }
 }

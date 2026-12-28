@@ -10,7 +10,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -41,7 +39,6 @@ import com.example.data.local.NextExpenseEntity
 import com.example.domain.CategoryRegistry
 import com.example.domain.CurrencyService
 import com.example.domain.DateCountdownUtil
-import com.example.domain.NextExpenseOrganizer
 import com.example.ui.FinanceViewModel
 import com.example.ui.NextExpenseSortOption
 import com.example.ui.theme.*
@@ -50,24 +47,6 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-
-internal data class ExpenseGroupVisual(
-    val accentColor: Color,
-    val containerColor: Color,
-    val icon: ImageVector
-)
-
-internal fun expenseGroupVisual(group: String): ExpenseGroupVisual {
-    return when (NextExpenseOrganizer.normalizeGroup(group).lowercase(Locale.ROOT)) {
-        "family" -> ExpenseGroupVisual(ForestGreenPrimary, PaleGreenContainer, Icons.Default.Home)
-        "career" -> ExpenseGroupVisual(NavyPrimary, NavyLightContainer, Icons.Default.Work)
-        "social life" -> ExpenseGroupVisual(GracedGold, Color(0xFFFEF3C7), Icons.Default.Groups)
-        "health" -> ExpenseGroupVisual(ExpenseRed, Color(0xFFFEE2E2), Icons.Default.Favorite)
-        "home & bills" -> ExpenseGroupVisual(Color(0xFF0F766E), Color(0xFFCCFBF1), Icons.Default.ReceiptLong)
-        "personal" -> ExpenseGroupVisual(Color(0xFF4338CA), Color(0xFFE0E7FF), Icons.Default.Person)
-        else -> ExpenseGroupVisual(SlateGrey700, SlateGrey100, Icons.Default.Label)
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,7 +60,7 @@ fun NextExpensesView(
     val baseCurrency by viewModel.baseCurrency.collectAsState()
     val currencySymbol = CurrencyService.getSymbol(baseCurrency)
     val sortOption by viewModel.nextExpenseSortOption.collectAsState()
-    val selectedGroupFilter by viewModel.selectedNextExpenseGroupFilter.collectAsState()
+    val financeColors = LocalFinanceColors.current
 
     // Month Navigation State (Default to current month/year, e.g. September 2026)
     var selectedCal by remember {
@@ -96,6 +75,7 @@ fun NextExpensesView(
     var showAddDialog by remember { mutableStateOf(false) }
     var expenseToDetail by remember { mutableStateOf<NextExpenseEntity?>(null) }
     var expenseToEdit by remember { mutableStateOf<NextExpenseEntity?>(null) }
+    var expenseToDelete by remember { mutableStateOf<NextExpenseEntity?>(null) }
     var selectedDayFilter by remember { mutableStateOf<Int?>(null) } // null = all days in month
 
     val monthFormat = remember { SimpleDateFormat("MMMM", Locale.US) }
@@ -116,21 +96,35 @@ fun NextExpensesView(
 
     // Filter next expenses for the selected month
     val monthExpenses = remember(nextExpenses, selectedMonthInt, selectedYearInt) {
+        val monthStart = Calendar.getInstance().apply {
+            set(selectedYearInt, selectedMonthInt, 1, 0, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val monthEnd = Calendar.getInstance().apply {
+            set(selectedYearInt, selectedMonthInt, 1, 23, 59, 59)
+            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+
         nextExpenses.filter { item ->
             when (item.recurrenceType) {
-                "MONTHLY" -> {
-                    // Monthly expenses recur every month
-                    true
-                }
+                "MONTHLY" -> true
                 "NO_MONTHS" -> {
                     val itemCal = Calendar.getInstance().apply { timeInMillis = item.nextDueDateMillis }
                     itemCal.get(Calendar.MONTH) == selectedMonthInt && itemCal.get(Calendar.YEAR) == selectedYearInt
                 }
                 "CUSTOMIZABLE" -> {
-                    // Customizable interval - check if next due date falls in or repeats into this month
-                    val itemCal = Calendar.getInstance().apply { timeInMillis = item.nextDueDateMillis }
-                    val isSameMonth = itemCal.get(Calendar.MONTH) == selectedMonthInt && itemCal.get(Calendar.YEAR) == selectedYearInt
-                    isSameMonth || item.recurrenceType == "CUSTOMIZABLE"
+                    val intervalMs = item.customIntervalDays.coerceAtLeast(1).toLong() * 86_400_000L
+                    val due = item.nextDueDateMillis
+                    when {
+                        due in monthStart..monthEnd -> true
+                        due < monthStart -> {
+                            val steps = (monthStart - due + intervalMs - 1L) / intervalMs
+                            val occurrence = due + steps * intervalMs
+                            occurrence in monthStart..monthEnd
+                        }
+                        else -> false
+                    }
                 }
                 else -> true
             }
@@ -139,59 +133,71 @@ fun NextExpensesView(
 
     // Days in current selected month that have planned expenses
     val daysWithExpenses = remember(monthExpenses, selectedMonthInt, selectedYearInt) {
+        val monthStart = Calendar.getInstance().apply {
+            set(selectedYearInt, selectedMonthInt, 1, 0, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val monthEnd = Calendar.getInstance().apply {
+            set(selectedYearInt, selectedMonthInt, 1, 23, 59, 59)
+            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+
         val daysMap = mutableMapOf<Int, MutableList<NextExpenseEntity>>()
         monthExpenses.forEach { exp ->
             val expCal = Calendar.getInstance().apply { timeInMillis = exp.nextDueDateMillis }
-            val day = when (exp.recurrenceType) {
-                "MONTHLY" -> expCal.get(Calendar.DAY_OF_MONTH)
+            when (exp.recurrenceType) {
+                "MONTHLY" -> {
+                    val day = expCal.get(Calendar.DAY_OF_MONTH)
+                    daysMap.getOrPut(day) { mutableListOf() }.add(exp)
+                }
+                "CUSTOMIZABLE" -> {
+                    val intervalMs = exp.customIntervalDays.coerceAtLeast(1).toLong() * 86_400_000L
+                    var occ = exp.nextDueDateMillis
+                    if (occ < monthStart) {
+                        val steps = (monthStart - occ + intervalMs - 1L) / intervalMs
+                        occ += steps * intervalMs
+                    }
+                    while (occ in monthStart..monthEnd) {
+                        val occCal = Calendar.getInstance().apply { timeInMillis = occ }
+                        daysMap.getOrPut(occCal.get(Calendar.DAY_OF_MONTH)) { mutableListOf() }.add(exp)
+                        occ += intervalMs
+                    }
+                }
                 else -> {
                     if (expCal.get(Calendar.MONTH) == selectedMonthInt && expCal.get(Calendar.YEAR) == selectedYearInt) {
-                        expCal.get(Calendar.DAY_OF_MONTH)
-                    } else null
+                        daysMap.getOrPut(expCal.get(Calendar.DAY_OF_MONTH)) { mutableListOf() }.add(exp)
+                    }
                 }
-            }
-            if (day != null) {
-                daysMap.getOrPut(day) { mutableListOf() }.add(exp)
             }
         }
         daysMap
     }
 
     // Further filter by selected specific day if user tapped on calendar day
-    val dayFilteredExpenses = remember(monthExpenses, selectedDayFilter) {
+    val dayFilteredExpenses = remember(monthExpenses, daysWithExpenses, selectedDayFilter) {
         if (selectedDayFilter == null) {
             monthExpenses
         } else {
-            monthExpenses.filter { exp ->
-                val expCal = Calendar.getInstance().apply { timeInMillis = exp.nextDueDateMillis }
-                val day = expCal.get(Calendar.DAY_OF_MONTH)
-                day == selectedDayFilter
-            }
+            daysWithExpenses[selectedDayFilter].orEmpty().distinctBy { it.id }
         }
     }
 
-    // Available expense groups across planned items & core presets
-    val availableGroupFilters = remember(nextExpenses) {
-        NextExpenseOrganizer.availableFilterGroups(nextExpenses)
+    // Sort upcoming expenses according to customization sort option
+    val sortedExpenses = remember(dayFilteredExpenses, sortOption) {
+        when (sortOption) {
+            NextExpenseSortOption.DEFAULT -> dayFilteredExpenses.sortedBy { it.nextDueDateMillis }
+            NextExpenseSortOption.AMOUNT_DESC -> dayFilteredExpenses.sortedByDescending { it.amount }
+            NextExpenseSortOption.AMOUNT_ASC -> dayFilteredExpenses.sortedBy { it.amount }
+            NextExpenseSortOption.DAYS_LEFT_ASC -> dayFilteredExpenses.sortedWith(compareBy(nullsLast()) { it.nextDueDateMillis })
+            NextExpenseSortOption.DAYS_LEFT_DESC -> dayFilteredExpenses.sortedWith(compareByDescending(nullsLast()) { it.nextDueDateMillis })
+            NextExpenseSortOption.TITLE_AZ -> dayFilteredExpenses.sortedBy { it.title.lowercase(Locale.ROOT) }
+            NextExpenseSortOption.RECURRENCE -> dayFilteredExpenses.sortedBy { it.recurrenceType }
+        }
     }
 
-    // Filter by selected expense group ("ALL" or single group like "Family", "Career", "Social Life", "Health", ...)
-    val groupFilteredExpenses = remember(dayFilteredExpenses, selectedGroupFilter) {
-        NextExpenseOrganizer.filterByGroup(dayFilteredExpenses, selectedGroupFilter)
-    }
-
-    // Sort upcoming expenses according to Up Next / Amount / Letter / Entry / Related
-    val sortedExpenses = remember(groupFilteredExpenses, sortOption) {
-        NextExpenseOrganizer.sortExpenses(groupFilteredExpenses, sortOption)
-    }
-
-    val isSingleGroupFiltered = !selectedGroupFilter.equals(NextExpenseOrganizer.FILTER_ALL, ignoreCase = true)
-
-    // Total calculated planned amount for active filter (or entire month)
-    val totalPlannedAmount = remember(groupFilteredExpenses) {
-        groupFilteredExpenses.sumOf { it.amount }
-    }
-    val monthTotalPlannedAmount = remember(monthExpenses) {
+    // Total calculated planned amount for this month
+    val totalPlannedAmount = remember(monthExpenses) {
         monthExpenses.sumOf { it.amount }
     }
 
@@ -217,10 +223,11 @@ fun NextExpensesView(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Month Navigation: < September >
+                // Month Navigation: September 2026
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     IconButton(
                         onClick = {
@@ -238,17 +245,19 @@ fun NextExpensesView(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Previous Month",
-                            tint = DarkNavyBackground,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(18.dp)
                         )
                     }
 
                     Text(
-                        text = "< $currentMonthName >",
+                        text = "$currentMonthName $currentYearName",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = DarkNavyBackground,
-                        fontSize = 17.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable {
@@ -277,7 +286,7 @@ fun NextExpensesView(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = "Next Month",
-                            tint = DarkNavyBackground,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -294,7 +303,7 @@ fun NextExpensesView(
                         modifier = Modifier
                             .size(38.dp)
                             .background(
-                                if (isCalendarExpanded) NavyPrimary else NavyLightContainer,
+                                if (isCalendarExpanded) NavyPrimary else MaterialTheme.colorScheme.secondaryContainer,
                                 CircleShape
                             )
                             .testTag("next_expense_calendar_toggle_icon")
@@ -302,7 +311,7 @@ fun NextExpensesView(
                         Icon(
                             imageVector = Icons.Default.CalendarMonth,
                             contentDescription = "Calendar view",
-                            tint = if (isCalendarExpanded) PureWhite else NavyPrimary,
+                            tint = if (isCalendarExpanded) PureWhite else MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -313,7 +322,7 @@ fun NextExpensesView(
                         modifier = Modifier
                             .size(38.dp)
                             .background(
-                                if (sortOption != NextExpenseSortOption.UP_NEXT) ForestGreenPrimary else SlateGrey100,
+                                if (sortOption != NextExpenseSortOption.DEFAULT) ForestGreenPrimary else MaterialTheme.colorScheme.surfaceVariant,
                                 CircleShape
                             )
                             .testTag("next_expense_customization_icon")
@@ -321,7 +330,7 @@ fun NextExpensesView(
                         Icon(
                             imageVector = Icons.Default.Tune,
                             contentDescription = "Customization and Sort",
-                            tint = if (sortOption != NextExpenseSortOption.UP_NEXT) PureWhite else SlateGrey700,
+                            tint = if (sortOption != NextExpenseSortOption.DEFAULT) PureWhite else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -368,43 +377,34 @@ fun NextExpensesView(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (isSingleGroupFiltered) "Planned • $selectedGroupFilter" else "Planned Next Expenses",
+                                    text = "Planned Next Expenses",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color(0xFF94A3B8)
                                 )
                             }
 
-                            // Large Prominent Amount Right-Aligned
-                            Column(horizontalAlignment = Alignment.End) {
-                                Row(
-                                    verticalAlignment = Alignment.Bottom,
-                                    horizontalArrangement = Arrangement.End
-                                ) {
-                                    Text(
-                                        text = numberFormatter.format(totalPlannedAmount),
-                                        fontSize = 26.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = PureWhite,
-                                        letterSpacing = 0.5.sp,
-                                        modifier = Modifier.testTag("next_expense_grand_total_text")
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = currencySymbol,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF93C5FD),
-                                        modifier = Modifier.padding(bottom = 3.dp)
-                                    )
-                                }
-                                if (isSingleGroupFiltered) {
-                                    Text(
-                                        text = "of ${numberFormatter.format(monthTotalPlannedAmount)} $currencySymbol total",
-                                        fontSize = 11.sp,
-                                        color = Color(0xFF94A3B8)
-                                    )
-                                }
+                            // Large Prominent Amount Right-Aligned: 865,000
+                            Row(
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                Text(
+                                    text = numberFormatter.format(totalPlannedAmount),
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = PureWhite,
+                                    letterSpacing = 0.5.sp,
+                                    modifier = Modifier.testTag("next_expense_grand_total_text")
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = currencySymbol,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF93C5FD),
+                                    modifier = Modifier.padding(bottom = 3.dp)
+                                )
                             }
                         }
 
@@ -436,7 +436,7 @@ fun NextExpensesView(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = if (isSingleGroupFiltered) "${groupFilteredExpenses.size} in Group" else "${monthExpenses.size} Scheduled",
+                                        text = "${monthExpenses.size} Scheduled",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color(0xFFA7F3D0)
@@ -533,8 +533,8 @@ fun NextExpensesView(
                 item {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = NavyLightContainer,
-                        border = BorderStroke(1.dp, NavyPrimary.copy(alpha = 0.3f)),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -545,16 +545,17 @@ fun NextExpensesView(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Showing plans for ${currentMonthName} $selectedDayFilter, $currentYearName",
+                                text = "Showing plans for $currentMonthName $selectedDayFilter, $currentYearName",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = NavyPrimary
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f)
                             )
                             Text(
                                 text = "Show All Month",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = NavyAccent,
+                                color = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(4.dp))
                                     .clickable { selectedDayFilter = null }
@@ -566,145 +567,13 @@ fun NextExpensesView(
             }
 
             // =========================================================================
-            // GROUP FILTER BAR & ACTIVE SORT INDICATOR
-            // Filter expenses from a single group (All, Family, Career, Social Life, Health, etc.)
-            // and quick access to Sort (Amount, Letter, Entry, Up Next, Related)
-            // =========================================================================
-            item {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .testTag("next_expense_group_filter_row"),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        availableGroupFilters.forEach { group ->
-                            val isAll = group.equals(NextExpenseOrganizer.FILTER_ALL, ignoreCase = true)
-                            val isSelected = selectedGroupFilter.equals(group, ignoreCase = true)
-                            val groupCount = if (isAll) {
-                                dayFilteredExpenses.size
-                            } else {
-                                dayFilteredExpenses.count {
-                                    NextExpenseOrganizer.normalizeGroup(it.expenseGroup).equals(group, ignoreCase = true)
-                                }
-                            }
-                            val visual = if (isAll) null else expenseGroupVisual(group)
-
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    viewModel.setSelectedNextExpenseGroupFilter(
-                                        if (isSelected && !isAll) NextExpenseOrganizer.FILTER_ALL else group
-                                    )
-                                },
-                                leadingIcon = if (isAll) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Default.Apps,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                } else if (visual != null) {
-                                    {
-                                        Icon(
-                                            imageVector = visual.icon,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                } else null,
-                                label = {
-                                    val labelText = if (isAll) "All ($groupCount)" else if (groupCount > 0) "$group ($groupCount)" else group
-                                    Text(
-                                        text = labelText,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = if (isAll) DarkNavyBackground else (visual?.accentColor ?: NavyPrimary),
-                                    selectedLabelColor = PureWhite,
-                                    selectedLeadingIconColor = PureWhite,
-                                    containerColor = PureWhite,
-                                    labelColor = SlateGrey700,
-                                    iconColor = visual?.accentColor ?: SlateGrey600
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = isSelected,
-                                    borderColor = SlateGrey300,
-                                    selectedBorderColor = Color.Transparent
-                                ),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("group_filter_chip_${group.lowercase(Locale.ROOT).replace(" ", "_").replace("&", "and")}")
-                            )
-                        }
-                    }
-
-                    // Active Sort & Filter Summary Strip
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isSingleGroupFiltered) {
-                                "Group: $selectedGroupFilter • ${sortedExpenses.size} plan(s)"
-                            } else {
-                                "All Groups • ${sortedExpenses.size} plan(s)"
-                            },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = SlateGrey600
-                        )
-
-                        Surface(
-                            onClick = { showSortDialog = true },
-                            shape = RoundedCornerShape(8.dp),
-                            color = SlateGrey100,
-                            border = BorderStroke(1.dp, SlateGrey300),
-                            modifier = Modifier
-                                .heightIn(min = 36.dp)
-                                .testTag("active_sort_pill")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Sort,
-                                    contentDescription = "Change sort order",
-                                    tint = NavyPrimary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = sortOption.displayName,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = NavyPrimary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // =========================================================================
             // UPCOMING EXPENSES LIST
             // =========================================================================
             if (sortedExpenses.isEmpty()) {
                 item {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = SlateGrey50),
-                        border = BorderStroke(1.dp, SlateGrey200),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, financeColors.cardBorder),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -717,43 +586,22 @@ fun NextExpensesView(
                             Icon(
                                 imageVector = Icons.Default.EventNote,
                                 contentDescription = null,
-                                tint = SlateGrey400,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(40.dp)
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = if (isSingleGroupFiltered) {
-                                    "No planned expenses in \"$selectedGroupFilter\""
-                                } else {
-                                    "No planned expenses for this timeframe"
-                                },
+                                text = "No planned expenses for this timeframe",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = SlateGrey700,
-                                textAlign = TextAlign.Center
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = if (isSingleGroupFiltered) {
-                                    "Add a plan under $selectedGroupFilter or switch back to All groups."
-                                } else {
-                                    "Tap '+ Add Upcoming Expense Plan' below to add one"
-                                },
+                                text = "Tap '+ Add Plan' below to add an upcoming expense",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = SlateGrey600,
-                                textAlign = TextAlign.Center
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            if (isSingleGroupFiltered) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                OutlinedButton(
-                                    onClick = {
-                                        viewModel.setSelectedNextExpenseGroupFilter(NextExpenseOrganizer.FILTER_ALL)
-                                    },
-                                    modifier = Modifier.testTag("clear_group_filter_button")
-                                ) {
-                                    Text("Show All Groups")
-                                }
-                            }
                         }
                     }
                 }
@@ -826,34 +674,81 @@ fun NextExpensesView(
                 expenseToDetail = null
             },
             onDelete = {
-                viewModel.deleteNextExpense(expenseToDetail!!)
+                expenseToDelete = expenseToDetail
                 expenseToDetail = null
+            }
+        )
+    }
+
+    // Delete Confirmation Dialog
+    if (expenseToDelete != null) {
+        val target = expenseToDelete!!
+        AlertDialog(
+            onDismissRequest = { expenseToDelete = null },
+            title = {
+                Text(
+                    "Delete Upcoming Expense?",
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Text(
+                    "Are you sure you want to remove '${target.title}' (${numberFormatter.format(target.amount)} $currencySymbol) from your planned expenses?",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteNextExpense(target)
+                        expenseToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ExpenseRed,
+                        contentColor = PureWhite
+                    )
+                ) {
+                    Text("Delete", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { expenseToDelete = null }) {
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         )
     }
 
     // Add Plan Dialog (Option 2 from Planner Portal)
     if (showAddDialog) {
-        val defaultGroupForNew = if (isSingleGroupFiltered) selectedGroupFilter else NextExpenseOrganizer.DEFAULT_GROUP
         AddNextExpenseDialog(
             initialDueDateMillis = selectedCal.timeInMillis,
             baseCurrency = baseCurrency,
-            defaultGroup = defaultGroupForNew,
             onDismiss = { showAddDialog = false },
-            onSave = { title, amount, category, subcategory, expenseGroup, recurrenceType, customInterval, dueDateMillis, notes, addToReminders ->
+            onSave = { title, amount, category, subcategory, recurrenceType, customInterval, dueDateMillis, notes, addToReminders ->
                 viewModel.addNextExpense(
                     title = title,
                     amount = amount,
                     currency = baseCurrency,
                     category = category,
                     subcategory = subcategory,
-                    expenseGroup = expenseGroup,
                     recurrenceType = recurrenceType,
                     customIntervalDays = customInterval,
                     nextDueDateMillis = dueDateMillis,
-                    notes = notes,
-                    addToReminders = addToReminders
+                    notes = notes
                 )
+                if (addToReminders) {
+                    viewModel.addNoteOrReminder(
+                        title = "Upcoming: $title",
+                        content = notes.ifBlank {
+                            "Planned upcoming expense of ${CurrencyService.formatDisplayAmount(amount, baseCurrency)}"
+                        },
+                        tag = "REMINDER",
+                        dueDateMillis = dueDateMillis,
+                        reminderAmount = amount
+                    )
+                }
                 showAddDialog = false
             }
         )
@@ -861,27 +756,26 @@ fun NextExpensesView(
 
     // Edit Plan Dialog
     if (expenseToEdit != null) {
+        val editingTarget = expenseToEdit!!
         AddNextExpenseDialog(
-            initialExpense = expenseToEdit,
-            initialDueDateMillis = expenseToEdit!!.nextDueDateMillis,
-            baseCurrency = expenseToEdit!!.currency,
+            initialExpense = editingTarget,
+            initialDueDateMillis = editingTarget.nextDueDateMillis,
+            baseCurrency = editingTarget.currency,
             onDismiss = { expenseToEdit = null },
-            onSave = { title, amount, category, subcategory, expenseGroup, recurrenceType, customInterval, dueDateMillis, notes, addToReminders ->
-                val target = expenseToEdit!!
-                val updated = target.copy(
+            onSave = { title, amount, category, subcategory, recurrenceType, customInterval, dueDateMillis, notes, addToReminders ->
+                val updatedExpense = editingTarget.copy(
                     title = title,
                     amount = amount,
                     category = category,
                     subcategory = subcategory,
-                    expenseGroup = expenseGroup,
                     recurrenceType = recurrenceType,
                     customIntervalDays = customInterval,
                     nextDueDateMillis = dueDateMillis,
                     notes = notes
                 )
-                viewModel.updateNextExpense(updated)
-                if (addToReminders != target.isAddedToReminders) {
-                    viewModel.toggleNextExpenseReminder(updated)
+                viewModel.updateNextExpense(updatedExpense)
+                if (addToReminders != editingTarget.isAddedToReminders) {
+                    viewModel.toggleNextExpenseReminder(updatedExpense)
                 }
                 expenseToEdit = null
             }
@@ -913,6 +807,7 @@ fun NextExpenseItemRow(
     onToggleReminder: () -> Unit,
     onClick: () -> Unit
 ) {
+    val financeColors = LocalFinanceColors.current
     // Unique color guided by deterministic palette
     val categoryColor = ChartColorPalettes.getColorForCategory(item.category, false)
     val daysRemaining = DateCountdownUtil.calculateDaysRemaining(item.nextDueDateMillis)
@@ -924,10 +819,10 @@ fun NextExpenseItemRow(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = PureWhite,
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             1.dp,
-            if (isDueOrOverdue) ExpenseRed.copy(alpha = 0.4f) else SlateGrey200
+            if (isDueOrOverdue) financeColors.expense.copy(alpha = 0.5f) else financeColors.cardBorder
         ),
         shadowElevation = 1.dp,
         modifier = Modifier
@@ -950,52 +845,18 @@ fun NextExpenseItemRow(
             Spacer(modifier = Modifier.width(12.dp))
 
             // Title and Details Column
-            val normalizedGroup = NextExpenseOrganizer.normalizeGroup(item.expenseGroup)
-            val groupVisual = expenseGroupVisual(normalizedGroup)
             Column(
                 modifier = Modifier.weight(1f)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = SlateGrey900,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = groupVisual.containerColor,
-                        border = BorderStroke(0.6.dp, groupVisual.accentColor.copy(alpha = 0.35f)),
-                        modifier = Modifier.testTag("expense_group_badge_${item.id}")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                imageVector = groupVisual.icon,
-                                contentDescription = null,
-                                tint = groupVisual.accentColor,
-                                modifier = Modifier.size(10.dp)
-                            )
-                            Text(
-                                text = normalizedGroup,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = groupVisual.accentColor,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1004,12 +865,12 @@ fun NextExpenseItemRow(
                         text = dueDateStr,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (isDueOrOverdue) ExpenseRed else SlateGrey600
+                        color = if (isDueOrOverdue) financeColors.expense else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = "•",
                         fontSize = 11.sp,
-                        color = SlateGrey400
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = when (item.recurrenceType) {
@@ -1020,13 +881,13 @@ fun NextExpenseItemRow(
                         },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Normal,
-                        color = SlateGrey600
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (daysRemaining != null) {
                         Text(
                             text = "•",
                             fontSize = 11.sp,
-                            color = SlateGrey400
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = when {
@@ -1037,7 +898,7 @@ fun NextExpenseItemRow(
                             },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isDueOrOverdue) ExpenseRed else ForestGreenPrimary
+                            color = if (isDueOrOverdue) financeColors.expense else financeColors.positive
                         )
                     }
                 }
@@ -1045,8 +906,7 @@ fun NextExpenseItemRow(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            // Faint symbol of bell:
-            // When toggled allows to add the upcoming expense to the reminders list
+            // Bell toggle for reminders (raised alpha to 0.75f for clear visibility)
             IconButton(
                 onClick = onToggleReminder,
                 modifier = Modifier
@@ -1057,15 +917,14 @@ fun NextExpenseItemRow(
                     Icon(
                         imageVector = Icons.Default.NotificationsActive,
                         contentDescription = "Added to Reminders (Tap to remove)",
-                        tint = WarningAmber,
+                        tint = financeColors.warning,
                         modifier = Modifier.size(20.dp)
                     )
                 } else {
-                    // Faint bell symbol
                     Icon(
                         imageVector = Icons.Outlined.Notifications,
                         contentDescription = "Add to Reminders",
-                        tint = SlateGrey400.copy(alpha = 0.45f), // Faint symbol of bell
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -1078,7 +937,7 @@ fun NextExpenseItemRow(
                 text = numberFormatter.format(item.amount),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = ExpenseRed,
+                color = financeColors.expense,
                 textAlign = TextAlign.End,
                 modifier = Modifier.testTag("expense_amount_${item.id}")
             )
@@ -1099,6 +958,7 @@ fun NextExpenseCalendarGrid(
     onSelectDay: (Int) -> Unit,
     onClearDayFilter: () -> Unit
 ) {
+    val financeColors = LocalFinanceColors.current
     val cal = remember(selectedYear, selectedMonth) {
         Calendar.getInstance().apply {
             set(Calendar.YEAR, selectedYear)
@@ -1113,8 +973,8 @@ fun NextExpenseCalendarGrid(
 
     Card(
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = PureWhite),
-        border = BorderStroke(1.dp, SlateGrey200),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, financeColors.cardBorder),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -1136,7 +996,7 @@ fun NextExpenseCalendarGrid(
                         text = dayName,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = SlateGrey600,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.width(34.dp),
                         textAlign = TextAlign.Center
                     )
@@ -1163,7 +1023,6 @@ fun NextExpenseCalendarGrid(
                         if (dayNumber in 1..maxDays) {
                             val hasExpenses = daysWithExpenses.containsKey(dayNumber)
                             val isSelected = selectedDay == dayNumber
-                            val count = daysWithExpenses[dayNumber]?.size ?: 0
 
                             Box(
                                 modifier = Modifier
@@ -1172,13 +1031,13 @@ fun NextExpenseCalendarGrid(
                                     .background(
                                         when {
                                             isSelected -> NavyPrimary
-                                            hasExpenses -> NavyLightContainer
+                                            hasExpenses -> MaterialTheme.colorScheme.secondaryContainer
                                             else -> Color.Transparent
                                         }
                                     )
                                     .border(
                                         width = if (isSelected) 1.5.dp else if (hasExpenses) 1.dp else 0.dp,
-                                        color = if (isSelected) NavyPrimary else if (hasExpenses) NavyAccent.copy(alpha = 0.5f) else Color.Transparent,
+                                        color = if (isSelected) NavyPrimary else if (hasExpenses) MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f) else Color.Transparent,
                                         shape = RoundedCornerShape(8.dp)
                                     )
                                     .clickable { onSelectDay(dayNumber) },
@@ -1194,8 +1053,8 @@ fun NextExpenseCalendarGrid(
                                         fontWeight = if (hasExpenses || isSelected) FontWeight.Bold else FontWeight.Normal,
                                         color = when {
                                             isSelected -> PureWhite
-                                            hasExpenses -> DarkNavyBackground
-                                            else -> SlateGrey700
+                                            hasExpenses -> MaterialTheme.colorScheme.onSecondaryContainer
+                                            else -> MaterialTheme.colorScheme.onSurface
                                         }
                                     )
                                     if (hasExpenses) {
@@ -1203,7 +1062,7 @@ fun NextExpenseCalendarGrid(
                                             modifier = Modifier
                                                 .size(4.dp)
                                                 .background(
-                                                    if (isSelected) MintAccent else ExpenseRed,
+                                                    if (isSelected) MintAccent else financeColors.expense,
                                                     CircleShape
                                                 )
                                         )
@@ -1235,6 +1094,7 @@ fun NextExpenseDetailDialog(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val financeColors = LocalFinanceColors.current
     val dateFormat = remember { SimpleDateFormat("MMMM dd, yyyy", Locale.US) }
     val daysRemaining = DateCountdownUtil.calculateDaysRemaining(expense.nextDueDateMillis)
     val isDueOrOverdue = daysRemaining != null && daysRemaining <= 0
@@ -1259,7 +1119,7 @@ fun NextExpenseDetailDialog(
                         text = expense.title,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = SlateGrey900
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -1325,13 +1185,13 @@ fun NextExpenseDetailDialog(
                     Text(
                         text = "Next Payment Date:",
                         fontWeight = FontWeight.Medium,
-                        color = SlateGrey600,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
                     )
                     Text(
                         text = dateFormat.format(Date(expense.nextDueDateMillis)),
                         fontWeight = FontWeight.Bold,
-                        color = SlateGrey900,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 13.sp
                     )
                 }
@@ -1344,7 +1204,7 @@ fun NextExpenseDetailDialog(
                     Text(
                         text = "Time Remaining:",
                         fontWeight = FontWeight.Medium,
-                        color = SlateGrey600,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
                     )
                     Text(
@@ -1356,7 +1216,7 @@ fun NextExpenseDetailDialog(
                             else -> "Overdue by ${-daysRemaining} days"
                         },
                         fontWeight = FontWeight.Bold,
-                        color = if (isDueOrOverdue) ExpenseRed else ForestGreenPrimary,
+                        color = if (isDueOrOverdue) financeColors.expense else financeColors.positive,
                         fontSize = 13.sp
                     )
                 }
@@ -1369,7 +1229,7 @@ fun NextExpenseDetailDialog(
                     Text(
                         text = "Last Payment:",
                         fontWeight = FontWeight.Medium,
-                        color = SlateGrey600,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
                     )
                     Text(
@@ -1379,54 +1239,14 @@ fun NextExpenseDetailDialog(
                             "No previous payment recorded"
                         },
                         fontWeight = FontWeight.Medium,
-                        color = SlateGrey800,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 12.sp,
                         textAlign = TextAlign.End,
                         modifier = Modifier.widthIn(max = 180.dp)
                     )
                 }
 
-                // 4. Expense Group
-                val normalizedDetailGroup = NextExpenseOrganizer.normalizeGroup(expense.expenseGroup)
-                val detailGroupVisual = expenseGroupVisual(normalizedDetailGroup)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Group:",
-                        fontWeight = FontWeight.Medium,
-                        color = SlateGrey600,
-                        fontSize = 13.sp
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = detailGroupVisual.containerColor,
-                        border = BorderStroke(0.8.dp, detailGroupVisual.accentColor.copy(alpha = 0.4f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = detailGroupVisual.icon,
-                                contentDescription = null,
-                                tint = detailGroupVisual.accentColor,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = normalizedDetailGroup,
-                                fontWeight = FontWeight.Bold,
-                                color = detailGroupVisual.accentColor,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                }
-
-                // 5. Category & Subcategory
+                // 4. Category & Subcategory
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -1434,13 +1254,13 @@ fun NextExpenseDetailDialog(
                     Text(
                         text = "Category:",
                         fontWeight = FontWeight.Medium,
-                        color = SlateGrey600,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
                     )
                     Text(
                         text = if (expense.subcategory.isNotBlank()) "${expense.category} • ${expense.subcategory}" else expense.category,
                         fontWeight = FontWeight.SemiBold,
-                        color = SlateGrey900,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 13.sp
                     )
                 }
@@ -1450,19 +1270,19 @@ fun NextExpenseDetailDialog(
                     Text(
                         text = "Note / Instructions:",
                         fontWeight = FontWeight.Medium,
-                        color = SlateGrey600,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = SlateGrey100,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = if (expense.notes.isNotBlank()) expense.notes else "No notes added for this upcoming expense.",
                             fontSize = 12.5.sp,
-                            color = SlateGrey800,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(10.dp)
                         )
                     }
@@ -1471,7 +1291,7 @@ fun NextExpenseDetailDialog(
                 // 6. Reminder Bell Status
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = if (expense.isAddedToReminders) PaleGreenContainer else SlateGrey100,
+                    color = if (expense.isAddedToReminders) financeColors.positiveContainer else MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onToggleReminder() }
@@ -1483,11 +1303,11 @@ fun NextExpenseDetailDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Icon(
                                 imageVector = if (expense.isAddedToReminders) Icons.Default.NotificationsActive else Icons.Outlined.Notifications,
                                 contentDescription = null,
-                                tint = if (expense.isAddedToReminders) DarkGreenContainer else SlateGrey500,
+                                tint = if (expense.isAddedToReminders) financeColors.positive else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -1495,14 +1315,14 @@ fun NextExpenseDetailDialog(
                                 text = if (expense.isAddedToReminders) "Included in Reminders List" else "Not in Reminders (Tap to add)",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (expense.isAddedToReminders) DarkGreenContainer else SlateGrey700
+                                color = if (expense.isAddedToReminders) financeColors.positive else MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Text(
                             text = if (expense.isAddedToReminders) "Remove" else "Add",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (expense.isAddedToReminders) ExpenseRed else ForestGreenPrimary
+                            color = if (expense.isAddedToReminders) financeColors.expense else MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -1511,7 +1331,10 @@ fun NextExpenseDetailDialog(
         confirmButton = {
             Button(
                 onClick = onMarkPaid,
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestGreenPrimary,
+                    contentColor = PureWhite
+                )
             ) {
                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
@@ -1521,7 +1344,7 @@ fun NextExpenseDetailDialog(
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = onDelete) {
-                    Text("Delete", color = ExpenseRed)
+                    Text("Delete", color = financeColors.expense)
                 }
                 TextButton(onClick = onEdit) {
                     Text("Edit")
@@ -1536,22 +1359,19 @@ fun NextExpenseDetailDialog(
 
 /**
  * Add / Edit Upcoming Expense Dialog:
- * Includes Expense Group categorization (Family, Career, Social Life, Health, Related / Custom)
+ * Supports Option 2 (adding from Planner Portal)
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddNextExpenseDialog(
     initialExpense: NextExpenseEntity? = null,
     initialDueDateMillis: Long = System.currentTimeMillis(),
     baseCurrency: String,
-    defaultGroup: String = NextExpenseOrganizer.DEFAULT_GROUP,
     onDismiss: () -> Unit,
     onSave: (
         title: String,
         amount: Double,
         category: String,
         subcategory: String,
-        expenseGroup: String,
         recurrenceType: String,
         customInterval: Int,
         dueDateMillis: Long,
@@ -1560,22 +1380,10 @@ fun AddNextExpenseDialog(
     ) -> Unit
 ) {
     val context = LocalContext.current
-    val initialGroupValue = NextExpenseOrganizer.normalizeGroup(initialExpense?.expenseGroup ?: defaultGroup)
-    val startsAsCustomGroup = initialExpense != null &&
-        NextExpenseOrganizer.PRESET_GROUPS.none { it.equals(initialGroupValue, ignoreCase = true) }
-
     var title by remember { mutableStateOf(initialExpense?.title ?: "") }
     var amountStr by remember { mutableStateOf(initialExpense?.amount?.let { if (it % 1 == 0.0) it.toLong().toString() else it.toString() } ?: "") }
     var selectedCategory by remember { mutableStateOf(initialExpense?.category ?: "Home Utilities") }
     var selectedSubcategory by remember { mutableStateOf(initialExpense?.subcategory ?: "Rent & Housing") }
-    var selectedGroup by remember {
-        mutableStateOf(
-            if (startsAsCustomGroup) initialGroupValue
-            else NextExpenseOrganizer.PRESET_GROUPS.firstOrNull { it.equals(initialGroupValue, ignoreCase = true) } ?: initialGroupValue
-        )
-    }
-    var isCustomGroupMode by remember { mutableStateOf(startsAsCustomGroup) }
-    var customGroupText by remember { mutableStateOf(if (startsAsCustomGroup) initialGroupValue else "") }
     var recurrenceType by remember { mutableStateOf(initialExpense?.recurrenceType ?: "MONTHLY") }
     var customIntervalDays by remember { mutableIntStateOf(initialExpense?.customIntervalDays ?: 30) }
     var customIntervalStr by remember { mutableStateOf(initialExpense?.customIntervalDays?.toString() ?: "30") }
@@ -1594,7 +1402,7 @@ fun AddNextExpenseDialog(
             Text(
                 text = if (initialExpense != null) "Edit Upcoming Expense Plan" else "Add Upcoming Expense Plan",
                 fontWeight = FontWeight.Bold,
-                color = SlateGrey900
+                color = MaterialTheme.colorScheme.onSurface
             )
         },
         text = {
@@ -1610,9 +1418,7 @@ fun AddNextExpenseDialog(
                     onValueChange = { title = it },
                     label = { Text("Expense Title (e.g. Internet Payment, Rent)") },
                     singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("next_expense_title_input")
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 // Amount
@@ -1621,117 +1427,10 @@ fun AddNextExpenseDialog(
                     onValueChange = { amountStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
                     label = { Text("Planned Amount ($baseCurrency)") },
                     singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("next_expense_amount_input")
+                    modifier = Modifier.fillMaxWidth()
                 )
 
-                // Group Segment (Family, Career, Social Life, Health, Personal, Home & Bills, Related / Custom)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(SlateGrey50, RoundedCornerShape(10.dp))
-                        .border(1.dp, SlateGrey200, RoundedCornerShape(10.dp))
-                        .padding(10.dp)
-                        .testTag("next_expense_group_segment"),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "Expense Group",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = SlateGrey900
-                    )
-                    Text(
-                        text = "Categorize this upcoming expense under a life or related group:",
-                        fontSize = 11.5.sp,
-                        color = SlateGrey600
-                    )
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        NextExpenseOrganizer.PRESET_GROUPS.forEach { groupName ->
-                            val isSelected = !isCustomGroupMode && selectedGroup.equals(groupName, ignoreCase = true)
-                            val visual = expenseGroupVisual(groupName)
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    isCustomGroupMode = false
-                                    selectedGroup = groupName
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = visual.icon,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = groupName,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = visual.accentColor,
-                                    selectedLabelColor = PureWhite,
-                                    selectedLeadingIconColor = PureWhite,
-                                    containerColor = PureWhite,
-                                    labelColor = SlateGrey700,
-                                    iconColor = visual.accentColor
-                                ),
-                                modifier = Modifier.testTag(
-                                    "group_option_${groupName.lowercase(Locale.ROOT).replace(" ", "_").replace("&", "and")}"
-                                )
-                            )
-                        }
-
-                        // Custom Group Chip
-                        FilterChip(
-                            selected = isCustomGroupMode,
-                            onClick = { isCustomGroupMode = true },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = "Custom",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (isCustomGroupMode) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = DarkNavyBackground,
-                                selectedLabelColor = PureWhite,
-                                selectedLeadingIconColor = PureWhite,
-                                containerColor = PureWhite,
-                                labelColor = SlateGrey700
-                            ),
-                            modifier = Modifier.testTag("group_option_custom")
-                        )
-                    }
-
-                    if (isCustomGroupMode) {
-                        OutlinedTextField(
-                            value = customGroupText,
-                            onValueChange = { customGroupText = it },
-                            label = { Text("Custom Group Name (e.g. Travel, Business)") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("custom_group_input")
-                        )
-                    }
-                }
-
-                // Category Selector
+                // Category Selector (clickable overlay works reliably over readOnly OutlinedTextField)
                 Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
                         value = selectedCategory,
@@ -1739,12 +1438,13 @@ fun AddNextExpenseDialog(
                         readOnly = true,
                         label = { Text("Category") },
                         trailingIcon = {
-                            IconButton(onClick = { categoryExpanded = true }) {
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = "Select category")
-                            }
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Select category")
                         },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .matchParentSize()
                             .clickable { categoryExpanded = true }
                     )
                     DropdownMenu(
@@ -1793,7 +1493,7 @@ fun AddNextExpenseDialog(
                     text = "Recurrence Option:",
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
-                    color = SlateGrey700
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1808,7 +1508,7 @@ fun AddNextExpenseDialog(
                             onClick = { recurrenceType = "MONTHLY" }
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Repeats Monthly (Same day each month)", fontSize = 13.sp)
+                        Text("Repeats Monthly (Same day each month)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
 
                     Row(
@@ -1822,7 +1522,7 @@ fun AddNextExpenseDialog(
                             onClick = { recurrenceType = "NO_MONTHS" }
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("No Months (One-Off Scheduled Expense)", fontSize = 13.sp)
+                        Text("No Months (One-Off Scheduled Expense)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
 
                     Row(
@@ -1836,7 +1536,7 @@ fun AddNextExpenseDialog(
                             onClick = { recurrenceType = "CUSTOMIZABLE" }
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Customizable Interval (Every X days)", fontSize = 13.sp)
+                        Text("Customizable Interval (Every X days)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
 
                     if (recurrenceType == "CUSTOMIZABLE") {
@@ -1876,7 +1576,7 @@ fun AddNextExpenseDialog(
                         onCheckedChange = { addToReminders = it }
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add to Reminders list immediately", fontSize = 13.sp)
+                    Text("Add to Reminders list immediately", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
         },
@@ -1884,18 +1584,12 @@ fun AddNextExpenseDialog(
             Button(
                 onClick = {
                     val amount = amountStr.toDoubleOrNull() ?: 0.0
-                    val effectiveGroup = if (isCustomGroupMode) {
-                        NextExpenseOrganizer.normalizeGroup(customGroupText)
-                    } else {
-                        selectedGroup
-                    }
                     if (title.isNotBlank() && amount > 0) {
                         onSave(
                             title,
                             amount,
                             selectedCategory,
                             selectedSubcategory,
-                            effectiveGroup,
                             recurrenceType,
                             customIntervalDays,
                             selectedDueDateMillis,
@@ -1904,10 +1598,12 @@ fun AddNextExpenseDialog(
                         )
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = DarkNavyBackground),
-                modifier = Modifier.testTag("save_next_expense_plan_button")
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = DarkNavyBackground,
+                    contentColor = PureWhite
+                )
             ) {
-                Text("Save Plan")
+                Text("Save Plan", color = PureWhite, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -1920,7 +1616,7 @@ fun AddNextExpenseDialog(
 
 /**
  * Customization & Sort Options Dialog for Next Expenses:
- * Organized clearly by Up Next, Amount, Letter, Entry, and Related
+ * Sort according to amount, time left, title, or recurrence
  */
 @Composable
 fun NextExpenseSortCustomizationDialog(
@@ -1928,10 +1624,7 @@ fun NextExpenseSortCustomizationDialog(
     onSelectSort: (NextExpenseSortOption) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val groupedOptions = remember {
-        NextExpenseSortOption.entries.groupBy { it.category }
-    }
-
+    val financeColors = LocalFinanceColors.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -1939,7 +1632,7 @@ fun NextExpenseSortCustomizationDialog(
                 Icon(
                     imageVector = Icons.Default.Tune,
                     contentDescription = null,
-                    tint = ForestGreenPrimary,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1947,7 +1640,7 @@ fun NextExpenseSortCustomizationDialog(
                     text = "Sort Upcoming Expenses",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = SlateGrey900
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         },
@@ -1956,62 +1649,48 @@ fun NextExpenseSortCustomizationDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Sort by Up Next, Amount, Letter, Entry, or Related:",
+                    text = "Choose how upcoming expenses are sorted in the list:",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = SlateGrey700
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(modifier = Modifier.height(4.dp))
 
-                groupedOptions.forEach { (sectionTitle, options) ->
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                NextExpenseSortOption.values().forEach { option ->
+                    val isSelected = currentSort == option
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSelected) MaterialTheme.colorScheme.secondary else financeColors.cardBorder
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectSort(option) }
                     ) {
-                        Text(
-                            text = sectionTitle.uppercase(Locale.ROOT),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = ForestGreenPrimary,
-                            letterSpacing = 0.8.sp
-                        )
-                        options.forEach { option ->
-                            val isSelected = currentSort == option
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isSelected) NavyLightContainer else PureWhite,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isSelected) NavyPrimary else SlateGrey200
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .clickable { onSelectSort(option) }
-                                    .testTag("sort_option_${option.name.lowercase(Locale.ROOT)}")
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = option.displayName,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) NavyPrimary else SlateGrey900
-                                    )
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = "Selected",
-                                            tint = NavyPrimary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = option.displayName,
+                                fontSize = 14.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }

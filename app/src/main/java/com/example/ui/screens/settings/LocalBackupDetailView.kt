@@ -6,15 +6,17 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.*
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -22,14 +24,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,11 +36,8 @@ import androidx.core.content.FileProvider
 import com.example.domain.BackupFrequency
 import com.example.domain.backup.BackupDestination
 import com.example.domain.backup.BackupEngine
-import com.example.domain.backup.BackupIntegrity
 import com.example.domain.backup.BackupItem
 import com.example.domain.backup.BackupValidationResult
-import com.example.domain.backup.EncryptedBackupService
-import com.example.domain.backup.SelectiveRestoreOptions
 import com.example.domain.backup.export.CustomExportResult
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
@@ -54,20 +50,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Premium Money Manager Backup & Restore Center.
- *
- * Equipped with:
- * - One-touch Complete System Backup
- * - Military-grade AES-256 Encrypted Backups (Password Protected)
- * - Storage Access Framework (SAF) Export & Import (.json, .enc, .csv, .mmbak)
- * - CSV Spreadsheet & Financial Statement Export
- * - Universal CSV Importer with record counts
- * - Pre-Restore Safety Snapshots with 1-Click Rollback / Undo
- * - Selective Component Restoration (Transactions, Accounts, Budgets, Settings)
- * - Replace vs Merge restoration modes
- * - Automatic Scheduled Backup with Frequency and Retention Policies
- * - Data Integrity & Cryptographic SHA-256 Health Audit
- * - File Management: Share, Rename, Export to Storage, Delete, and Prune
+ * Complete Cloud Backup & Lost-Device Recovery Hub.
+ * Combines Google Drive OAuth Cloud Sync, AES-256-GCM Recovery Passphrase encryption,
+ * Automatic Backup Scheduling, Local Snapshots, and SAF File Export/Import.
  */
 @Composable
 fun LocalBackupDetailView(
@@ -76,87 +61,54 @@ fun LocalBackupDetailView(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
 
     val availableBackups by viewModel.availableBackups.collectAsState()
     val isBusy by viewModel.isBackupBusy.collectAsState()
     val config by viewModel.backupSystemConfig.collectAsState()
-    val transactions by viewModel.transactions.collectAsState()
-    val accounts by viewModel.accounts.collectAsState()
-    val budgets by viewModel.budgets.collectAsState()
-    val googleDriveConfig by viewModel.googleDriveConfig.collectAsState()
-    val isDriveSyncing by viewModel.isDriveSyncing.collectAsState()
 
-    // Tab Filter: 0 = All, 1 = Local Device, 2 = Google Drive, 3 = Safety Snapshots
-    var selectedBackupTab by remember { mutableStateOf(0) }
+    val isCloudAuthorized by viewModel.isCloudAuthorized.collectAsState()
+    val cloudSyncError by viewModel.cloudSyncError.collectAsState()
+    val backupOAuthClientId by viewModel.backupOAuthClientId.collectAsState()
+    val hasBackupPassphrase by viewModel.hasBackupPassphrase.collectAsState()
 
-    val allBackups = remember(availableBackups) {
+    // Pure in-memory sort of ALL snapshots (Cloud + Device) — zero File.exists() on Main thread
+    val allSnapshots = remember(availableBackups) {
         availableBackups.sortedByDescending { it.timestamp }
     }
-    val localCount = remember(allBackups) {
-        allBackups.count { it.destination == BackupDestination.LOCAL || it.destination == BackupDestination.BOTH }
+    val cloudCount = remember(allSnapshots) {
+        allSnapshots.count { it.destination == BackupDestination.GOOGLE_DRIVE || it.destination == BackupDestination.BOTH }
     }
-    val driveCount = remember(allBackups) {
-        allBackups.count { it.destination == BackupDestination.GOOGLE_DRIVE || it.destination == BackupDestination.BOTH }
-    }
-    val safetyCount = remember(allBackups) {
-        allBackups.count { it.isSafetySnapshot }
+    val localCount = remember(allSnapshots) {
+        allSnapshots.count { it.destination == BackupDestination.LOCAL || it.destination == BackupDestination.BOTH }
     }
 
-    var searchQuery by remember { mutableStateOf("") }
-    val filteredBackups = remember(allBackups, selectedBackupTab, searchQuery) {
-        val tabFiltered = when (selectedBackupTab) {
-            1 -> allBackups.filter { it.destination == BackupDestination.LOCAL || it.destination == BackupDestination.BOTH }
-            2 -> allBackups.filter { it.destination == BackupDestination.GOOGLE_DRIVE || it.destination == BackupDestination.BOTH }
-            3 -> allBackups.filter { it.isSafetySnapshot }
-            else -> allBackups
-        }
-        if (searchQuery.isBlank()) tabFiltered
-        else tabFiltered.filter {
-            it.fileName.contains(searchQuery, ignoreCase = true) ||
-                    it.customNote.contains(searchQuery, ignoreCase = true) ||
-                    it.formattedDateTime.contains(searchQuery, ignoreCase = true) ||
-                    it.targetEmail.contains(searchQuery, ignoreCase = true)
-        }
-    }
+    // OAuth Client ID expandable setup state
+    var showAdvancedOAuth by remember { mutableStateOf(false) }
+    var oauthClientIdInput by remember(backupOAuthClientId) { mutableStateOf(backupOAuthClientId) }
 
-    // Modal dialog states
+    // Encryption passphrase dialog state
+    var showPassphraseDialog by remember { mutableStateOf(false) }
+    var newPassphraseInput by remember { mutableStateOf("") }
+    var confirmPassphraseInput by remember { mutableStateOf("") }
+    var showPassphraseChars by remember { mutableStateOf(false) }
+
+    // Inspection & Restore dialog state
     var backupToInspect by remember { mutableStateOf<BackupItem?>(null) }
     var inspectedValidationResult by remember { mutableStateOf<BackupValidationResult?>(null) }
     var rawJsonToRestore by remember { mutableStateOf<String?>(null) }
-    var restoreModeType by remember { mutableStateOf(0) } // 0 = Replace All, 1 = Merge Data, 2 = Selective
-    var selectiveOptions by remember { mutableStateOf(SelectiveRestoreOptions()) }
+    var restoreIsCloudItem by remember { mutableStateOf(false) }
+    var restoreReplaceMode by remember { mutableStateOf(true) }
+    var restorePassphrase by remember { mutableStateOf("") }
+    var showRestorePassphraseField by remember { mutableStateOf(false) }
+    var showRestorePassphraseChars by remember { mutableStateOf(false) }
     var isRestoring by remember { mutableStateOf(false) }
 
     var backupToDelete by remember { mutableStateOf<BackupItem?>(null) }
-    var backupToRename by remember { mutableStateOf<BackupItem?>(null) }
-    var renameInput by remember { mutableStateOf("") }
 
-    var showExportOptionsModal by remember { mutableStateOf(false) }
-    var showCreateEncryptedModal by remember { mutableStateOf(false) }
-    var encryptPasswordInput by remember { mutableStateOf("") }
-    var encryptPasswordConfirm by remember { mutableStateOf("") }
-    var isEncryptingPasswordVisible by remember { mutableStateOf(false) }
-
-    var showDecryptModal by remember { mutableStateOf(false) }
-    var encryptedContentToDecrypt by remember { mutableStateOf<String?>(null) }
-    var decryptPasswordInput by remember { mutableStateOf("") }
-    var decryptError by remember { mutableStateOf<String?>(null) }
-
-    var showCsvImportModal by remember { mutableStateOf(false) }
-    var pendingCsvContent by remember { mutableStateOf<String?>(null) }
-
-    var showIntegrityAuditModal by remember { mutableStateOf(false) }
-    var showPruneModal by remember { mutableStateOf(false) }
-    var pruneRetentionKeep by remember { mutableStateOf(5) }
-
-    var showGoogleAccountModal by remember { mutableStateOf(false) }
-    var googleAccountInput by remember { mutableStateOf("") }
-
-    var showDriveFolderModal by remember { mutableStateOf(false) }
-    var driveFolderInput by remember { mutableStateOf("") }
-
-    // SAF CreateDocument Launcher (Export Full JSON)
-    val exportJsonLauncher = rememberLauncherForActivityResult(
+    // SAF CreateDocument Launcher (Export backup to user-chosen location)
+    val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
         if (uri != null) {
@@ -173,111 +125,55 @@ fun LocalBackupDetailView(
         }
     }
 
-    // SAF CreateDocument Launcher (Export CSV)
-    val exportCsvLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/csv")
-    ) { uri: Uri? ->
-        if (uri != null) {
-            coroutineScope.launch {
-                try {
-                    val csvText = viewModel.getCsvContent()
-                    val bytes = csvText.toByteArray(Charsets.UTF_8)
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
-                    }
-                    Toast.makeText(context, "Spreadsheet exported successfully!", Toast.LENGTH_LONG).show()
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Export failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
-                }
-            }
-        } else {
-            Toast.makeText(context, "Export cancelled", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    // SAF CreateDocument Launcher (Export Financial Statement Report)
-    val exportReportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/plain")
-    ) { uri: Uri? ->
-        if (uri != null) {
-            coroutineScope.launch {
-                try {
-                    val reportText = viewModel.getFormattedStatement()
-                    val bytes = reportText.toByteArray(Charsets.UTF_8)
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
-                    }
-                    Toast.makeText(context, "Statement report exported successfully!", Toast.LENGTH_LONG).show()
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Export failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
-                }
-            }
-        } else {
-            Toast.makeText(context, "Export cancelled", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    // SAF OpenDocument Launcher (Import any backup or spreadsheet)
+    // SAF OpenDocument Launcher (Import .json, .gfenc, or ZIP backup via BackupEngine.validateBackupFile)
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
             coroutineScope.launch {
                 try {
-                    val fileName = uri.lastPathSegment?.substringAfterLast("/") ?: "Imported_File"
-                    val content = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use { stream ->
-                            stream.bufferedReader().use { it.readText() }
-                        }
-                    }
-                    if (content.isNullOrBlank()) {
-                        Toast.makeText(context, "Selected file is empty", Toast.LENGTH_SHORT).show()
-                        return@launch
-                    }
-
-                    // 1. Check if Encrypted backup
-                    if (EncryptedBackupService.isEncryptedBackup(content) || fileName.endsWith(".enc", ignoreCase = true)) {
-                        encryptedContentToDecrypt = content
-                        decryptPasswordInput = ""
-                        decryptError = null
-                        showDecryptModal = true
-                        return@launch
-                    }
-
-                    // 2. Check if CSV file
-                    if (fileName.endsWith(".csv", ignoreCase = true) || content.startsWith("ID,") || content.startsWith("Date,")) {
-                        pendingCsvContent = content
-                        showCsvImportModal = true
-                        return@launch
-                    }
-
-                    // 3. Regular JSON / Unified backup package
                     val validation = withContext(Dispatchers.IO) {
-                        BackupEngine.validateBackupJson(content)
+                        BackupEngine.validateBackupFile(context, uri)
                     }
-                    if (validation.isValid) {
-                        rawJsonToRestore = content
-                        inspectedValidationResult = validation
-                        backupToInspect = BackupItem(
-                            id = uri.toString(),
-                            fileName = fileName,
-                            destination = BackupDestination.LOCAL,
-                            timestamp = validation.timestamp,
-                            formattedDateTime = validation.formattedDate,
-                            fileSizeBytes = content.toByteArray().size.toLong(),
-                            counts = validation.counts,
-                            baseCurrency = validation.baseCurrency,
-                            appMode = validation.appMode,
-                            folderName = "Imported File",
-                            isValid = true,
-                            integrityVerified = validation.integrityVerified,
-                            rawJson = content
-                        )
-                        Toast.makeText(
-                            context,
-                            "File loaded: ${validation.counts.totalRecordsCount} records ready to import",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                    val fileName = uri.lastPathSegment?.substringAfterLast("/") ?: "Imported_Backup.json"
+                    val looksEncrypted = fileName.endsWith(".gfenc", ignoreCase = true) ||
+                        validation.rawJson.contains("\"ciphertext\"", ignoreCase = true) ||
+                        validation.rawJson.contains("\"encrypted\"", ignoreCase = true) ||
+                        (validation.errorMessage?.contains("passphrase", ignoreCase = true) == true) ||
+                        (validation.errorMessage?.contains("encrypt", ignoreCase = true) == true)
+
+                    if (validation.isValid || looksEncrypted) {
+                        val payload = validation.rawJson.ifBlank {
+                            withContext(Dispatchers.IO) {
+                                context.contentResolver.openInputStream(uri)?.use { stream ->
+                                    stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                                } ?: ""
+                            }
+                        }
+                        if (payload.isNotBlank()) {
+                            rawJsonToRestore = payload
+                            inspectedValidationResult = validation
+                            restoreIsCloudItem = false
+                            restorePassphrase = ""
+                            showRestorePassphraseField = looksEncrypted || hasBackupPassphrase
+                            backupToInspect = BackupItem(
+                                id = uri.toString(),
+                                fileName = fileName,
+                                destination = BackupDestination.LOCAL,
+                                timestamp = if (validation.timestamp > 0L) validation.timestamp else System.currentTimeMillis(),
+                                formattedDateTime = validation.formattedDate.ifBlank { "Imported File" },
+                                fileSizeBytes = payload.toByteArray(Charsets.UTF_8).size.toLong(),
+                                counts = validation.counts,
+                                baseCurrency = validation.baseCurrency,
+                                appMode = validation.appMode,
+                                folderName = "Imported File",
+                                isValid = validation.isValid,
+                                integrityVerified = validation.integrityVerified,
+                                rawJson = payload
+                            )
+                        } else {
+                            Toast.makeText(context, "Could not read backup file content", Toast.LENGTH_SHORT).show()
+                        }
                     } else {
                         Toast.makeText(
                             context,
@@ -289,8 +185,6 @@ fun LocalBackupDetailView(
                     Toast.makeText(context, "Error importing file: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
                 }
             }
-        } else {
-            Toast.makeText(context, "Import cancelled", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -301,196 +195,329 @@ fun LocalBackupDetailView(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
+            .background(colorScheme.background)
             .testTag("local_backup_scroll"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // =========================================================================
-        // 1. ROLLBACK SAFETY BANNER (If a restore was recently performed)
-        // =========================================================================
-        if (config.canRollback && !config.lastSafetySnapshotFile.isNullOrBlank()) {
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF3C7)),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.2.dp, Color(0xFFF59E0B)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0xFFF59E0B).copy(alpha = 0.2f),
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.History, contentDescription = null, tint = Color(0xFFB45309), modifier = Modifier.size(20.dp))
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text("Safety Rollback Available", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = Color(0xFF78350F))
-                                Text("Pre-restore snapshot archived. Undo changes anytime.", fontSize = 11.sp, color = Color(0xFF92400E))
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Button(
-                                onClick = {
-                                    viewModel.rollbackToSafetySnapshot { success, msg ->
-                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309)),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.height(34.dp)
-                            ) {
-                                Text("Rollback", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                            }
-                            IconButton(
-                                onClick = { viewModel.unifiedBackupManager.dismissRollback() },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = Color(0xFF92400E), modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // =========================================================================
-        // 2. STATUS & LIVE HEALTH AUDIT CARD (Premium Emerald Gradient)
-        // =========================================================================
+        // 1. GOOGLE DRIVE CLOUD PROTECTION & LOST-DEVICE RECOVERY CARD
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = DarkGreenContainer),
+                colors = CardDefaults.cardColors(containerColor = financeColors.heroCardContainer),
+                border = BorderStroke(
+                    width = 1.2.dp,
+                    color = if (isCloudAuthorized) MintAccent.copy(alpha = 0.55f) else financeColors.heroCardBorder
+                ),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("local_backup_status_card")
+                    .testTag("cloud_backup_status_card")
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Security, contentDescription = null, tint = EmeraldGreenLight, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "PREMIUM DATA GUARANTEE",
-                                    color = EmeraldGreenLight,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    letterSpacing = 0.5.sp
-                                )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (isCloudAuthorized) DarkGreenContainer else WarningAmber.copy(alpha = 0.22f)
+                                ) {
+                                    Text(
+                                        text = if (isCloudAuthorized) "CLOUD PROTECTED" else "LOCAL-ONLY",
+                                        color = if (isCloudAuthorized) MintAccent else WarningAmberLightText,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                                if (hasBackupPassphrase) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = DarkNavyCard
+                                    ) {
+                                        Text(
+                                            text = "E2E LOCKED",
+                                            color = PaleGreenContainer,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                             }
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Zero Data Loss Architecture",
+                                text = "Google Drive Cloud Recovery",
                                 color = PureWhite,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 18.sp
                             )
+                            Text(
+                                text = if (isCloudAuthorized) {
+                                    config.googleAccountEmail.ifBlank { "Google Drive account connected" }
+                                } else {
+                                    "Connect Google Drive to recover data if your phone is lost or replaced"
+                                },
+                                color = SlateGrey300,
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             shape = CircleShape,
-                            color = PureWhite.copy(alpha = 0.18f),
-                            modifier = Modifier.size(42.dp)
+                            color = if (isCloudAuthorized) ForestGreenPrimary else DarkNavyCard,
+                            modifier = Modifier.size(46.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Default.Shield,
+                                    imageVector = if (isCloudAuthorized) Icons.Default.CloudDone else Icons.Default.CloudOff,
                                     contentDescription = null,
-                                    tint = PureWhite,
+                                    tint = if (isCloudAuthorized) PureWhite else WarningAmberLightText,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Live Database Statistics Strip
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    // Honest Cloud Sync Error Banner (if any)
+                    if (!cloudSyncError.isNullOrBlank()) {
                         Surface(
-                            color = PureWhite.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(10.dp),
+                            color = colorScheme.errorContainer,
+                            border = BorderStroke(1.dp, ExpenseRedDarkSurface.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("${transactions.size}", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = PureWhite)
-                                Text("Records", fontSize = 10.sp, color = PureWhite.copy(alpha = 0.8f))
-                            }
-                        }
-                        Surface(
-                            color = PureWhite.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("${accounts.size}", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = PureWhite)
-                                Text("Accounts", fontSize = 10.sp, color = PureWhite.copy(alpha = 0.8f))
-                            }
-                        }
-                        Surface(
-                            color = PureWhite.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("${allBackups.size}", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = PureWhite)
-                                Text("Backups", fontSize = 10.sp, color = PureWhite.copy(alpha = 0.8f))
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = cloudSyncError!!,
+                                    color = colorScheme.onErrorContainer,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
+                                )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = DarkNavyBorder)
 
-                    // Last Backup & Integrity Check Row
+                    // Metrics Strip
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.AccessTime, contentDescription = null, tint = PureWhite.copy(alpha = 0.7f), modifier = Modifier.size(13.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Last Sync", color = SlateGrey400, fontSize = 11.sp)
                             Text(
-                                text = "Last: ${config.lastBackupFormatted}",
-                                color = PureWhite.copy(alpha = 0.9f),
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium
+                                text = config.lastBackupFormatted,
+                                color = PureWhite,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Cloud", color = SlateGrey400, fontSize = 11.sp)
+                            Text(
+                                text = "$cloudCount",
+                                color = MintAccent,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("Device", color = SlateGrey400, fontSize = 11.sp)
+                            Text(
+                                text = "$localCount",
+                                color = PaleGreenContainer,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
 
-                        // Integrity Health Button
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = PureWhite.copy(alpha = 0.18f),
+                    // Cloud Action Buttons
+                    if (!isCloudAuthorized) {
+                        Button(
+                            onClick = {
+                                try {
+                                    val authUri = viewModel.buildGoogleDriveAuthUri()
+                                    val intent = Intent(Intent.ACTION_VIEW, authUri)
+                                    context.startActivity(intent)
+                                } catch (e: Exception) {
+                                    Toast.makeText(
+                                        context,
+                                        "Could not launch Google Sign-In: ${e.localizedMessage}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForestGreenPrimary,
+                                contentColor = PureWhite
+                            ),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
-                                .clickable { showIntegrityAuditModal = true }
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("google_drive_signin_button")
                         ) {
+                            Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Sign In with Google Drive", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+                    } else {
+                        Button(
+                            onClick = { viewModel.performCloudBackupNow() },
+                            enabled = !isBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForestGreenPrimary,
+                                contentColor = PureWhite
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("sync_to_cloud_now_button")
+                        ) {
+                            if (isBusy) {
+                                CircularProgressIndicator(color = PureWhite, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Syncing to Google Drive...", fontWeight = FontWeight.Bold)
+                            } else {
+                                Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Sync to Cloud Now", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { viewModel.discoverRemoteCloudBackups() },
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, MintAccent.copy(alpha = 0.7f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MintAccent),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("scan_cloud_backups_button")
+                            ) {
+                                Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Scan Cloud Backups", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+
+                            OutlinedButton(
+                                onClick = { viewModel.disconnectGoogleDriveAccount() },
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, ExpenseRedDarkSurface.copy(alpha = 0.7f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = ExpenseRedDarkSurface),
+                                modifier = Modifier.testTag("disconnect_cloud_button")
+                            ) {
+                                Text("Disconnect", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    // Expandable Advanced OAuth Client ID Setup Row
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = DarkNavyCard,
+                        border = BorderStroke(1.dp, DarkNavyBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showAdvancedOAuth = !showAdvancedOAuth },
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EmeraldGreenLight, modifier = Modifier.size(13.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Verify Integrity", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Key, contentDescription = null, tint = SlateGrey300, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Advanced OAuth Setup (Client ID)",
+                                        color = SlateGrey200,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (showAdvancedOAuth) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = "Toggle OAuth setup",
+                                    tint = SlateGrey300,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            AnimatedVisibility(visible = showAdvancedOAuth) {
+                                Column(
+                                    modifier = Modifier.padding(top = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Optional: supply your Google Cloud Android OAuth 2.0 Client ID for Drive AppData access.",
+                                        fontSize = 11.sp,
+                                        color = SlateGrey300
+                                    )
+                                    OutlinedTextField(
+                                        value = oauthClientIdInput,
+                                        onValueChange = { oauthClientIdInput = it },
+                                        placeholder = { Text("xxxx.apps.googleusercontent.com", color = SlateGrey400, fontSize = 12.sp) },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = PureWhite,
+                                            unfocusedTextColor = PureWhite,
+                                            focusedBorderColor = MintAccent,
+                                            unfocusedBorderColor = DarkNavyBorder,
+                                            focusedContainerColor = DarkNavyInputBg,
+                                            unfocusedContainerColor = DarkNavyInputBg
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Button(
+                                        onClick = {
+                                            viewModel.setBackupOAuthClientId(oauthClientIdInput.trim())
+                                            Toast.makeText(context, "OAuth Client ID saved", Toast.LENGTH_SHORT).show()
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = ForestGreenPrimary,
+                                            contentColor = PureWhite
+                                        ),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.align(Alignment.End)
+                                    ) {
+                                        Text("Save Client ID", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                             }
                         }
                     }
@@ -498,398 +525,129 @@ fun LocalBackupDetailView(
             }
         }
 
-        // =========================================================================
-        // 2B. GOOGLE DRIVE CLOUD BACKUP & API CENTER
-        // =========================================================================
+        // 2. END-TO-END ENCRYPTION CARD (AES-256-GCM RECOVERY PASSPHRASE)
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = PureWhite),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.2.dp, Color(0xFF4285F4).copy(alpha = 0.5f)),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, financeColors.cardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("google_drive_cloud_card")
+                    .testTag("backup_encryption_card")
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Header Row with Drive branding
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Surface(
                                 shape = CircleShape,
-                                color = Color(0xFF4285F4).copy(alpha = 0.12f),
-                                modifier = Modifier.size(40.dp)
+                                color = colorScheme.primary.copy(alpha = 0.14f),
+                                modifier = Modifier.size(38.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Default.CloudSync,
-                                        contentDescription = "Google Drive API",
-                                        tint = Color(0xFF1A73E8),
-                                        modifier = Modifier.size(24.dp)
+                                        imageVector = Icons.Default.EnhancedEncryption,
+                                        contentDescription = null,
+                                        tint = colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "Google Drive Cloud Backup",
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 15.sp,
-                                        color = SlateGrey900
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(4.dp),
-                                        color = Color(0xFFE8F0FE)
-                                    ) {
-                                        Text(
-                                            text = "DRIVE API",
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF1967D2),
-                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
                                 Text(
-                                    text = "Automated cross-device cloud sync & recovery",
-                                    fontSize = 11.5.sp,
-                                    color = SlateGrey500
-                                )
-                            }
-                        }
-
-                        // Connection Status Chip
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFDEF7EC)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF31C48D))
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = "Connected",
-                                    fontSize = 10.5.sp,
+                                    text = "End-to-End Encryption (AES-256-GCM)",
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF03543F)
+                                    fontSize = 14.sp,
+                                    color = colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (hasBackupPassphrase) {
+                                        "Zero-knowledge custom recovery passphrase active"
+                                    } else {
+                                        "Using default account-linked encryption"
+                                    },
+                                    fontSize = 11.5.sp,
+                                    color = if (hasBackupPassphrase) financeColors.positive else colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     }
 
-                    // Connected Account Strip
-                    Surface(
-                        color = Color(0xFFF8FAFC),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, SlateGrey200),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(
-                                    Icons.Default.AccountCircle,
-                                    contentDescription = null,
-                                    tint = Color(0xFF1A73E8),
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = googleDriveConfig.email.ifBlank { "geniusofficehq@gmail.com" },
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.5.sp,
-                                        color = SlateGrey900,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "Folder: ${googleDriveConfig.folderName}",
-                                        fontSize = 10.5.sp,
-                                        color = SlateGrey500
-                                    )
-                                }
-                            }
+                    Text(
+                        text = if (hasBackupPassphrase) {
+                            "Your cloud backups are locked with your personal recovery passphrase before leaving this device. Remember this passphrase — you will need it when restoring on a new phone."
+                        } else {
+                            "Backups are automatically protected with account-linked encryption. Optionally set a custom zero-knowledge passphrase so only you can decrypt cloud backups."
+                        },
+                        fontSize = 11.5.sp,
+                        color = colorScheme.onSurfaceVariant,
+                        lineHeight = 16.sp
+                    )
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton(
-                                    onClick = {
-                                        googleAccountInput = googleDriveConfig.email.ifBlank { "geniusofficehq@gmail.com" }
-                                        showGoogleAccountModal = true
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    modifier = Modifier.height(28.dp)
-                                ) {
-                                    Text("Switch", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF1A73E8))
-                                }
-                                IconButton(
-                                    onClick = {
-                                        driveFolderInput = googleDriveConfig.folderName
-                                        showDriveFolderModal = true
-                                    },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(Icons.Default.Folder, contentDescription = "Edit folder", tint = SlateGrey600, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        }
-                    }
-
-                    // Cloud Action Buttons: Sync to Drive & Restore from Drive
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Button(
-                            onClick = {
-                                viewModel.performGoogleDriveBackup(isSilent = false) { result ->
-                                    if (result.success) {
-                                        viewModel.unifiedBackupManager.refreshBackups()
-                                        Toast.makeText(context, "Uploaded to Google Drive successfully!", Toast.LENGTH_LONG).show()
-                                    } else {
-                                        Toast.makeText(context, "Drive sync: ${result.message}", Toast.LENGTH_LONG).show()
-                                    }
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp)
-                                .testTag("sync_to_google_drive_button"),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF1A73E8),
-                                contentColor = PureWhite
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            enabled = !isDriveSyncing
-                        ) {
-                            if (isDriveSyncing) {
-                                CircularProgressIndicator(color = PureWhite, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Syncing...", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            } else {
-                                Icon(Icons.Default.CloudUpload, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Sync to Drive", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-
                         OutlinedButton(
                             onClick = {
-                                viewModel.restoreFromGoogleDriveLatest { success, msg ->
-                                    if (success) {
-                                        Toast.makeText(context, "Restored latest backup from Google Drive!", Toast.LENGTH_LONG).show()
-                                    } else {
-                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                    }
-                                }
+                                newPassphraseInput = ""
+                                confirmPassphraseInput = ""
+                                showPassphraseDialog = true
                             },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, colorScheme.primary),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.primary),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
-                                .testTag("restore_from_google_drive_button"),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.2.dp, Color(0xFF1A73E8)),
-                            enabled = !isDriveSyncing
+                                .testTag("set_backup_passphrase_button")
                         ) {
-                            Icon(Icons.Default.CloudDownload, contentDescription = null, tint = Color(0xFF1A73E8), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Restore Drive", color = Color(0xFF1A73E8), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    // Auto-Sync Toggle & Frequency
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text("Auto-Sync to Google Drive", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SlateGrey800)
-                            Text("Runs in background: ${googleDriveConfig.frequency.displayName}", fontSize = 10.5.sp, color = SlateGrey500)
-                        }
-                        Switch(
-                            checked = googleDriveConfig.isEnabled,
-                            onCheckedChange = { checked ->
-                                viewModel.updateGoogleDriveConfig(
-                                    email = googleDriveConfig.email,
-                                    isEnabled = checked,
-                                    frequency = googleDriveConfig.frequency,
-                                    folderName = googleDriveConfig.folderName
-                                )
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = PureWhite,
-                                checkedTrackColor = Color(0xFF1A73E8)
+                            Text(
+                                text = if (hasBackupPassphrase) "Change Passphrase" else "Set Recovery Passphrase",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
                             )
-                        )
+                        }
+
+                        if (hasBackupPassphrase) {
+                            TextButton(
+                                onClick = {
+                                    viewModel.setBackupPassphrase(null)
+                                    Toast.makeText(context, "Custom passphrase removed (reverted to account-linked encryption)", Toast.LENGTH_SHORT).show()
+                                },
+                                colors = ButtonDefaults.textButtonColors(contentColor = financeColors.expense)
+                            ) {
+                                Text("Remove", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // =========================================================================
-        // 3. PRIMARY QUICK ACTION BUTTONS
-        // =========================================================================
+        // 3. AUTOMATIC BACKUP SCHEDULE CARD (Toggle + Destination + Frequency)
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, SlateGrey200),
+                border = BorderStroke(1.dp, financeColors.cardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = "BACKUP & RESTORE ACTIONS",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SlateGrey500,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-
-                    // Big Primary "Create Local Backup Now" Button
-                    Button(
-                        onClick = {
-                            viewModel.triggerLocalBackup(isAuto = false) { success ->
-                                if (success) {
-                                    Toast.makeText(context, "Local backup created and verified on device storage!", Toast.LENGTH_LONG).show()
-                                } else {
-                                    Toast.makeText(context, "Backup creation failed.", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("create_local_backup_now_button"),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ForestGreenPrimary,
-                            contentColor = PureWhite
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        enabled = !isBusy
-                    ) {
-                        if (isBusy) {
-                            CircularProgressIndicator(color = PureWhite, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Securing Data...", fontWeight = FontWeight.Bold)
-                        } else {
-                            Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Create Local Backup Now", fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
-                        }
-                    }
-
-                    // Export Data & Import Data Action Row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        // Export Data Button (with options menu)
-                        Button(
-                            onClick = { showExportOptionsModal = true },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp)
-                                .testTag("export_data_button"),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = NavyPrimary,
-                                contentColor = PureWhite
-                            ),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.Default.FileDownload, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Export Data", color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
-
-                        // Import Data Button (launches SAF file picker)
-                        OutlinedButton(
-                            onClick = {
-                                importLauncher.launch(arrayOf(
-                                    "application/json",
-                                    "text/comma-separated-values",
-                                    "text/csv",
-                                    "application/octet-stream",
-                                    "*/*"
-                                ))
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp)
-                                .testTag("import_data_button"),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.2.dp, ForestGreenPrimary)
-                        ) {
-                            Icon(Icons.Default.FileUpload, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Import Data", color = ForestGreenPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
-                    }
-
-                    // Password-Protected Encrypted Backup Shortcut
-                    Surface(
-                        color = Color(0xFFF8FAFC),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(0.8.dp, SlateGrey200),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                encryptPasswordInput = ""
-                                encryptPasswordConfirm = ""
-                                showCreateEncryptedModal = true
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Lock, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text("Password-Protected Encrypted Backup", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SlateGrey900)
-                                    Text("AES-256 military-grade protection for off-site sharing", fontSize = 10.5.sp, color = SlateGrey500)
-                                }
-                            }
-                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = SlateGrey400, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
-            }
-        }
-
-        // =========================================================================
-        // 4. AUTOMATED BACKUP & RETENTION POLICY CARD
-        // =========================================================================
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = PureWhite),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, SlateGrey200),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -900,25 +658,28 @@ fun LocalBackupDetailView(
                                 Icon(
                                     imageVector = Icons.Default.EventRepeat,
                                     contentDescription = null,
-                                    tint = ForestGreenPrimary,
+                                    tint = colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Automated Device Backup",
+                                    text = "Automatic Backup Schedule",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
-                                    color = SlateGrey900
+                                    color = colorScheme.onSurface
                                 )
                             }
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Periodically creates a verified local device backup to protect recent financial entries.",
+                                text = if (config.isAutoBackupEnabled) {
+                                    "${config.autoFrequency.displayName} • ${config.preferredDestination.displayName}"
+                                } else {
+                                    "Automatic scheduled backups are paused"
+                                },
                                 fontSize = 11.5.sp,
-                                color = SlateGrey600
+                                color = colorScheme.onSurfaceVariant
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
                         Switch(
                             checked = config.isAutoBackupEnabled,
                             onCheckedChange = { checked ->
@@ -932,62 +693,92 @@ fun LocalBackupDetailView(
                         )
                     }
 
-                    if (config.isAutoBackupEnabled) {
-                        HorizontalDivider(color = SlateGrey100)
+                    HorizontalDivider(color = financeColors.cardBorder)
 
-                        // Backup Frequency Selector
-                        Column {
-                            Text("Backup Frequency", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SlateGrey700)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                BackupFrequency.values().forEach { freq ->
-                                    val isSelected = config.autoFrequency == freq
-                                    Surface(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable {
-                                                viewModel.unifiedBackupManager.updateConfig(autoFrequency = freq)
-                                            },
-                                        color = if (isSelected) ForestGreenPrimary.copy(alpha = 0.12f) else SlateGrey50,
-                                        border = if (isSelected) BorderStroke(1.2.dp, ForestGreenPrimary) else BorderStroke(0.8.dp, SlateGrey200),
-                                        shape = RoundedCornerShape(8.dp)
+                    // Backup Destination Picker
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Backup Destination",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                BackupDestination.LOCAL to "Device",
+                                BackupDestination.GOOGLE_DRIVE to "Cloud",
+                                BackupDestination.BOTH to "Both"
+                            ).forEach { (dest, label) ->
+                                val selected = config.preferredDestination == dest
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceVariant,
+                                    border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) colorScheme.primary else financeColors.cardBorder),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            viewModel.unifiedBackupManager.updateConfig(preferredDestination = dest)
+                                        }
+                                        .testTag("backup_dest_${dest.name.lowercase()}")
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 9.dp, horizontal = 4.dp),
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = freq.displayName,
-                                            fontSize = 11.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) ForestGreenPrimary else SlateGrey700,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(vertical = 7.dp)
+                                            text = label,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface
                                         )
                                     }
                                 }
                             }
                         }
+                    }
 
-                        // Storage Retention & Auto-Pruning
+                    // Backup Frequency Picker
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Schedule Frequency",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colorScheme.onSurfaceVariant
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column {
-                                Text("Storage Retention Policy", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SlateGrey700)
-                                Text("Keep newest ${config.maxRetentionCount} backups (auto-prune)", fontSize = 11.sp, color = SlateGrey500)
-                            }
-                            OutlinedButton(
-                                onClick = { showPruneModal = true },
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.height(32.dp)
-                            ) {
-                                Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(13.dp), tint = SlateGrey700)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Prune Old", fontSize = 11.sp, color = SlateGrey700, fontWeight = FontWeight.SemiBold)
+                            BackupFrequency.values().forEach { freq ->
+                                val selected = config.autoFrequency == freq
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceVariant,
+                                    border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) colorScheme.primary else financeColors.cardBorder),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            viewModel.unifiedBackupManager.updateConfig(autoFrequency = freq)
+                                        }
+                                        .testTag("backup_freq_${freq.name.lowercase()}")
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 9.dp, horizontal = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = freq.displayName,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -995,169 +786,148 @@ fun LocalBackupDetailView(
             }
         }
 
-        // =========================================================================
-        // 5. SPREADSHEETS & AUDIT STATEMENTS CARD
-        // =========================================================================
+        // 4. LOCAL & MANUAL FILE ACTIONS (Create Local Snapshot, SAF Export, SAF Import)
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, SlateGrey200),
+                border = BorderStroke(1.dp, financeColors.cardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.TableChart, contentDescription = null, tint = NavyPrimary, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Spreadsheets & Audit Reports", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = SlateGrey900)
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Manual Device Backup & File Transfer",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = colorScheme.onSurface
+                    )
+
+                    Button(
+                        onClick = {
+                            viewModel.triggerLocalBackup(isAuto = false) { ok ->
+                                if (ok) {
+                                    Toast.makeText(context, "Local backup created successfully!", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "Failed to create local backup", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("create_local_backup_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ForestGreenPrimary,
+                            contentColor = PureWhite
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        enabled = !isBusy
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(
+                                color = PureWhite,
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Working...", fontWeight = FontWeight.Bold)
+                        } else {
+                            Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(19.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Create Local Backup Now", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        OutlinedButton(
+                        Button(
                             onClick = {
-                                val def = "GFinance_Transactions_${SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())}.csv"
-                                exportCsvLauncher.launch(def)
+                                val defaultName = "GFinance_Backup_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.json"
+                                exportLauncher.launch(defaultName)
                             },
-                            modifier = Modifier.weight(1f).height(40.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, SlateGrey300)
-                        ) {
-                            Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(15.dp), tint = SlateGrey800)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Export CSV", fontSize = 12.sp, color = SlateGrey800, fontWeight = FontWeight.Bold)
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                val def = "GFinance_Financial_Statement_${SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())}.txt"
-                                exportReportLauncher.launch(def)
-                            },
-                            modifier = Modifier.weight(1f).height(40.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, SlateGrey300)
-                        ) {
-                            Icon(Icons.Default.Summarize, contentDescription = null, modifier = Modifier.size(15.dp), tint = SlateGrey800)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Statement TXT", fontSize = 12.sp, color = SlateGrey800, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
-
-        // =========================================================================
-        // 6. SAVED BACKUPS & CLOUD SYNC LIST HEADER
-        // =========================================================================
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "SAVED BACKUPS & CLOUD SYNC (${filteredBackups.size})",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SlateGrey500,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-                    IconButton(
-                        onClick = { viewModel.unifiedBackupManager.refreshBackups() },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Refresh list",
-                            tint = ForestGreenPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                // Category Filter Chips (All, Local, Drive, Safety)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val tabs = listOf(
-                        "All (${allBackups.size})" to 0,
-                        "Local ($localCount)" to 1,
-                        "Drive ($driveCount)" to 2,
-                        "Safety ($safetyCount)" to 3
-                    )
-                    tabs.forEach { (label, index) ->
-                        val isSelected = selectedBackupTab == index
-                        Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { selectedBackupTab = index },
-                            color = if (isSelected) {
-                                if (index == 2) Color(0xFF1A73E8).copy(alpha = 0.15f)
-                                else ForestGreenPrimary.copy(alpha = 0.15f)
-                            } else SlateGrey100,
-                            border = if (isSelected) {
-                                BorderStroke(1.2.dp, if (index == 2) Color(0xFF1A73E8) else ForestGreenPrimary)
-                            } else null,
-                            shape = RoundedCornerShape(8.dp)
+                                .height(46.dp)
+                                .testTag("export_data_button"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NavyPrimary,
+                                contentColor = PureWhite
+                            ),
+                            shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text(
-                                text = label,
-                                fontSize = 11.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) {
-                                    if (index == 2) Color(0xFF1A73E8) else ForestGreenPrimary
-                                } else SlateGrey700,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(vertical = 6.dp)
-                            )
+                            Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Export File", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                importLauncher.launch(arrayOf("application/json", "application/zip", "application/octet-stream", "*/*"))
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .testTag("import_data_button"),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.2.dp, colorScheme.primary),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.primary)
+                        ) {
+                            Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Import File", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
                 }
+            }
+        }
 
-                // Search Box if list has items
-                if (allBackups.size > 1) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        placeholder = { Text("Filter backups by name, email, or date...", fontSize = 12.sp) },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        trailingIcon = {
-                            if (searchQuery.isNotBlank()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = ForestGreenPrimary,
-                            unfocusedBorderColor = SlateGrey200
-                        )
+        // 5. CLOUD & LOCAL SNAPSHOTS LIST HEADER
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "CLOUD & DEVICE SNAPSHOTS (${allSnapshots.size})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+                IconButton(
+                    onClick = {
+                        viewModel.unifiedBackupManager.refreshBackups()
+                        if (isCloudAuthorized) {
+                            viewModel.discoverRemoteCloudBackups()
+                        }
+                    },
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Refresh snapshots",
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
         }
 
-        // =========================================================================
-        // 7. BACKUPS LIST CARDS
-        // =========================================================================
-        if (filteredBackups.isEmpty()) {
+        // 6. SNAPSHOTS LIST
+        if (allSnapshots.isEmpty()) {
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = PureWhite),
+                    colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, SlateGrey200),
+                    border = BorderStroke(1.dp, financeColors.cardBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Box(
@@ -1168,22 +938,22 @@ fun LocalBackupDetailView(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
-                                imageVector = Icons.Default.Storage,
+                                imageVector = Icons.Default.CloudQueue,
                                 contentDescription = null,
-                                tint = SlateGrey400,
+                                tint = colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(36.dp)
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = if (searchQuery.isNotBlank()) "No backups match '$searchQuery'" else "No local backups on device yet",
+                                text = "No cloud or device backups yet",
                                 fontWeight = FontWeight.Bold,
-                                color = SlateGrey700,
+                                color = colorScheme.onSurface,
                                 fontSize = 14.sp
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Tap 'Create Local Backup Now' to save your first snapshot.",
-                                color = SlateGrey500,
+                                text = "Sign in to Google Drive or create a local backup above to protect your financial ledger.",
+                                color = colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp
                             )
                         }
@@ -1191,36 +961,48 @@ fun LocalBackupDetailView(
                 }
             }
         } else {
-            items(filteredBackups, key = { it.id }) { item ->
-                LocalBackupItemCard(
+            items(allSnapshots, key = { "${it.destination.name}_${it.id}" }) { item ->
+                BackupSnapshotCard(
                     item = item,
                     onRestore = {
                         coroutineScope.launch {
+                            val isCloud = item.destination == BackupDestination.GOOGLE_DRIVE
                             val content = viewModel.unifiedBackupManager.getBackupContent(item)
-                            if (content.isNullOrBlank()) {
-                                Toast.makeText(context, "Could not load backup content", Toast.LENGTH_SHORT).show()
-                                return@launch
-                            }
-
-                            // If encrypted, prompt for password
-                            if (item.isEncrypted || EncryptedBackupService.isEncryptedBackup(content)) {
-                                encryptedContentToDecrypt = content
-                                decryptPasswordInput = ""
-                                decryptError = null
-                                showDecryptModal = true
-                            } else {
+                            if (!content.isNullOrBlank()) {
+                                val validation = withContext(Dispatchers.IO) {
+                                    viewModel.unifiedBackupManager.validateBackup(content)
+                                }
                                 rawJsonToRestore = content
-                                inspectedValidationResult = viewModel.unifiedBackupManager.validateBackup(content)
+                                inspectedValidationResult = validation
+                                restoreIsCloudItem = isCloud
+                                restorePassphrase = ""
+                                showRestorePassphraseField = item.fileName.endsWith(".gfenc", ignoreCase = true) ||
+                                    content.contains("\"ciphertext\"", ignoreCase = true) ||
+                                    hasBackupPassphrase
                                 backupToInspect = item
+                            } else if (isCloud) {
+                                // Remote-only Google Drive snapshot (will be downloaded & decrypted by ViewModel on confirm)
+                                rawJsonToRestore = ""
+                                inspectedValidationResult = BackupValidationResult(
+                                    isValid = item.isValid,
+                                    formattedDate = item.formattedDateTime,
+                                    timestamp = item.timestamp,
+                                    baseCurrency = item.baseCurrency,
+                                    appMode = item.appMode,
+                                    counts = item.counts,
+                                    integrityVerified = item.integrityVerified
+                                )
+                                restoreIsCloudItem = true
+                                restorePassphrase = ""
+                                showRestorePassphraseField = item.fileName.endsWith(".gfenc", ignoreCase = true) || hasBackupPassphrase
+                                backupToInspect = item
+                            } else {
+                                Toast.makeText(context, "Could not load backup content", Toast.LENGTH_SHORT).show()
                             }
                         }
                     },
                     onShare = {
                         shareLocalBackupFile(context, item)
-                    },
-                    onRename = {
-                        backupToRename = item
-                        renameInput = item.fileName.removeSuffix(".json").removeSuffix(".enc")
                     },
                     onDelete = {
                         backupToDelete = item
@@ -1229,39 +1011,37 @@ fun LocalBackupDetailView(
             }
         }
 
-        // =========================================================================
-        // 8. SAFETY SNAPSHOT INFORMATION BOX
-        // =========================================================================
+        // 7. SAFETY SNAPSHOT INFORMATION BOX
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F5F9)),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceVariant),
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                border = BorderStroke(1.dp, financeColors.cardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp)
+                    .padding(top = 4.dp)
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.Shield,
                             contentDescription = null,
-                            tint = ForestGreenPrimary,
+                            tint = colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Automatic Safety Protection",
+                            text = "Automatic Pre-Restore Safety Snapshot",
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
-                            color = SlateGrey800
+                            color = colorScheme.onSurface
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "GFinance automatically creates a pre-restore safety snapshot before executing any restore operation. You can instantly Rollback or Undo restores at any time.",
+                        text = "Before restoring any cloud or local backup, GFinance automatically archives a local safety snapshot so you can never lose your current ledger by mistake.",
                         fontSize = 11.5.sp,
-                        color = SlateGrey600,
+                        color = colorScheme.onSurfaceVariant,
                         lineHeight = 16.sp
                     )
                 }
@@ -1269,456 +1049,55 @@ fun LocalBackupDetailView(
         }
     }
 
-    // =========================================================================
-    // MODAL DIALOGS
-    // =========================================================================
-
-    // 1. EXPORT OPTIONS MODAL (JSON, Encrypted, CSV, TXT)
-    if (showExportOptionsModal) {
+    // ================= SET / CHANGE RECOVERY PASSPHRASE DIALOG =================
+    if (showPassphraseDialog) {
+        val mismatch = confirmPassphraseInput.isNotEmpty() && newPassphraseInput != confirmPassphraseInput
         AlertDialog(
-            onDismissRequest = { showExportOptionsModal = false },
+            onDismissRequest = { showPassphraseDialog = false },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.FileDownload, contentDescription = null, tint = ForestGreenPrimary)
+                    Icon(Icons.Default.EnhancedEncryption, contentDescription = null, tint = colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Export Financial Data", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Choose your preferred export format:", fontSize = 12.sp, color = SlateGrey600)
-
-                    // Option 1: Full System Backup (.json)
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                showExportOptionsModal = false
-                                val defaultName = "GFinance_Backup_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.json"
-                                exportJsonLauncher.launch(defaultName)
-                            },
-                        color = SlateGrey50,
-                        border = BorderStroke(1.dp, SlateGrey200),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Dataset, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(24.dp))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text("Complete System Backup (.json)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = SlateGrey900)
-                                Text("Encapsulates all transactions, accounts, budgets, goals & settings", fontSize = 11.sp, color = SlateGrey500)
-                            }
-                        }
-                    }
-
-                    // Option 2: Password-Protected Encrypted (.enc)
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                showExportOptionsModal = false
-                                encryptPasswordInput = ""
-                                encryptPasswordConfirm = ""
-                                showCreateEncryptedModal = true
-                            },
-                        color = SlateGrey50,
-                        border = BorderStroke(1.dp, SlateGrey200),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Lock, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(24.dp))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text("Encrypted Backup (.enc)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = SlateGrey900)
-                                Text("AES-256 password-protected envelope for secure sharing", fontSize = 11.sp, color = SlateGrey500)
-                            }
-                        }
-                    }
-
-                    // Option 3: Excel / CSV Spreadsheet (.csv)
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                showExportOptionsModal = false
-                                val def = "GFinance_Transactions_${SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())}.csv"
-                                exportCsvLauncher.launch(def)
-                            },
-                        color = SlateGrey50,
-                        border = BorderStroke(1.dp, SlateGrey200),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.TableChart, contentDescription = null, tint = NavyPrimary, modifier = Modifier.size(24.dp))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text("Spreadsheet Records (.csv)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = SlateGrey900)
-                                Text("Excel & Google Sheets tabular transaction records", fontSize = 11.sp, color = SlateGrey500)
-                            }
-                        }
-                    }
-
-                    // Option 4: Statement Report (.txt)
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                showExportOptionsModal = false
-                                val def = "GFinance_Financial_Statement_${SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())}.txt"
-                                exportReportLauncher.launch(def)
-                            },
-                        color = SlateGrey50,
-                        border = BorderStroke(1.dp, SlateGrey200),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Summarize, contentDescription = null, tint = SlateGrey700, modifier = Modifier.size(24.dp))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text("Financial Statement Report (.txt)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = SlateGrey900)
-                                Text("Formatted audit statement with executive summary", fontSize = 11.sp, color = SlateGrey500)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showExportOptionsModal = false }) {
-                    Text("Close", color = SlateGrey600)
-                }
-            }
-        )
-    }
-
-    // 2. CREATE ENCRYPTED BACKUP MODAL (Password input)
-    if (showCreateEncryptedModal) {
-        AlertDialog(
-            onDismissRequest = { showCreateEncryptedModal = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Lock, contentDescription = null, tint = ForestGreenPrimary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Create Encrypted Backup", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(
+                        text = if (hasBackupPassphrase) "Update Recovery Passphrase" else "Set Recovery Passphrase",
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onSurface
+                    )
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Set a password to encrypt your financial records using AES-256. You will need this password to restore the backup.",
+                        text = "Encrypts cloud backups with AES-256-GCM using a key derived from your passphrase. Keep it somewhere safe — GFinance cannot reset a forgotten passphrase.",
                         fontSize = 12.sp,
-                        color = SlateGrey600
+                        color = colorScheme.onSurfaceVariant
                     )
-
                     OutlinedTextField(
-                        value = encryptPasswordInput,
-                        onValueChange = { encryptPasswordInput = it },
-                        label = { Text("Password") },
-                        visualTransformation = if (isEncryptingPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        value = newPassphraseInput,
+                        onValueChange = { newPassphraseInput = it },
+                        label = { Text("Recovery Passphrase") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        visualTransformation = if (showPassphraseChars) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
-                            IconButton(onClick = { isEncryptingPasswordVisible = !isEncryptingPasswordVisible }) {
+                            IconButton(onClick = { showPassphraseChars = !showPassphraseChars }) {
                                 Icon(
-                                    imageVector = if (isEncryptingPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = null
+                                    imageVector = if (showPassphraseChars) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = "Toggle visibility"
                                 )
                             }
-                        }
-                    )
-
-                    OutlinedTextField(
-                        value = encryptPasswordConfirm,
-                        onValueChange = { encryptPasswordConfirm = it },
-                        label = { Text("Confirm Password") },
-                        visualTransformation = if (isEncryptingPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (encryptPasswordInput.isBlank()) {
-                            Toast.makeText(context, "Password cannot be empty", Toast.LENGTH_SHORT).show()
-                            return@Button
-                        }
-                        if (encryptPasswordInput != encryptPasswordConfirm) {
-                            Toast.makeText(context, "Passwords do not match", Toast.LENGTH_SHORT).show()
-                            return@Button
-                        }
-                        showCreateEncryptedModal = false
-                        viewModel.createEncryptedBackup(encryptPasswordInput) { success, msg ->
-                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
-                ) {
-                    Text("Encrypt & Save")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreateEncryptedModal = false }) {
-                    Text("Cancel", color = SlateGrey600)
-                }
-            }
-        )
-    }
-
-    // 3. DECRYPT ENCRYPTED BACKUP MODAL (Password prompt upon import)
-    if (showDecryptModal && encryptedContentToDecrypt != null) {
-        val encryptedContent = encryptedContentToDecrypt!!
-        AlertDialog(
-            onDismissRequest = {
-                showDecryptModal = false
-                encryptedContentToDecrypt = null
-            },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.LockOpen, contentDescription = null, tint = ForestGreenPrimary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Encrypted Backup", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "This backup is protected with AES-256 encryption. Enter the password to decrypt and inspect the records.",
-                        fontSize = 12.sp,
-                        color = SlateGrey600
-                    )
-
-                    OutlinedTextField(
-                        value = decryptPasswordInput,
-                        onValueChange = {
-                            decryptPasswordInput = it
-                            decryptError = null
                         },
-                        label = { Text("Backup Password") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        isError = decryptError != null,
                         modifier = Modifier.fillMaxWidth()
                     )
-
-                    if (decryptError != null) {
-                        Text(decryptError!!, color = Color(0xFFDC2626), fontSize = 11.5.sp)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val res = EncryptedBackupService.decrypt(encryptedContent, decryptPasswordInput)
-                        if (res.isSuccess) {
-                            val plainJson = res.getOrThrow()
-                            val validation = BackupEngine.validateBackupJson(plainJson)
-                            if (validation.isValid) {
-                                showDecryptModal = false
-                                encryptedContentToDecrypt = null
-                                rawJsonToRestore = plainJson
-                                inspectedValidationResult = validation
-                                backupToInspect = BackupItem(
-                                    id = "decrypted_${System.currentTimeMillis()}",
-                                    fileName = "Decrypted_Backup.json",
-                                    destination = BackupDestination.LOCAL,
-                                    timestamp = validation.timestamp,
-                                    formattedDateTime = validation.formattedDate,
-                                    fileSizeBytes = plainJson.toByteArray().size.toLong(),
-                                    counts = validation.counts,
-                                    baseCurrency = validation.baseCurrency,
-                                    appMode = validation.appMode,
-                                    folderName = "Encrypted Import",
-                                    isValid = true,
-                                    integrityVerified = true,
-                                    isEncrypted = true,
-                                    rawJson = plainJson
-                                )
-                                Toast.makeText(context, "Decrypted successfully!", Toast.LENGTH_SHORT).show()
-                            } else {
-                                decryptError = "Decrypted content was not a valid backup package."
-                            }
-                        } else {
-                            decryptError = res.exceptionOrNull()?.localizedMessage ?: "Decryption failed. Check password."
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
-                ) {
-                    Text("Decrypt")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showDecryptModal = false
-                    encryptedContentToDecrypt = null
-                }) {
-                    Text("Cancel", color = SlateGrey600)
-                }
-            }
-        )
-    }
-
-    // 4. CSV IMPORT CONFIRMATION MODAL
-    if (showCsvImportModal && pendingCsvContent != null) {
-        val csv = pendingCsvContent!!
-        val lineCount = remember(csv) { csv.lines().count { it.isNotBlank() } }
-        AlertDialog(
-            onDismissRequest = {
-                showCsvImportModal = false
-                pendingCsvContent = null
-            },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.TableChart, contentDescription = null, tint = NavyPrimary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Import Spreadsheet Records", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Spreadsheet detected with approximately $lineCount rows.", fontSize = 13.sp, color = SlateGrey700)
-                    Text("GFinance will parse transactions, auto-detect categories, dates, and amounts.", fontSize = 11.5.sp, color = SlateGrey500)
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.importCsv(csv)
-                        showCsvImportModal = false
-                        pendingCsvContent = null
-                        Toast.makeText(context, "Spreadsheet imported into database!", Toast.LENGTH_LONG).show()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary)
-                ) {
-                    Text("Import Spreadsheet")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showCsvImportModal = false
-                    pendingCsvContent = null
-                }) {
-                    Text("Cancel", color = SlateGrey600)
-                }
-            }
-        )
-    }
-
-    // 5. DATA INTEGRITY & AUDIT MODAL
-    if (showIntegrityAuditModal) {
-        AlertDialog(
-            onDismissRequest = { showIntegrityAuditModal = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = ForestGreenPrimary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Data Integrity Audit", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        color = ForestGreenPrimary.copy(alpha = 0.1f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Database Records 100% Sound & Verified", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ForestGreenPrimary)
-                        }
-                    }
-
-                    Text("Live Table Audit:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SlateGrey800)
-                    Text("• Transactions: ${transactions.size} records", fontSize = 12.sp, color = SlateGrey700)
-                    Text("• Accounts: ${accounts.size} active accounts", fontSize = 12.sp, color = SlateGrey700)
-                    Text("• Budgets & Limits: ${budgets.size} allocations", fontSize = 12.sp, color = SlateGrey700)
-                    Text("• Checksum Engine: SHA-256 cryptographic verification active", fontSize = 11.5.sp, color = SlateGrey500)
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = { showIntegrityAuditModal = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
-                ) {
-                    Text("Done")
-                }
-            }
-        )
-    }
-
-    // 6. PRUNE OLD BACKUPS MODAL
-    if (showPruneModal) {
-        AlertDialog(
-            onDismissRequest = { showPruneModal = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.CleaningServices, contentDescription = null, tint = SlateGrey800)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Clean & Prune Old Backups", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Keep only the newest $pruneRetentionKeep backups and remove older snapshots to free up storage space.",
-                        fontSize = 12.sp,
-                        color = SlateGrey600
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(3, 5, 10).forEach { count ->
-                            FilterChip(
-                                selected = pruneRetentionKeep == count,
-                                onClick = { pruneRetentionKeep = count },
-                                label = { Text("Keep $count") }
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        coroutineScope.launch {
-                            val pruned = viewModel.unifiedBackupManager.pruneBackups(pruneRetentionKeep)
-                            Toast.makeText(context, "Pruned $pruned old backups. Newest $pruneRetentionKeep preserved.", Toast.LENGTH_SHORT).show()
-                            showPruneModal = false
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
-                ) {
-                    Text("Prune Now")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPruneModal = false }) {
-                    Text("Cancel", color = SlateGrey600)
-                }
-            }
-        )
-    }
-
-    // 7. RENAME BACKUP MODAL
-    if (backupToRename != null) {
-        val target = backupToRename!!
-        AlertDialog(
-            onDismissRequest = { backupToRename = null },
-            title = {
-                Text("Rename Backup", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Enter a new name for '${target.fileName}':", fontSize = 12.sp, color = SlateGrey600)
                     OutlinedTextField(
-                        value = renameInput,
-                        onValueChange = { renameInput = it },
-                        label = { Text("Backup Name") },
+                        value = confirmPassphraseInput,
+                        onValueChange = { confirmPassphraseInput = it },
+                        label = { Text("Confirm Passphrase") },
                         singleLine = true,
+                        isError = mismatch,
+                        supportingText = if (mismatch) {
+                            { Text("Passphrases do not match", color = colorScheme.error) }
+                        } else null,
+                        visualTransformation = if (showPassphraseChars) VisualTransformation.None else PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -1726,33 +1105,33 @@ fun LocalBackupDetailView(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (renameInput.isNotBlank()) {
-                            coroutineScope.launch {
-                                val ok = viewModel.unifiedBackupManager.renameBackup(target, renameInput.trim())
-                                if (ok) {
-                                    Toast.makeText(context, "Backup renamed", Toast.LENGTH_SHORT).show()
-                                }
-                                backupToRename = null
-                            }
-                        }
+                        viewModel.setBackupPassphrase(newPassphraseInput.trim())
+                        showPassphraseDialog = false
+                        Toast.makeText(context, "AES-256 recovery passphrase enabled!", Toast.LENGTH_SHORT).show()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                    enabled = newPassphraseInput.trim().length >= 4 && newPassphraseInput == confirmPassphraseInput,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestGreenPrimary,
+                        contentColor = PureWhite
+                    )
                 ) {
-                    Text("Rename")
+                    Text("Save Passphrase", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { backupToRename = null }) {
-                    Text("Cancel", color = SlateGrey600)
+                TextButton(
+                    onClick = { showPassphraseDialog = false },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
+                ) {
+                    Text("Cancel")
                 }
             }
         )
     }
 
-    // =========================================================================
-    // 8. INSPECTION & RESTORE DIALOG
-    // =========================================================================
+    // ================= INSPECTION & RESTORE DIALOG =================
     if (backupToInspect != null && inspectedValidationResult != null && rawJsonToRestore != null) {
+        val targetItem = backupToInspect!!
         val validation = inspectedValidationResult!!
         val currentJson = rawJsonToRestore!!
 
@@ -1766,86 +1145,171 @@ fun LocalBackupDetailView(
             },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Restore, contentDescription = null, tint = ForestGreenPrimary)
+                    Icon(
+                        imageVector = if (restoreIsCloudItem) Icons.Default.CloudDownload else Icons.Default.Restore,
+                        contentDescription = null,
+                        tint = colorScheme.primary
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Restore Local Backup", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(
+                        text = if (restoreIsCloudItem) "Restore Cloud Backup" else "Restore Backup",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        color = colorScheme.onSurface
+                    )
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     // Backup Identity Box
                     Surface(
-                        color = SlateGrey100,
-                        shape = RoundedCornerShape(8.dp),
+                        color = colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
-                                text = backupToInspect!!.fileName,
+                                text = targetItem.fileName,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
-                                color = SlateGrey900,
+                                color = colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Created: ${validation.formattedDate}",
+                                text = "Created: ${validation.formattedDate.ifBlank { targetItem.formattedDateTime }}",
                                 fontSize = 11.sp,
-                                color = SlateGrey600
+                                color = colorScheme.onSurfaceVariant
                             )
+
+                            // HONEST SHA-256 Checksum Badge
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(top = 4.dp)
+                                modifier = Modifier.padding(top = 5.dp)
                             ) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Verified Cryptographic Checksum",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = ForestGreenPrimary
-                                )
+                                if (validation.integrityVerified) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = financeColors.positive,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Verified SHA-256 Checksum",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = financeColors.positive
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = null,
+                                        tint = financeColors.warning,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Legacy / Unverified Checksum",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = financeColors.warning
+                                    )
+                                }
                             }
                         }
                     }
 
-                    // Content Breakdown Stats
-                    Text("Records contained in backup:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SlateGrey700)
+                    // Content Breakdown Stats (with high-contrast semantic ink)
+                    Text(
+                        text = "Records contained in backup:",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onSurface
+                    )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("• Transactions: ${validation.counts.transactionsCount}", fontSize = 12.sp, color = SlateGrey800)
-                        Text("• Accounts: ${validation.counts.accountsCount}", fontSize = 12.sp, color = SlateGrey800)
+                        Text("• Transactions: ${validation.counts.transactionsCount}", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
+                        Text("• Accounts: ${validation.counts.accountsCount}", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("• Budgets: ${validation.counts.budgetsCount}", fontSize = 12.sp, color = SlateGrey800)
-                        Text("• Goals: ${validation.counts.goalsCount}", fontSize = 12.sp, color = SlateGrey800)
+                        Text("• Budgets: ${validation.counts.budgetsCount}", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
+                        Text("• Goals: ${validation.counts.goalsCount}", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("• Habits: ${validation.counts.habitsCount}", fontSize = 12.sp, color = SlateGrey800)
-                        Text("• Base Currency: ${validation.baseCurrency}", fontSize = 12.sp, color = SlateGrey800)
+                        Text("• Habits: ${validation.counts.habitsCount}", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
+                        Text("• Currency: ${validation.baseCurrency}", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
                     }
 
-                    Spacer(modifier = Modifier.height(2.dp))
-                    HorizontalDivider(color = SlateGrey200)
+                    // Optional Recovery Passphrase Input
+                    if (showRestorePassphraseField) {
+                        OutlinedTextField(
+                            value = restorePassphrase,
+                            onValueChange = { restorePassphrase = it },
+                            label = { Text("Recovery Passphrase (if encrypted)") },
+                            singleLine = true,
+                            visualTransformation = if (showRestorePassphraseChars) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showRestorePassphraseChars = !showRestorePassphraseChars }) {
+                                    Icon(
+                                        imageVector = if (showRestorePassphraseChars) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        contentDescription = "Toggle passphrase visibility"
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("restore_passphrase_input")
+                        )
+                    } else {
+                        TextButton(
+                            onClick = { showRestorePassphraseField = true },
+                            colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.primary),
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Backup encrypted? Enter recovery passphrase", fontSize = 11.5.sp)
+                        }
+                    }
 
-                    // Restoration Mode Selector (3 options: Replace, Merge, Selective)
-                    Text("Restoration Mode:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SlateGrey700)
+                    HorizontalDivider(color = financeColors.cardBorder)
+
+                    // Restoration Mode Selector
+                    Text(
+                        text = "Restoration Mode:",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onSurface
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable { restoreModeType = 0 },
-                            color = if (restoreModeType == 0) ForestGreenPrimary.copy(alpha = 0.15f) else SlateGrey100,
-                            border = if (restoreModeType == 0) BorderStroke(1.2.dp, ForestGreenPrimary) else null,
+                                .clickable { restoreReplaceMode = true },
+                            color = if (restoreReplaceMode) colorScheme.primaryContainer else colorScheme.surfaceVariant,
+                            border = if (restoreReplaceMode) BorderStroke(1.2.dp, colorScheme.primary) else BorderStroke(1.dp, financeColors.cardBorder),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Column(modifier = Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Replace All", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = if (restoreModeType == 0) ForestGreenPrimary else SlateGrey700)
-                                Text("Clean State", fontSize = 9.5.sp, color = SlateGrey500)
+                            Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "Replace All",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = if (restoreReplaceMode) colorScheme.onPrimaryContainer else colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Clean State",
+                                    fontSize = 10.sp,
+                                    color = if (restoreReplaceMode) colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else colorScheme.onSurfaceVariant
+                                )
                             }
                         }
 
@@ -1853,95 +1317,31 @@ fun LocalBackupDetailView(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable { restoreModeType = 1 },
-                            color = if (restoreModeType == 1) ForestGreenPrimary.copy(alpha = 0.15f) else SlateGrey100,
-                            border = if (restoreModeType == 1) BorderStroke(1.2.dp, ForestGreenPrimary) else null,
+                                .clickable { restoreReplaceMode = false },
+                            color = if (!restoreReplaceMode) colorScheme.primaryContainer else colorScheme.surfaceVariant,
+                            border = if (!restoreReplaceMode) BorderStroke(1.2.dp, colorScheme.primary) else BorderStroke(1.dp, financeColors.cardBorder),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Column(modifier = Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Merge", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = if (restoreModeType == 1) ForestGreenPrimary else SlateGrey700)
-                                Text("Append", fontSize = 9.5.sp, color = SlateGrey500)
-                            }
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { restoreModeType = 2 },
-                            color = if (restoreModeType == 2) ForestGreenPrimary.copy(alpha = 0.15f) else SlateGrey100,
-                            border = if (restoreModeType == 2) BorderStroke(1.2.dp, ForestGreenPrimary) else null,
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Selective", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = if (restoreModeType == 2) ForestGreenPrimary else SlateGrey700)
-                                Text("Custom", fontSize = 9.5.sp, color = SlateGrey500)
-                            }
-                        }
-                    }
-
-                    // Selective Options Checkboxes if Selective Mode active
-                    if (restoreModeType == 2) {
-                        Surface(
-                            color = SlateGrey50,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, SlateGrey200),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(
-                                        checked = selectiveOptions.restoreTransactions,
-                                        onCheckedChange = { selectiveOptions = selectiveOptions.copy(restoreTransactions = it) },
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Transactions (${validation.counts.transactionsCount})", fontSize = 11.5.sp, color = SlateGrey800)
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(
-                                        checked = selectiveOptions.restoreAccounts,
-                                        onCheckedChange = { selectiveOptions = selectiveOptions.copy(restoreAccounts = it) },
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Accounts (${validation.counts.accountsCount})", fontSize = 11.5.sp, color = SlateGrey800)
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(
-                                        checked = selectiveOptions.restoreBudgets,
-                                        onCheckedChange = { selectiveOptions = selectiveOptions.copy(restoreBudgets = it) },
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Budgets & Limits (${validation.counts.budgetsCount})", fontSize = 11.5.sp, color = SlateGrey800)
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(
-                                        checked = selectiveOptions.restoreGoals,
-                                        onCheckedChange = { selectiveOptions = selectiveOptions.copy(restoreGoals = it) },
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Goals & Habits (${validation.counts.goalsCount + validation.counts.habitsCount})", fontSize = 11.5.sp, color = SlateGrey800)
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(
-                                        checked = selectiveOptions.restoreSettings,
-                                        onCheckedChange = { selectiveOptions = selectiveOptions.copy(restoreSettings = it) },
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Settings & Configurations", fontSize = 11.5.sp, color = SlateGrey800)
-                                }
+                            Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "Merge Data",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = if (!restoreReplaceMode) colorScheme.onPrimaryContainer else colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Append Records",
+                                    fontSize = 10.sp,
+                                    color = if (!restoreReplaceMode) colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
 
                     Text(
-                        text = "A pre-restore safety snapshot will be automatically archived so you can Rollback anytime.",
+                        text = "A pre-restore safety snapshot will be archived before proceeding.",
                         fontSize = 11.sp,
-                        color = SlateGrey500
+                        color = colorScheme.onSurfaceVariant
                     )
                 }
             },
@@ -1949,33 +1349,33 @@ fun LocalBackupDetailView(
                 Button(
                     onClick = {
                         isRestoring = true
-                        viewModel.restoreFromUnifiedBackup(
-                            backupJson = currentJson,
-                            replaceMode = (restoreModeType == 0),
-                            selectiveOptions = if (restoreModeType == 2) selectiveOptions else null
-                        ) { success, msg ->
-                            isRestoring = false
-                            if (success) {
-                                Toast.makeText(context, "Data imported and restored successfully!", Toast.LENGTH_LONG).show()
-                                backupToInspect = null
-                                inspectedValidationResult = null
-                                rawJsonToRestore = null
-                            } else {
-                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                            }
+                        val pass = restorePassphrase.trim().ifBlank { null }
+                        if (restoreIsCloudItem || currentJson.isBlank()) {
+                            viewModel.restoreFromCloudItem(
+                                item = targetItem,
+                                replaceMode = restoreReplaceMode,
+                                passphrase = pass
+                            )
+                        } else {
+                            viewModel.restoreFromUnifiedBackup(
+                                backupJson = currentJson,
+                                replaceMode = restoreReplaceMode,
+                                passphrase = pass
+                            )
                         }
+                        isRestoring = false
+                        backupToInspect = null
+                        inspectedValidationResult = null
+                        rawJsonToRestore = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestGreenPrimary,
+                        contentColor = PureWhite
+                    ),
                     enabled = !isRestoring,
                     modifier = Modifier.testTag("confirm_restore_backup_button")
                 ) {
-                    if (isRestoring) {
-                        CircularProgressIndicator(color = PureWhite, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Importing Data...")
-                    } else {
-                        Text("Import & Restore Data")
-                    }
+                    Text("Restore Backup", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1985,26 +1385,28 @@ fun LocalBackupDetailView(
                         inspectedValidationResult = null
                         rawJsonToRestore = null
                     },
-                    enabled = !isRestoring
+                    enabled = !isRestoring,
+                    colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
                 ) {
-                    Text("Cancel", color = SlateGrey600)
+                    Text("Cancel")
                 }
             }
         )
     }
 
-    // =========================================================================
-    // 9. DELETE CONFIRMATION DIALOG
-    // =========================================================================
+    // ================= DELETE CONFIRMATION DIALOG =================
     if (backupToDelete != null) {
         val target = backupToDelete!!
         AlertDialog(
             onDismissRequest = { backupToDelete = null },
             title = {
-                Text("Delete Local Backup?", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Delete Backup Snapshot?", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = colorScheme.onSurface)
             },
             text = {
-                Text("Are you sure you want to permanently delete '${target.fileName}' from device storage?")
+                Text(
+                    text = "Are you sure you want to permanently delete '${target.fileName}'?",
+                    color = colorScheme.onSurfaceVariant
+                )
             },
             confirmButton = {
                 Button(
@@ -2017,147 +1419,20 @@ fun LocalBackupDetailView(
                             backupToDelete = null
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CrimsonExpense,
+                        contentColor = PureWhite
+                    )
                 ) {
-                    Text("Delete")
+                    Text("Delete", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { backupToDelete = null }) {
-                    Text("Cancel", color = SlateGrey600)
-                }
-            }
-        )
-    }
-
-    // 10. GOOGLE ACCOUNT SWITCH / CONNECT MODAL
-    if (showGoogleAccountModal) {
-        AlertDialog(
-            onDismissRequest = { showGoogleAccountModal = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.AccountCircle, contentDescription = null, tint = Color(0xFF1A73E8))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Connect Google Account", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Enter the Google Account email authorized for Google Drive backup storage:",
-                        fontSize = 12.sp,
-                        color = SlateGrey600
-                    )
-                    OutlinedTextField(
-                        value = googleAccountInput,
-                        onValueChange = { googleAccountInput = it },
-                        label = { Text("Google Account Email") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF1A73E8)
-                        )
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color(0xFFE8F0FE),
-                            modifier = Modifier.clickable {
-                                googleAccountInput = "geniusofficehq@gmail.com"
-                            }
-                        ) {
-                            Text(
-                                "geniusofficehq@gmail.com",
-                                fontSize = 11.sp,
-                                color = Color(0xFF1967D2),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val email = googleAccountInput.trim()
-                        if (email.isNotBlank() && email.contains("@")) {
-                            viewModel.connectGoogleAccount(email)
-                            viewModel.unifiedBackupManager.connectGoogleAccount(email)
-                            showGoogleAccountModal = false
-                            Toast.makeText(context, "Google Account connected: $email", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(context, "Please enter a valid email", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1A73E8))
+                TextButton(
+                    onClick = { backupToDelete = null },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
                 ) {
-                    Text("Connect & Authorize")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showGoogleAccountModal = false }) {
-                    Text("Cancel", color = SlateGrey600)
-                }
-            }
-        )
-    }
-
-    // 11. GOOGLE DRIVE FOLDER CUSTOMIZATION MODAL
-    if (showDriveFolderModal) {
-        AlertDialog(
-            onDismissRequest = { showDriveFolderModal = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Folder, contentDescription = null, tint = Color(0xFF1A73E8))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Google Drive Folder", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Set the folder name inside your Google Drive where backups will be organized:",
-                        fontSize = 12.sp,
-                        color = SlateGrey600
-                    )
-                    OutlinedTextField(
-                        value = driveFolderInput,
-                        onValueChange = { driveFolderInput = it },
-                        label = { Text("Cloud Folder Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF1A73E8)
-                        )
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val folder = driveFolderInput.trim().ifBlank { "GFinance_Backups" }
-                        viewModel.updateGoogleDriveConfig(
-                            email = googleDriveConfig.email,
-                            isEnabled = googleDriveConfig.isEnabled,
-                            frequency = googleDriveConfig.frequency,
-                            folderName = folder
-                        )
-                        viewModel.unifiedBackupManager.updateConfig(driveFolderName = folder)
-                        showDriveFolderModal = false
-                        Toast.makeText(context, "Drive folder set to: $folder", Toast.LENGTH_SHORT).show()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1A73E8))
-                ) {
-                    Text("Save Folder")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDriveFolderModal = false }) {
-                    Text("Cancel", color = SlateGrey600)
+                    Text("Cancel")
                 }
             }
         )
@@ -2165,23 +1440,24 @@ fun LocalBackupDetailView(
 }
 
 /**
- * Individual Card representing a saved local backup file on device storage.
+ * Individual Card representing either a Cloud (Google Drive) or Device (Local) backup snapshot.
  */
 @Composable
-private fun LocalBackupItemCard(
+private fun BackupSnapshotCard(
     item: BackupItem,
     onRestore: () -> Unit,
     onShare: () -> Unit,
-    onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
+    val isCloud = item.destination == BackupDestination.GOOGLE_DRIVE
+    val isBoth = item.destination == BackupDestination.BOTH
+
     Card(
-        colors = CardDefaults.cardColors(containerColor = PureWhite),
+        colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(
-            1.dp,
-            if (item.destination == BackupDestination.GOOGLE_DRIVE) Color(0xFF4285F4).copy(alpha = 0.4f) else SlateGrey200
-        ),
+        border = BorderStroke(1.dp, financeColors.cardBorder),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("local_backup_item_${item.fileName}")
@@ -2198,40 +1474,25 @@ private fun LocalBackupItemCard(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = when {
-                            item.destination == BackupDestination.GOOGLE_DRIVE -> Color(0xFF1A73E8).copy(alpha = 0.12f)
-                            item.isEncrypted -> Color(0xFF7C3AED).copy(alpha = 0.12f)
-                            item.isSafetySnapshot -> Color(0xFFF59E0B).copy(alpha = 0.15f)
-                            else -> ForestGreenPrimary.copy(alpha = 0.12f)
-                        },
-                        modifier = Modifier.size(38.dp)
+                        color = if (isCloud) colorScheme.secondaryContainer else colorScheme.primaryContainer,
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = when {
-                                    item.destination == BackupDestination.GOOGLE_DRIVE -> Icons.Default.CloudDone
-                                    item.isEncrypted -> Icons.Default.Lock
-                                    item.isSafetySnapshot -> Icons.Default.Shield
-                                    else -> Icons.Default.Description
-                                },
+                                imageVector = if (isCloud) Icons.Default.Cloud else Icons.Default.Description,
                                 contentDescription = null,
-                                tint = when {
-                                    item.destination == BackupDestination.GOOGLE_DRIVE -> Color(0xFF1A73E8)
-                                    item.isEncrypted -> Color(0xFF7C3AED)
-                                    item.isSafetySnapshot -> Color(0xFFB45309)
-                                    else -> ForestGreenPrimary
-                                },
+                                tint = if (isCloud) colorScheme.onSecondaryContainer else colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                     }
                     Spacer(modifier = Modifier.width(10.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = item.fileName,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
-                            color = SlateGrey900,
+                            color = colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2239,82 +1500,43 @@ private fun LocalBackupItemCard(
                         Text(
                             text = "${item.formattedDateTime} • ${formatFileSize(item.fileSizeBytes)}",
                             fontSize = 11.5.sp,
-                            color = SlateGrey500
+                            color = colorScheme.onSurfaceVariant
                         )
-                        if (item.targetEmail.isNotBlank()) {
-                            Text(
-                                text = "Account: ${item.targetEmail}",
-                                fontSize = 10.5.sp,
-                                color = Color(0xFF1A73E8),
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        if (item.customNote.isNotBlank()) {
-                            Text(
-                                text = "Note: ${item.customNote}",
-                                fontSize = 10.5.sp,
-                                color = SlateGrey700,
-                                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
-                            )
-                        }
                     }
                 }
 
-                // Badges
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (item.destination == BackupDestination.GOOGLE_DRIVE) {
-                        Surface(
-                            color = Color(0xFF1A73E8).copy(alpha = 0.15f),
-                            shape = RoundedCornerShape(4.dp)
-                        ) {
-                            Text(
-                                text = "GOOGLE DRIVE",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF1A73E8),
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                            )
-                        }
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // Source Badge: Cloud vs Device
+                    Surface(
+                        color = if (isCloud || isBoth) colorScheme.secondaryContainer else colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(5.dp)
+                    ) {
+                        Text(
+                            text = when {
+                                isBoth -> "Cloud + Device"
+                                isCloud -> "Cloud"
+                                else -> "Device"
+                            },
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isCloud || isBoth) colorScheme.onSecondaryContainer else colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
                     }
-                    if (item.isEncrypted) {
-                        Surface(
-                            color = Color(0xFF7C3AED).copy(alpha = 0.15f),
-                            shape = RoundedCornerShape(4.dp)
-                        ) {
-                            Text(
-                                text = "AES-256",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF7C3AED),
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                    if (item.isSafetySnapshot) {
-                        Surface(
-                            color = Color(0xFFF59E0B).copy(alpha = 0.2f),
-                            shape = RoundedCornerShape(4.dp)
-                        ) {
-                            Text(
-                                text = "SAFETY",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFB45309),
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
+
                     if (item.isLatest) {
                         Surface(
-                            color = EmeraldGreenLight.copy(alpha = 0.15f),
+                            color = colorScheme.primaryContainer,
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
                                 text = "LATEST",
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = ForestGreenPrimary,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                color = colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
                     }
@@ -2329,49 +1551,49 @@ private fun LocalBackupItemCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    color = SlateGrey50,
+                    color = colorScheme.surfaceVariant,
                     shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(0.8.dp, SlateGrey200)
+                    border = BorderStroke(0.8.dp, financeColors.cardBorder)
                 ) {
                     Text(
                         text = "${item.counts.transactionsCount} Transactions",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = SlateGrey700,
+                        color = colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
                 Surface(
-                    color = SlateGrey50,
+                    color = colorScheme.surfaceVariant,
                     shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(0.8.dp, SlateGrey200)
+                    border = BorderStroke(0.8.dp, financeColors.cardBorder)
                 ) {
                     Text(
                         text = "${item.counts.accountsCount} Accounts",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = SlateGrey700,
+                        color = colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
                 Surface(
-                    color = SlateGrey50,
+                    color = colorScheme.surfaceVariant,
                     shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(0.8.dp, SlateGrey200)
+                    border = BorderStroke(0.8.dp, financeColors.cardBorder)
                 ) {
                     Text(
                         text = "${item.counts.budgetsCount} Budgets",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = SlateGrey700,
+                        color = colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
-            HorizontalDivider(color = SlateGrey100)
-            Spacer(modifier = Modifier.height(6.dp))
+            HorizontalDivider(color = financeColors.cardBorder)
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Action Buttons
             Row(
@@ -2379,57 +1601,52 @@ private fun LocalBackupItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // Share Button
-                    OutlinedButton(
-                        onClick = onShare,
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(32.dp)
-                    ) {
-                        Icon(Icons.Default.Share, contentDescription = "Share", tint = SlateGrey700, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Share", fontSize = 11.5.sp, color = SlateGrey700, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!isCloud) {
+                        OutlinedButton(
+                            onClick = onShare,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, financeColors.cardBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.onSurface),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = "Share", modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Share", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
 
-                    // Rename Button
-                    IconButton(
-                        onClick = onRename,
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Rename",
-                            tint = SlateGrey600,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
-                    // Delete Button
                     IconButton(
                         onClick = onDelete,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.DeleteOutline,
                             contentDescription = "Delete",
-                            tint = Color(0xFFEF4444),
+                            tint = financeColors.expense,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                 }
 
-                // Restore Button
                 Button(
                     onClick = onRestore,
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestGreenPrimary,
+                        contentColor = PureWhite
+                    ),
                     shape = RoundedCornerShape(8.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.height(32.dp)
+                    modifier = Modifier.height(34.dp)
                 ) {
-                    Icon(Icons.Default.Restore, contentDescription = null, tint = PureWhite, modifier = Modifier.size(14.dp))
+                    Icon(
+                        imageVector = if (isCloud) Icons.Default.CloudDownload else Icons.Default.Restore,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp)
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Restore", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+                    Text("Restore", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -2450,9 +1667,9 @@ private fun shareLocalBackupFile(context: Context, item: BackupItem) {
                 file
             )
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                type = if (file.extension == "csv") "text/csv" else "application/octet-stream"
+                type = "application/json"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "GFinance Backup - ${item.fileName}")
+                putExtra(Intent.EXTRA_SUBJECT, "GFinance Local Backup - ${item.fileName}")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(sendIntent, "Share GFinance Backup"))

@@ -13,6 +13,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 data class ExpertAdvice(
@@ -40,6 +43,23 @@ object AiAdvisoryEngine {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
+    private val monthKeyFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM", Locale.US)
+    }
+
+    private val needsCategories = setOf(
+        "Housing & Rent",
+        "Utilities",
+        "Home Utilities",
+        "Healthcare",
+        "Transportation"
+    )
+
+    private val subscriptionKeywords = listOf(
+        "netflix", "spotify", "youtube", "icloud", "prime", "disney", "hulu",
+        "dstv", "azam", "startimes", "subscription", "membership", "wifi", "internet", "bundle"
+    )
+
     suspend fun generateComprehensiveReport(
         transactions: List<TransactionEntity>,
         budgets: List<BudgetEntity>,
@@ -50,7 +70,8 @@ object AiAdvisoryEngine {
         val totalIncome = transactions.filter { it.type == "INCOME" }.sumOf {
             CurrencyService.convert(it.amount, it.currency, baseCurrency)
         }
-        val totalExpenses = transactions.filter { it.type == "EXPENSE" }.sumOf {
+        val expenseTxs = transactions.filter { BudgetEvaluator.isExpenseTransaction(it) }
+        val totalExpenses = expenseTxs.sumOf {
             CurrencyService.convert(it.amount, it.currency, baseCurrency)
         }
         val totalInvested = transactions.filter { it.type in listOf("INVESTMENT", "SAVINGS_TRANSFER") }.sumOf {
@@ -60,9 +81,10 @@ object AiAdvisoryEngine {
         val netSavings = (totalIncome - totalExpenses).coerceAtLeast(0.0) + totalInvested
         val savingsRate = if (totalIncome > 0) ((netSavings / totalIncome) * 100).toInt().coerceIn(0, 100) else 0
 
-        // 50/30/20 breakdown calculation
-        val needsCategories = setOf("Housing & Rent", "Utilities", "Healthcare", "Transportation")
-        val needsSpent = transactions.filter { it.type == "EXPENSE" && it.category in needsCategories }.sumOf {
+        // 50/30/20 breakdown calculation (matching Housing & Rent, Utilities, Home Utilities, Healthcare, Transportation)
+        val needsSpent = expenseTxs.filter { tx ->
+            needsCategories.any { it.equals(tx.category.trim(), ignoreCase = true) }
+        }.sumOf {
             CurrencyService.convert(it.amount, it.currency, baseCurrency)
         }
         val wantsSpent = (totalExpenses - needsSpent).coerceAtLeast(0.0)
@@ -72,11 +94,19 @@ object AiAdvisoryEngine {
         val wantsPercent = if (totalAllocated > 0) ((wantsSpent / totalAllocated) * 100).toInt() else 30
         val savingsPercent = if (totalAllocated > 0) ((totalInvested / totalAllocated) * 100).toInt() else 20
 
-        // Detect overspent budgets
-        val overspentBudgets = budgets.filter { b ->
-            val spent = transactions.filter { it.type == "EXPENSE" && it.category == b.category }
-                .sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
-            spent >= b.monthlyLimit * (b.alertThresholdPercent / 100.0)
+        // Detect overspent budgets strictly scoped to the current calendar month
+        val currentMonthKey = monthKeyFormat.get()!!.format(Date())
+        val currentMonthBudgets = budgets.filter { b ->
+            b.monthYearKey.isBlank() || b.monthYearKey == currentMonthKey
+        }
+        val overspentBudgets = currentMonthBudgets.filter { b ->
+            val spentThisMonth = BudgetEvaluator.calculateSpent(
+                transactions = transactions,
+                budget = b,
+                baseCurrency = baseCurrency,
+                monthKey = currentMonthKey
+            )
+            b.monthlyLimit > 0.0 && spentThisMonth >= b.monthlyLimit * (b.alertThresholdPercent / 100.0)
         }
 
         // Try Gemini AI if API key is configured
@@ -144,7 +174,7 @@ object AiAdvisoryEngine {
                 ExpertAdvice(
                     expertName = "Dave Ramsey Strategy",
                     expertTitle = "Financial Peace & Emergency Safety",
-                    recommendation = "Your emergency cushion requires ${CurrencyService.getSymbol(baseCurrency)}${String.format("%,.0f", remaining)} more to reach full 3-6 month fortification. Temporarily pause speculative investments until safety vault is complete.",
+                    recommendation = "Your emergency cushion requires ${CurrencyService.format(remaining, baseCurrency)} more to reach full 3-6 month fortification. Temporarily pause speculative investments until safety vault is complete.",
                     priorityLevel = "MEDIUM"
                 )
             )
@@ -159,20 +189,21 @@ object AiAdvisoryEngine {
             )
         }
 
-        // 4. Behavioral Lifestyle & Habit Insights
-        val habitInsights = emptyList<String>()
+        // 4. Behavioral Lifestyle & Habit Insights derived from actual habits
+        val habitInsights = buildHabitInsights(habits)
 
-        // 5. Repetitive Pattern AI Suggestions
-        val repetitiveSuggestions = listOf(
-            "Frequent Small Outflows: Detected repeated coffee/snack charges. Grouping these into weekly bulk allowances saves friction and optimizes daily cash flow.",
-            "Recurring Subscriptions: Audit streaming and utility memberships bi-monthly; users frequently uncover 1-2 unutilized services saving significant capital monthly.",
-            "Income Allocation: Automatically funnel 10% of any unexpected bonus or side-gig revenue into milestone goals before allocating to general spending."
+        // 5. Real Repetitive Merchant & Category Pattern Suggestions computed from actual transactions
+        val repetitiveSuggestions = detectRepetitivePatterns(
+            expenseTxs = expenseTxs,
+            totalExpenses = totalExpenses,
+            overspentBudgets = overspentBudgets,
+            baseCurrency = baseCurrency
         )
 
         val defaultSummary = if (savingsRate >= 20) {
-            "GFinance analysis indicates robust financial health with a $savingsRate% net savings rate. Discretionary spending remains within controlled bounds, and your active habit streaks are creating positive compounding momentum."
+            "GFinance analysis indicates robust financial health with a $savingsRate% net savings rate. Discretionary spending remains within controlled bounds, and your active financial discipline is creating positive compounding momentum."
         } else {
-            "GFinance financial audit reveals opportunities to optimize cash flow. Current savings rate is $savingsRate%. Applying the 50/30/20 guideline and reining in dining/entertainment will rapidly fortify your monthly reserves."
+            "GFinance financial audit reveals opportunities to optimize cash flow. Current savings rate is $savingsRate%. Applying the 50/30/20 guideline and trimming high-frequency discretionary spending will rapidly fortify your monthly reserves."
         }
 
         AiFinancialReport(
@@ -187,6 +218,103 @@ object AiAdvisoryEngine {
         )
     }
 
+    private fun buildHabitInsights(habits: List<HabitEntity>): List<String> {
+        if (habits.isEmpty()) return emptyList()
+        val insights = mutableListOf<String>()
+        val topHabit = habits.maxByOrNull { it.currentStreak }
+        if (topHabit != null && topHabit.currentStreak > 0) {
+            insights.add(
+                "Strongest Habit Momentum: '${topHabit.title}' is on a ${topHabit.currentStreak}-day streak — consistency in daily tracking directly correlates with higher savings retention."
+            )
+        }
+        val stalledHabits = habits.filter { it.currentStreak == 0 }
+        if (stalledHabits.isNotEmpty()) {
+            insights.add(
+                "Habit Restart Opportunity: ${stalledHabits.size} tracked habit${if (stalledHabits.size == 1) "" else "s"} currently at a 0-day streak (e.g. '${stalledHabits.first().title}'). Pairing check-ins with your evening reminder helps rebuild momentum."
+            )
+        }
+        return insights
+    }
+
+    private fun detectRepetitivePatterns(
+        expenseTxs: List<TransactionEntity>,
+        totalExpenses: Double,
+        overspentBudgets: List<BudgetEntity>,
+        baseCurrency: String
+    ): List<String> {
+        if (expenseTxs.isEmpty()) {
+            return listOf(
+                "No expense patterns recorded yet. Log your daily transactions so GFinance can surface real repeating merchants and category trends."
+            )
+        }
+
+        val suggestions = mutableListOf<String>()
+
+        // 1. Repeated merchant/title outflows (>= 2 occurrences)
+        val merchantGroups = expenseTxs
+            .filter { it.title.isNotBlank() }
+            .groupBy { it.title.trim().lowercase(Locale.US) }
+            .map { (_, txs) ->
+                val displayName = txs.first().title.trim()
+                val total = txs.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+                Triple(displayName, txs.size, total)
+            }
+            .filter { it.second >= 2 }
+            .sortedWith(compareByDescending<Triple<String, Int, Double>> { it.second }.thenByDescending { it.third })
+
+        val topMerchant = merchantGroups.firstOrNull()
+        if (topMerchant != null) {
+            val (name, count, total) = topMerchant
+            val avg = total / count
+            suggestions.add(
+                "Repeated Merchant Outflow: '$name' appeared $count times totaling ${CurrencyService.format(total, baseCurrency)} (avg ${CurrencyService.format(avg, baseCurrency)} each). Setting a dedicated cap or batching purchases could trim recurring drift."
+            )
+        }
+
+        // 2. Highest-frequency spending category
+        val categoryGroups = expenseTxs
+            .groupBy { it.category.ifBlank { "Uncategorized" } }
+            .map { (cat, txs) ->
+                val total = txs.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+                Triple(cat, txs.size, total)
+            }
+            .sortedByDescending { it.third }
+
+        val topCategory = categoryGroups.firstOrNull()
+        if (topCategory != null && totalExpenses > 0.0) {
+            val (cat, count, total) = topCategory
+            val sharePct = ((total / totalExpenses) * 100).toInt()
+            suggestions.add(
+                "Top Expense Driver: '$cat' accounts for $sharePct% of recorded expenses across $count transaction${if (count == 1) "" else "s"} (${CurrencyService.format(total, baseCurrency)}). Reviewing entries in this category offers the highest immediate savings leverage."
+            )
+        }
+
+        // 3. Potential recurring / subscription outflows found in actual transactions
+        val subscriptionTxs = expenseTxs.filter { tx ->
+            val combined = "${tx.title} ${tx.category} ${tx.notes}".lowercase(Locale.US)
+            subscriptionKeywords.any { kw -> combined.contains(kw) }
+        }
+        if (subscriptionTxs.isNotEmpty()) {
+            val subTotal = subscriptionTxs.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+            suggestions.add(
+                "Recurring Services & Utilities: Detected ${subscriptionTxs.size} recurring/service charge${if (subscriptionTxs.size == 1) "" else "s"} totaling ${CurrencyService.format(subTotal, baseCurrency)}. Verify all active plans are still needed."
+            )
+        } else if (overspentBudgets.isNotEmpty()) {
+            val catNames = overspentBudgets.take(3).joinToString(", ") { it.category }
+            suggestions.add(
+                "Current-Month Budget Alert: ${overspentBudgets.size} budget${if (overspentBudgets.size == 1) "" else "s"} reached or exceeded threshold this month ($catNames). Prioritize trimming discretionary spending in these categories."
+            )
+        }
+
+        if (suggestions.isEmpty()) {
+            suggestions.add(
+                "Spending Distribution Healthy: No high-frequency repeating merchant leaks were detected across your ${expenseTxs.size} recorded expense${if (expenseTxs.size == 1) "" else "s"}."
+            )
+        }
+
+        return suggestions
+    }
+
     private suspend fun fetchGeminiAdvisory(
         apiKey: String,
         income: Double,
@@ -195,14 +323,14 @@ object AiAdvisoryEngine {
         overspent: List<BudgetEntity>
     ): String? = withContext(Dispatchers.IO) {
         try {
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=$apiKey"
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
             val prompt = """
                 You are the senior financial AI advisor inside "GFINANCE".
                 Analyze these financial statistics:
                 Total Monthly Income: $income
                 Total Monthly Expenses: $expenses
                 Net Savings Rate: $savingsRate%
-                Overspent Budget Categories: ${overspent.joinToString { it.category }}
+                Overspent Budget Categories (Current Month): ${overspent.joinToString { it.category }.ifBlank { "None" }}
                 
                 Provide a punchy, inspiring 2-sentence executive financial diagnosis and one high-leverage tactical recommendation.
             """.trimIndent()
@@ -220,17 +348,18 @@ object AiAdvisoryEngine {
                 .post(jsonBody.toString().toRequestBody("application/json".toMediaType()))
                 .build()
 
-            val response = httpClient.newCall(request).execute()
-            if (response.isSuccessful) {
-                val respStr = response.body?.string() ?: return@withContext null
-                val root = JSONObject(respStr)
-                val candidates = root.optJSONArray("candidates")
-                if (candidates != null && candidates.length() > 0) {
-                    val candidate = candidates.getJSONObject(0)
-                    val content = candidate.optJSONObject("content")
-                    val parts = content?.optJSONArray("parts")
-                    if (parts != null && parts.length() > 0) {
-                        return@withContext parts.getJSONObject(0).optString("text")
+            httpClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    val respStr = response.body?.string() ?: return@withContext null
+                    val root = JSONObject(respStr)
+                    val candidates = root.optJSONArray("candidates")
+                    if (candidates != null && candidates.length() > 0) {
+                        val candidate = candidates.getJSONObject(0)
+                        val content = candidate.optJSONObject("content")
+                        val parts = content?.optJSONArray("parts")
+                        if (parts != null && parts.length() > 0) {
+                            return@withContext parts.getJSONObject(0).optString("text")
+                        }
                     }
                 }
             }

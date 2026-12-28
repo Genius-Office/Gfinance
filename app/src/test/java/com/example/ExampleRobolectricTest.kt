@@ -42,13 +42,6 @@ class ExampleRobolectricTest {
     assertNotNull(database.habitDao())
     assertNotNull(database.journalNoteDao())
     assertNotNull(database.userFeedbackDao())
-    assertNotNull(database.nextExpenseDao())
-    val sampleExpense = com.example.data.local.NextExpenseEntity(
-        title = "Health Insurance",
-        amount = 120000.0,
-        expenseGroup = "Health"
-    )
-    assertEquals("Health", sampleExpense.expenseGroup)
   }
 
   @Test
@@ -312,24 +305,5 @@ class ExampleRobolectricTest {
     assertEquals("TZS", validation.baseCurrency)
     assertEquals(1, validation.counts.transactionsCount)
     assertEquals(1, validation.counts.accountsCount)
-  }
-
-  @Test
-  fun `encrypted backup service encrypts and decrypts with correct password and rejects wrong password`() {
-    val sampleBackup = """{"app":"GFinance","data":{"accounts":[{"id":1,"name":"Main Account"}]}}"""
-    val password = "SuperSecretPassword123!"
-
-    val encryptedString = com.example.domain.backup.EncryptedBackupService.encrypt(sampleBackup, password)
-    assertTrue(encryptedString.startsWith("#GFINANCE_ENC_V1#"))
-    assertTrue(com.example.domain.backup.EncryptedBackupService.isEncryptedBackup(encryptedString))
-
-    // Decrypt with correct password
-    val decryptResult = com.example.domain.backup.EncryptedBackupService.decrypt(encryptedString, password)
-    assertTrue(decryptResult.isSuccess)
-    assertEquals(sampleBackup, decryptResult.getOrThrow())
-
-    // Decrypt with incorrect password
-    val failResult = com.example.domain.backup.EncryptedBackupService.decrypt(encryptedString, "WrongPassword!")
-    assertTrue(failResult.isFailure)
   }
 }

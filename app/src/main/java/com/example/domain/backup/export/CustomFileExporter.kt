@@ -4,7 +4,6 @@ import android.content.ContentResolver
 import android.net.Uri
 import com.example.domain.backup.BackupEngine
 import com.example.domain.backup.BackupValidationResult
-import com.example.domain.backup.EncryptedBackupService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -72,35 +71,19 @@ class CustomFileExporter(
             }
 
             // Verify written file by reading back through ContentResolver
-            val readBack = try {
+            val verification = try {
                 contentResolver.openInputStream(destinationUri)?.use { inputStream ->
-                    inputStream.bufferedReader(Charsets.UTF_8).readText()
+                    val readBack = inputStream.bufferedReader(Charsets.UTF_8).readText()
+                    BackupEngine.validateBackupJson(readBack)
                 }
             } catch (e: Exception) {
                 null
             }
 
-            if (readBack.isNullOrBlank()) {
+            if (verification == null || !verification.isValid) {
                 return@withContext CustomExportResult.Failure(
-                    "Integrity check failed: written backup file could not be read back."
-                )
-            }
-
-            val isEncrypted = EncryptedBackupService.isEncryptedBackup(readBack)
-            val isCsvOrTxt = readBack.startsWith("ID,") || readBack.startsWith("=") || suggestedFileName.endsWith(".csv") || suggestedFileName.endsWith(".txt")
-
-            val verification = if (isEncrypted) {
-                BackupValidationResult(isValid = true, integrityVerified = true, errorMessage = null)
-            } else if (isCsvOrTxt) {
-                BackupValidationResult(isValid = true, integrityVerified = true, errorMessage = null)
-            } else {
-                BackupEngine.validateBackupJson(readBack)
-            }
-
-            if (!verification.isValid) {
-                return@withContext CustomExportResult.Failure(
-                    verification.errorMessage
-                        ?: "Integrity check failed: written backup file could not be verified."
+                    verification?.errorMessage
+                        ?: "Integrity check failed: written backup file could not be read back or verified."
                 )
             }
 

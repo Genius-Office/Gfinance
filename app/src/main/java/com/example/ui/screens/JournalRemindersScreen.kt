@@ -1,12 +1,15 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,10 +24,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.EventNote
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,7 +54,9 @@ import com.example.ui.JournalSortOption
 import com.example.ui.components.GracedFooter
 import com.example.ui.components.JournalSortCustomizationDialog
 import com.example.ui.theme.*
+import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.ceil
@@ -68,8 +76,66 @@ fun JournalRemindersScreen(
     val notes by viewModel.notes.collectAsState()
     val goals by viewModel.goals.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
+    val nextExpenses by viewModel.nextExpenses.collectAsState()
     val baseCurrency by viewModel.baseCurrency.collectAsState()
     val currencySymbol = CurrencyService.getSymbol(baseCurrency)
+    val financeColors = LocalFinanceColors.current
+    val animationsEnabled = LocalAnimationsEnabled.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    // Live spotlight metrics for current month's Next Expenses
+    val currentMonthUpper = remember { SimpleDateFormat("MMMM", Locale.US).format(Date()).uppercase(Locale.US) }
+    val spotlightNumberFormatter = remember {
+        NumberFormat.getNumberInstance(Locale.US).apply {
+            maximumFractionDigits = 0
+            minimumFractionDigits = 0
+        }
+    }
+    val currentMonthNextExpenses = remember(nextExpenses) {
+        val calNow = Calendar.getInstance()
+        val year = calNow.get(Calendar.YEAR)
+        val month = calNow.get(Calendar.MONTH)
+        val monthStart = Calendar.getInstance().apply {
+            set(year, month, 1, 0, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val monthEnd = Calendar.getInstance().apply {
+            set(year, month, 1, 23, 59, 59)
+            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+        nextExpenses.filter { item ->
+            when (item.recurrenceType) {
+                "MONTHLY" -> true
+                "NO_MONTHS" -> item.nextDueDateMillis in monthStart..monthEnd
+                "CUSTOMIZABLE" -> {
+                    val intervalMs = item.customIntervalDays.coerceAtLeast(1).toLong() * 86_400_000L
+                    val due = item.nextDueDateMillis
+                    when {
+                        due in monthStart..monthEnd -> true
+                        due < monthStart -> {
+                            val steps = (monthStart - due + intervalMs - 1L) / intervalMs
+                            (due + steps * intervalMs) in monthStart..monthEnd
+                        }
+                        else -> false
+                    }
+                }
+                else -> true
+            }
+        }
+    }
+    val liveNextExpensesTotal = remember(currentMonthNextExpenses) {
+        currentMonthNextExpenses.sumOf { it.amount }
+    }
+    val liveNextExpensesPreview = remember(currentMonthNextExpenses) {
+        if (currentMonthNextExpenses.isEmpty()) {
+            "No upcoming expenses planned for this month"
+        } else {
+            val preview = currentMonthNextExpenses.take(3).joinToString(" • ") { it.title }
+            if (currentMonthNextExpenses.size > 3) "$preview +${currentMonthNextExpenses.size - 3} more" else preview
+        }
+    }
 
     // Tag filter: ALL, NEXT_EXPENSE, REMINDER, NOTE, RULE, then COMPLETED placed after RULE
     var selectedTagFilter by remember(initialTagFilter) {
@@ -85,6 +151,7 @@ fun JournalRemindersScreen(
     var noteToDetail by remember { mutableStateOf<JournalNoteEntity?>(null) }
     var noteToContextMenu by remember { mutableStateOf<JournalNoteEntity?>(null) }
     var noteToEdit by remember { mutableStateOf<JournalNoteEntity?>(null) }
+    var noteToDelete by remember { mutableStateOf<JournalNoteEntity?>(null) }
     var showSortDialog by remember { mutableStateOf(false) }
     var ruleToConfirmPin by remember { mutableStateOf<JournalNoteEntity?>(null) }
 
@@ -123,6 +190,7 @@ fun JournalRemindersScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = {
@@ -180,7 +248,7 @@ fun JournalRemindersScreen(
                             fontSize = 14.5.sp,
                             lineHeight = 20.sp,
                             textAlign = TextAlign.Center,
-                            color = SlateGrey200,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -231,7 +299,7 @@ fun JournalRemindersScreen(
                                         text = labelText,
                                         fontSize = 12.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) PureWhite else SlateGrey700
+                                        color = if (isSelected) PureWhite else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
@@ -241,8 +309,8 @@ fun JournalRemindersScreen(
                                         else -> ForestGreenPrimary
                                     },
                                     selectedLabelColor = PureWhite,
-                                    containerColor = SlateGrey100,
-                                    labelColor = SlateGrey700
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
                                 leadingIcon = {
                                     when (tag) {
@@ -251,7 +319,7 @@ fun JournalRemindersScreen(
                                                 Icons.Default.DateRange,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(14.dp),
-                                                tint = if (isSelected) PureWhite else NavyPrimary
+                                                tint = if (isSelected) PureWhite else MaterialTheme.colorScheme.secondary
                                             )
                                         }
                                         "COMPLETED" -> {
@@ -259,7 +327,7 @@ fun JournalRemindersScreen(
                                                 Icons.Default.CheckCircle,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(14.dp),
-                                                tint = if (isSelected) PureWhite else ForestGreenPrimary
+                                                tint = if (isSelected) PureWhite else MaterialTheme.colorScheme.primary
                                             )
                                         }
                                     }
@@ -276,550 +344,662 @@ fun JournalRemindersScreen(
                         onClick = { showSortDialog = true },
                         modifier = Modifier
                             .size(38.dp)
-                            .background(ForestGreenPrimary.copy(alpha = 0.12f), CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
                             .testTag("journal_customization_sort_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Tune,
                             contentDescription = "Customization & Sort Options",
-                            tint = ForestGreenPrimary,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
 
-            HorizontalDivider(color = SlateGrey200, thickness = 1.dp)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
 
-            // Switch to dedicated Next Expenses portal view when Next Expenses is selected
-            if (selectedTagFilter == "NEXT_EXPENSE") {
-                NextExpensesView(
-                    viewModel = viewModel,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .weight(1f)
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .weight(1f)
-                        .testTag("journal_notes_list"),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    // Top Spotlight on Upcoming Next Expenses in Planner (Navy, Green & Red Arrangement)
-                    if (selectedTagFilter == "ALL") {
-                        item {
-                            Card(
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = DarkNavyBackground),
-                                border = BorderStroke(1.2.dp, DarkNavySurface),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { selectedTagFilter = "NEXT_EXPENSE" }
-                                    .testTag("planner_next_expenses_spotlight_card")
-                            ) {
-                                Row(
+            // Animated transition between Next Expenses portal and Notes/Reminders list
+            AnimatedContent(
+                targetState = selectedTagFilter == "NEXT_EXPENSE",
+                transitionSpec = {
+                    if (animationsEnabled) {
+                        fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                    } else {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    }
+                },
+                label = "journalNextExpensesSwitch",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .weight(1f)
+            ) { isNextExpensesView ->
+                if (isNextExpensesView) {
+                    NextExpensesView(
+                        viewModel = viewModel,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("journal_notes_list"),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        // Top Spotlight on Upcoming Next Expenses in Planner (Live Data)
+                        if (selectedTagFilter == "ALL") {
+                            item {
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = financeColors.heroCardContainer),
+                                    border = BorderStroke(1.2.dp, financeColors.heroCardBorder),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(14.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .clickable { selectedTagFilter = "NEXT_EXPENSE" }
+                                        .testTag("planner_next_expenses_spotlight_card")
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(8.dp)
-                                                    .background(MintAccent, CircleShape)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .background(MintAccent, CircleShape)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "NEXT EXPENSES • $currentMonthUpper",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFF93C5FD)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(4.dp))
                                             Text(
-                                                text = "NEXT EXPENSES • SEPTEMBER",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF93C5FD)
+                                                text = liveNextExpensesPreview,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = PureWhite,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
                                             )
+                                            if (com.example.domain.LocalAppMode.current == com.example.domain.AppMode.LEARNER) {
+                                                Text(
+                                                    text = "Tap to view calendar and upcoming expenses",
+                                                    fontSize = 11.sp,
+                                                    color = Color(0xFF94A3B8)
+                                                )
+                                            }
                                         }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = "Internet Payment • Rent • Water Bill",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = PureWhite
-                                        )
-                                        if (com.example.domain.LocalAppMode.current == com.example.domain.AppMode.LEARNER) {
-                                            Text(
-                                                text = "Tap to view calendar and upcoming expenses",
-                                                fontSize = 11.sp,
-                                                color = Color(0xFF94A3B8)
-                                            )
-                                        }
-                                    }
 
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = "865,000 $currencySymbol",
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = PureWhite
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = Color(0xFF1E3A8A)
-                                        ) {
+                                        Spacer(modifier = Modifier.width(10.dp))
+
+                                        Column(horizontalAlignment = Alignment.End) {
                                             Text(
-                                                text = "View Plans →",
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF93C5FD),
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                text = "${spotlightNumberFormatter.format(liveNextExpensesTotal)} $currencySymbol",
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = PureWhite
                                             )
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = Color(0xFF1E3A8A)
+                                            ) {
+                                                Text(
+                                                    text = if (currentMonthNextExpenses.isEmpty()) "Add Plan →" else "View Plans →",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFF93C5FD),
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
 
-            // Empty state
-            if (filteredNotes.isEmpty()) {
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = SlateGrey50),
-                        border = BorderStroke(1.dp, SlateGrey200),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(36.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    imageVector = if (selectedTagFilter == "COMPLETED") Icons.Default.TaskAlt else Icons.Default.EventNote,
-                                    contentDescription = null,
-                                    tint = SlateGrey400,
-                                    modifier = Modifier.size(36.dp)
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = if (selectedTagFilter == "COMPLETED") "No completed activities yet" else "No entries in this category",
-                                    color = SlateGrey600,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                items(sortedNotes, key = { it.id }) { item ->
-                    val isReminder = item.tag == "REMINDER"
-                    val linkedGoal = goals.find { it.id == item.linkedGoalId }
-
-                    // Countdown calculations: days remaining based on phone local time zone
-                    val daysRemaining = DateCountdownUtil.calculateDaysRemaining(item.dueDateMillis)
-                    val isDueOrOverdue = daysRemaining != null && daysRemaining <= 0
-
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { noteToEdit = item }
-                            .testTag("note_item_${item.id}"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = when {
-                                item.isCompleted -> PaleGreenContainer.copy(alpha = 0.45f)
-                                isReminder -> Color(0xFF1E293B)
-                                isDueOrOverdue -> ClassificationExpenseBg
-                                else -> PureWhite
-                            }
-                        ),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = when {
-                                item.isCompleted -> MintAccent
-                                isReminder -> Color(0xFF334155)
-                                isDueOrOverdue -> ExpenseRed.copy(alpha = 0.5f)
-                                else -> SlateGrey200
-                            }
-                        )
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            // Top Row: Tag Icon + Title + (Countdown / Status Badge)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
+                        // Empty state
+                        if (filteredNotes.isEmpty()) {
+                            item {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, financeColors.cardBorder),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    // Category Tag Icon
                                     Box(
                                         modifier = Modifier
-                                            .size(36.dp)
-                                            .background(
-                                                when {
-                                                    item.isCompleted -> PaleGreenContainer
-                                                    isReminder -> Color(0xFF334155)
-                                                    item.tag == "BOOKMARK" -> NavyLightContainer
-                                                    item.tag == "RULE" -> PaleGreenContainer
-                                                    else -> SlateGrey100
-                                                },
-                                                CircleShape
-                                            ),
+                                            .fillMaxWidth()
+                                            .padding(36.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(
-                                            imageVector = when {
-                                                item.isCompleted -> Icons.Default.CheckCircle
-                                                item.tag == "REMINDER" -> Icons.Default.NotificationsActive
-                                                item.tag == "BOOKMARK" -> Icons.Default.Bookmark
-                                                item.tag == "RULE" -> Icons.Default.Gavel
-                                                else -> Icons.Default.EditNote
-                                            },
-                                            contentDescription = null,
-                                            tint = when {
-                                                item.isCompleted -> DarkGreenContainer
-                                                item.tag == "REMINDER" -> if (isDueOrOverdue) ExpenseRed else WarningAmber
-                                                item.tag == "BOOKMARK" -> NavyPrimary
-                                                item.tag == "RULE" -> ForestGreenPrimary
-                                                else -> SlateGrey700
-                                            },
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.width(10.dp))
-
-                                    Column {
-                                        Text(
-                                            text = item.title,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isReminder) Color.White else SlateGrey900,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = "${item.tag} • ${dateFormat.format(Date(item.timestampMillis))}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (isReminder) Color.White else SlateGrey600,
-                                                fontWeight = if (isReminder) FontWeight.SemiBold else FontWeight.Normal
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Icon(
+                                                imageVector = if (selectedTagFilter == "COMPLETED") Icons.Default.TaskAlt else Icons.AutoMirrored.Filled.EventNote,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(36.dp)
                                             )
-                                            if (item.tag == "RULE" && pinnedRuleId == item.id) {
-                                                Spacer(modifier = Modifier.width(6.dp))
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(
+                                                text = if (selectedTagFilter == "COMPLETED") "No completed activities yet" else "No entries in this category",
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            items(sortedNotes, key = { it.id }) { item ->
+                                val isReminder = item.tag == "REMINDER"
+                                val linkedGoal = goals.find { it.id == item.linkedGoalId }
+
+                                // Countdown calculations: days remaining based on phone local time zone
+                                val daysRemaining = DateCountdownUtil.calculateDaysRemaining(item.dueDateMillis)
+                                val isDueOrOverdue = daysRemaining != null && daysRemaining <= 0
+
+                                val dismissState = rememberSwipeToDismissBoxState(
+                                    confirmValueChange = { dismissValue ->
+                                        if (dismissValue == SwipeToDismissBoxValue.EndToStart) {
+                                            val deletedNote = item
+                                            viewModel.deleteNote(deletedNote)
+                                            coroutineScope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = "Deleted '${deletedNote.title}'",
+                                                    actionLabel = "Undo",
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed) {
+                                                    viewModel.restoreDeletedNote(deletedNote)
+                                                }
+                                            }
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    }
+                                )
+
+                                SwipeToDismissBox(
+                                    state = dismissState,
+                                    enableDismissFromStartToEnd = false,
+                                    enableDismissFromEndToStart = true,
+                                    backgroundContent = {
+                                        val bgColor = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
+                                            ExpenseRed
+                                        } else {
+                                            ExpenseRed.copy(alpha = 0.75f)
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(bgColor)
+                                                .padding(horizontal = 20.dp),
+                                            contentAlignment = Alignment.CenterEnd
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Delete",
+                                                    color = PureWhite,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 13.sp
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Default.DeleteOutline,
+                                                    contentDescription = "Delete",
+                                                    tint = PureWhite
+                                                )
+                                            }
+                                        }
+                                    },
+                                    content = {
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { noteToEdit = item }
+                                        .testTag("note_item_${item.id}"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = when {
+                                            item.isCompleted -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                            isReminder -> Color(0xFF1E293B)
+                                            isDueOrOverdue -> financeColors.expenseContainer
+                                            else -> MaterialTheme.colorScheme.surface
+                                        }
+                                    ),
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = when {
+                                            item.isCompleted -> MintAccent
+                                            isReminder -> Color(0xFF334155)
+                                            isDueOrOverdue -> financeColors.expense.copy(alpha = 0.5f)
+                                            else -> financeColors.cardBorder
+                                        }
+                                    )
+                                ) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        // Top Row: Tag Icon + Title + (Countdown / Status Badge)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                // Category Tag Icon
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .background(
+                                                            when {
+                                                                item.isCompleted -> MaterialTheme.colorScheme.primaryContainer
+                                                                isReminder -> Color(0xFF334155)
+                                                                item.tag == "BOOKMARK" -> MaterialTheme.colorScheme.secondaryContainer
+                                                                item.tag == "RULE" -> MaterialTheme.colorScheme.primaryContainer
+                                                                else -> MaterialTheme.colorScheme.surfaceVariant
+                                                            },
+                                                            CircleShape
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = when {
+                                                            item.isCompleted -> Icons.Default.CheckCircle
+                                                            item.tag == "REMINDER" -> Icons.Default.NotificationsActive
+                                                            item.tag == "BOOKMARK" -> Icons.Default.Bookmark
+                                                            item.tag == "RULE" -> Icons.Default.Gavel
+                                                            else -> Icons.Default.EditNote
+                                                        },
+                                                        contentDescription = null,
+                                                        tint = when {
+                                                            item.isCompleted -> MaterialTheme.colorScheme.onPrimaryContainer
+                                                            item.tag == "REMINDER" -> if (isDueOrOverdue) ExpenseRed else WarningAmber
+                                                            item.tag == "BOOKMARK" -> MaterialTheme.colorScheme.onSecondaryContainer
+                                                            item.tag == "RULE" -> MaterialTheme.colorScheme.onPrimaryContainer
+                                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                        },
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+
+                                                Spacer(modifier = Modifier.width(10.dp))
+
+                                                Column {
+                                                    Text(
+                                                        text = item.title,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isReminder) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(
+                                                            text = "${item.tag} • ${dateFormat.format(Date(item.timestampMillis))}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = if (isReminder) SlateGrey300 else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            fontWeight = if (isReminder) FontWeight.SemiBold else FontWeight.Normal
+                                                        )
+                                                        if (item.tag == "RULE" && pinnedRuleId == item.id) {
+                                                            Spacer(modifier = Modifier.width(6.dp))
+                                                            Surface(
+                                                                shape = RoundedCornerShape(4.dp),
+                                                                color = MaterialTheme.colorScheme.primaryContainer
+                                                            ) {
+                                                                Text(
+                                                                    text = "📌 Pinned",
+                                                                    fontSize = 10.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // Countdown Circled Number of Days (White background, Black when good, Red when due)
+                                            if (isReminder && !item.isCompleted && daysRemaining != null) {
                                                 Surface(
-                                                    shape = RoundedCornerShape(4.dp),
-                                                    color = ForestGreenPrimary.copy(alpha = 0.15f)
+                                                    shape = CircleShape,
+                                                    color = PureWhite,
+                                                    border = BorderStroke(
+                                                        width = 1.5.dp,
+                                                        color = if (isDueOrOverdue) ExpenseRed else MintAccent
+                                                    ),
+                                                    shadowElevation = 2.dp,
+                                                    modifier = Modifier
+                                                        .size(44.dp)
+                                                        .testTag("countdown_circle_${item.id}")
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Column(
+                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                            verticalArrangement = Arrangement.Center
+                                                        ) {
+                                                            Text(
+                                                                text = "${daysRemaining}d",
+                                                                color = if (isDueOrOverdue) ExpenseRed else Color.Black,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                fontSize = 12.sp,
+                                                                lineHeight = 13.sp
+                                                            )
+                                                            Text(
+                                                                text = if (isDueOrOverdue) "DUE" else "LEFT",
+                                                                color = if (isDueOrOverdue) ExpenseRed else Color.Black,
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontSize = 7.5.sp,
+                                                                lineHeight = 8.sp
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            } else if (item.isCompleted) {
+                                                Surface(
+                                                    color = DarkGreenContainer,
+                                                    shape = RoundedCornerShape(6.dp)
                                                 ) {
                                                     Text(
-                                                        text = "📌 Pinned",
-                                                        fontSize = 10.sp,
+                                                        text = "COMPLETED",
+                                                        style = MaterialTheme.typography.labelSmall,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = ForestGreenPrimary,
-                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                        color = PureWhite,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                                     )
                                                 }
                                             }
                                         }
-                                    }
-                                }
 
-                                // Countdown Circled Number of Days (White background, Black when good, Red when due)
-                                if (isReminder && !item.isCompleted && daysRemaining != null) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = PureWhite,
-                                        border = BorderStroke(
-                                            width = 1.5.dp,
-                                            color = if (isDueOrOverdue) ExpenseRed else MintAccent
-                                        ),
-                                        shadowElevation = 2.dp,
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .testTag("countdown_circle_${item.id}")
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Column(
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.Center
+                                        // Always show the user's actual note content
+                                        if (item.content.isNotBlank()) {
+                                            Spacer(modifier = Modifier.height(10.dp))
+                                            Text(
+                                                text = item.content,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = if (isReminder) Color(0xFFCBD5E1) else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+
+                                        // Linked Milestone/Goal Badge if any
+                                        if (linkedGoal != null) {
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = if (isReminder) Color(0xFF334155) else MaterialTheme.colorScheme.secondaryContainer,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+                                                modifier = Modifier.clickable { noteToDetail = item }
                                             ) {
-                                                Text(
-                                                    text = when {
-                                                        daysRemaining > 0 -> "${daysRemaining}d"
-                                                        daysRemaining == 0 -> "0d"
-                                                        else -> "${daysRemaining}d"
-                                                    },
-                                                    color = if (isDueOrOverdue) ExpenseRed else Color.Black,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    fontSize = 12.sp,
-                                                    lineHeight = 13.sp
-                                                )
-                                                Text(
-                                                    text = if (isDueOrOverdue) "DUE" else "LEFT",
-                                                    color = if (isDueOrOverdue) ExpenseRed else Color.Black,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 7.5.sp,
-                                                    lineHeight = 8.sp
-                                                )
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.Flag,
+                                                        contentDescription = null,
+                                                        tint = if (isReminder) Color(0xFF38BDF8) else MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.size(12.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text(
+                                                        text = "Linked Goal: ${linkedGoal.title} (Tap to update progress)",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isReminder) Color.White else MaterialTheme.colorScheme.onSecondaryContainer
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Bottom actions row for Reminders
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        HorizontalDivider(color = if (isReminder) Color(0xFF334155) else MaterialTheme.colorScheme.outlineVariant)
+                                        Spacer(modifier = Modifier.height(8.dp))
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            // Details / Due date / Amount
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                if (item.reminderAmount != null && item.reminderAmount > 0) {
+                                                    Text(
+                                                        text = "Amount: $currencySymbol${String.format(Locale.US, "%,.2f", item.reminderAmount)} (${item.activityType})",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (item.activityType == "INCOME") {
+                                                            if (isReminder) MintAccent else financeColors.positive
+                                                        } else {
+                                                            if (isReminder) ExpenseRedDarkSurface else financeColors.expense
+                                                        }
+                                                    )
+                                                }
+                                                if (item.dueDateMillis != null) {
+                                                    Text(
+                                                        text = "Deadline: ${DateCountdownUtil.formatDeadline(item.dueDateMillis)} (${DateCountdownUtil.formatCountdownLabel(item.dueDateMillis)})",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isReminder) Color.White else if (isDueOrOverdue && !item.isCompleted) financeColors.expense else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                // Complete Action Button (for uncompleted reminders)
+                                                if (isReminder && !item.isCompleted) {
+                                                    Button(
+                                                        onClick = { noteToComplete = item },
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = ForestGreenPrimary,
+                                                            contentColor = PureWhite
+                                                        ),
+                                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                                        modifier = Modifier
+                                                            .height(32.dp)
+                                                            .testTag("complete_reminder_button_${item.id}")
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Default.Check,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(14.dp),
+                                                            tint = PureWhite
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text("Complete", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+                                                    }
+                                                }
+
+                                                // Context menu dropdown trigger
+                                                Box {
+                                                    IconButton(
+                                                        onClick = { noteToContextMenu = item },
+                                                        modifier = Modifier.size(32.dp)
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Default.MoreVert,
+                                                            contentDescription = "Options",
+                                                            tint = if (isReminder) SlateGrey300 else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+
+                                                    DropdownMenu(
+                                                        expanded = noteToContextMenu == item,
+                                                        onDismissRequest = { noteToContextMenu = null }
+                                                    ) {
+                                                        DropdownMenuItem(
+                                                            text = { Text(if (item.tag == "RULE") "Edit Rule" else "Edit Entry") },
+                                                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                                                            onClick = {
+                                                                val target = item
+                                                                noteToContextMenu = null
+                                                                noteToEdit = target
+                                                            },
+                                                            modifier = Modifier.testTag("edit_entry_menu_item_${item.id}")
+                                                        )
+
+                                                        if (item.tag == "RULE") {
+                                                            val isPinned = pinnedRuleId == item.id
+                                                            DropdownMenuItem(
+                                                                text = { Text(if (isPinned) "Unpin Rule" else "Pin Rule") },
+                                                                leadingIcon = {
+                                                                    Icon(
+                                                                        imageVector = if (isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                                                                        contentDescription = null,
+                                                                        tint = if (isPinned) MintAccent else MaterialTheme.colorScheme.primary
+                                                                    )
+                                                                },
+                                                                onClick = {
+                                                                    val target = item
+                                                                    noteToContextMenu = null
+                                                                    if (isPinned) {
+                                                                        viewModel.unpinRule(target.id)
+                                                                    } else {
+                                                                        if (pinnedRuleId != null && pinnedRuleId != target.id) {
+                                                                            ruleToConfirmPin = target
+                                                                        } else {
+                                                                            viewModel.pinRule(target.id)
+                                                                        }
+                                                                    }
+                                                                },
+                                                                modifier = Modifier.testTag("pin_rule_menu_item_${item.id}")
+                                                            )
+
+                                                            DropdownMenuItem(
+                                                                text = { Text("Duplicate") },
+                                                                leadingIcon = {
+                                                                    Icon(Icons.Default.ContentCopy, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                                                },
+                                                                onClick = {
+                                                                    val target = item
+                                                                    noteToContextMenu = null
+                                                                    viewModel.duplicateNote(target)
+                                                                },
+                                                                modifier = Modifier.testTag("duplicate_note_menu_item_${item.id}")
+                                                            )
+                                                        }
+
+                                                        if (linkedGoal != null) {
+                                                            DropdownMenuItem(
+                                                                text = { Text("Update Goal Progress") },
+                                                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                                                                onClick = {
+                                                                    noteToContextMenu = null
+                                                                    noteToDetail = item
+                                                                }
+                                                            )
+                                                        }
+
+                                                        if (!item.isCompleted && isReminder) {
+                                                            DropdownMenuItem(
+                                                                text = { Text("Mark as Complete") },
+                                                                leadingIcon = { Icon(Icons.Default.TaskAlt, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                                                                onClick = {
+                                                                    noteToContextMenu = null
+                                                                    noteToComplete = item
+                                                                }
+                                                            )
+                                                        } else if (item.isCompleted) {
+                                                            DropdownMenuItem(
+                                                                text = { Text("Reopen / Mark Pending") },
+                                                                leadingIcon = { Icon(Icons.Default.Replay, contentDescription = null, tint = financeColors.warning) },
+                                                                onClick = {
+                                                                    noteToContextMenu = null
+                                                                    viewModel.toggleReminderCompleted(item)
+                                                                }
+                                                            )
+                                                        }
+
+                                                        DropdownMenuItem(
+                                                            text = { Text(if (item.tag == "RULE") "Delete Rule" else "Delete Entry", color = financeColors.expense) },
+                                                            leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = financeColors.expense) },
+                                                            onClick = {
+                                                                noteToContextMenu = null
+                                                                noteToDelete = item
+                                                            }
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
-                                } else if (item.isCompleted) {
-                                    Surface(
-                                        color = DarkGreenContainer,
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Text(
-                                            text = "COMPLETED",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = PureWhite,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
+                                }
                                     }
-                                }
-                            }
-
-                            // Content body (factoring in dynamic days left for auto-pay bills)
-                            val displayContent = remember(item, daysRemaining) {
-                                if (item.title.contains("Electric", ignoreCase = true) && daysRemaining != null) {
-                                    val daysStr = if (daysRemaining > 0) "$daysRemaining days left" else "Due today"
-                                    "Autopay scheduled on 28th ($daysStr). Verify kilowatt consumption drop to ensure billing accuracy."
-                                } else {
-                                    item.content
-                                }
-                            }
-
-                            if (displayContent.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = displayContent,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (isReminder) Color(0xFFCBD5E1) else SlateGrey800
                                 )
                             }
+                        }
 
-                            // Linked Milestone/Goal Badge if any
-                            if (linkedGoal != null) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = if (isReminder) Color(0xFF334155) else NavyLightContainer,
-                                    border = BorderStroke(1.dp, NavyAccent.copy(alpha = 0.3f)),
-                                    modifier = Modifier.clickable { noteToDetail = item }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Flag,
-                                            contentDescription = null,
-                                            tint = if (isReminder) Color(0xFF38BDF8) else NavyPrimary,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = "Linked Goal: ${linkedGoal.title} (Tap to update progress)",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isReminder) Color.White else NavyPrimary
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Bottom actions row for Reminders
-                            Spacer(modifier = Modifier.height(12.dp))
-                            HorizontalDivider(color = if (isReminder) Color(0xFF334155) else SlateGrey200)
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // Details / Due date / Amount
-                                Column {
-                                    if (item.reminderAmount != null && item.reminderAmount > 0) {
-                                        Text(
-                                            text = "Amount: $currencySymbol${String.format(Locale.US, "%,.2f", item.reminderAmount)} (${item.activityType})",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (item.activityType == "INCOME") MintAccent else ExpenseRed
-                                        )
-                                    }
-                                    if (item.dueDateMillis != null) {
-                                        Text(
-                                            text = "Deadline: ${DateCountdownUtil.formatDeadline(item.dueDateMillis)} (${DateCountdownUtil.formatCountdownLabel(item.dueDateMillis)})",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isReminder) Color.White else if (isDueOrOverdue && !item.isCompleted) ExpenseRed else SlateGrey600
-                                        )
-                                    }
-                                }
-
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    // Complete Action Button (for uncompleted reminders)
-                                    if (isReminder && !item.isCompleted) {
-                                        Button(
-                                            onClick = { noteToComplete = item },
-                                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                            modifier = Modifier
-                                                .height(32.dp)
-                                                .testTag("complete_reminder_button_${item.id}")
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Check,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(14.dp),
-                                                tint = PureWhite
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Complete", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PureWhite)
-                                        }
-                                    }
-
-                                    // Context menu dropdown trigger
-                                    Box {
-                                        IconButton(
-                                            onClick = { noteToContextMenu = item },
-                                            modifier = Modifier.size(32.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Default.MoreVert,
-                                                contentDescription = "Options",
-                                                tint = SlateGrey600,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-
-                                        DropdownMenu(
-                                            expanded = noteToContextMenu == item,
-                                            onDismissRequest = { noteToContextMenu = null }
-                                        ) {
-                                            DropdownMenuItem(
-                                                text = { Text(if (item.tag == "RULE") "Edit Rule" else "Edit Entry") },
-                                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = ForestGreenPrimary) },
-                                                onClick = {
-                                                    val target = item
-                                                    noteToContextMenu = null
-                                                    noteToEdit = target
-                                                },
-                                                modifier = Modifier.testTag("edit_entry_menu_item_${item.id}")
-                                            )
-
-                                            if (item.tag == "RULE") {
-                                                val isPinned = pinnedRuleId == item.id
-                                                DropdownMenuItem(
-                                                    text = { Text(if (isPinned) "Unpin Rule" else "Pin Rule") },
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            imageVector = if (isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
-                                                            contentDescription = null,
-                                                            tint = if (isPinned) MintAccent else ForestGreenPrimary
-                                                        )
-                                                    },
-                                                    onClick = {
-                                                        val target = item
-                                                        noteToContextMenu = null
-                                                        if (isPinned) {
-                                                            viewModel.unpinRule(target.id)
-                                                        } else {
-                                                            if (pinnedRuleId != null && pinnedRuleId != target.id) {
-                                                                ruleToConfirmPin = target
-                                                            } else {
-                                                                viewModel.pinRule(target.id)
-                                                            }
-                                                        }
-                                                    },
-                                                    modifier = Modifier.testTag("pin_rule_menu_item_${item.id}")
-                                                )
-
-                                                DropdownMenuItem(
-                                                    text = { Text("Duplicate") },
-                                                    leadingIcon = {
-                                                        Icon(Icons.Default.ContentCopy, contentDescription = null, tint = ForestGreenPrimary)
-                                                    },
-                                                    onClick = {
-                                                        val target = item
-                                                        noteToContextMenu = null
-                                                        viewModel.duplicateNote(target)
-                                                    },
-                                                    modifier = Modifier.testTag("duplicate_note_menu_item_${item.id}")
-                                                )
-                                            }
-
-                                            if (linkedGoal != null) {
-                                                DropdownMenuItem(
-                                                    text = { Text("Update Goal Progress") },
-                                                    leadingIcon = { Icon(Icons.Default.TrendingUp, contentDescription = null, tint = ForestGreenPrimary) },
-                                                    onClick = {
-                                                        noteToContextMenu = null
-                                                        noteToDetail = item
-                                                    }
-                                                )
-                                            }
-
-                                            if (!item.isCompleted && isReminder) {
-                                                DropdownMenuItem(
-                                                    text = { Text("Mark as Complete") },
-                                                    leadingIcon = { Icon(Icons.Default.TaskAlt, contentDescription = null, tint = ForestGreenPrimary) },
-                                                    onClick = {
-                                                        noteToContextMenu = null
-                                                        noteToComplete = item
-                                                    }
-                                                )
-                                            } else if (item.isCompleted) {
-                                                DropdownMenuItem(
-                                                    text = { Text("Reopen / Mark Pending") },
-                                                    leadingIcon = { Icon(Icons.Default.Replay, contentDescription = null, tint = WarningAmber) },
-                                                    onClick = {
-                                                        noteToContextMenu = null
-                                                        viewModel.toggleReminderCompleted(item)
-                                                    }
-                                                )
-                                            }
-
-                                            DropdownMenuItem(
-                                                text = { Text(if (item.tag == "RULE") "Delete Rule" else "Delete Entry", color = ExpenseRed) },
-                                                leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = ExpenseRed) },
-                                                onClick = {
-                                                    noteToContextMenu = null
-                                                    viewModel.deleteNote(item)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                        // #GRACED footer
+                        item {
+                            GracedFooter()
                         }
                     }
                 }
             }
-
-            // #GRACED footer
-            item {
-                GracedFooter()
-            }
         }
     }
-}
-}
+
+    // ================= DELETE NOTE CONFIRMATION DIALOG =================
+    if (noteToDelete != null) {
+        val target = noteToDelete!!
+        AlertDialog(
+            onDismissRequest = { noteToDelete = null },
+            title = {
+                Text(
+                    text = if (target.tag == "RULE") "Delete Financial Rule?" else "Delete Entry?",
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Text(
+                    text = "Are you sure you want to permanently delete '${target.title}'?",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteNote(target)
+                        noteToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ExpenseRed,
+                        contentColor = PureWhite
+                    )
+                ) {
+                    Text("Delete", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { noteToDelete = null }) {
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        )
+    }
 
     // ================= COMPLETE REMINDER DIALOG =================
     // Marks activity as done and brings dropdown asking if to be added as Expense or Income
@@ -838,28 +1018,33 @@ fun JournalRemindersScreen(
                 Text(
                     text = "Complete Activity: ${targetNote.title}",
                     fontWeight = FontWeight.Bold,
-                    color = SlateGrey900
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     Text(
                         text = "Great job! This activity will shift immediately to the 'Completed' tab.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = SlateGrey600
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    HorizontalDivider(color = SlateGrey200)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                     Text(
                         text = "Record as Financial Transaction?",
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.labelMedium,
-                        color = SlateGrey900
+                        color = MaterialTheme.colorScheme.onSurface
                     )
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FilterChip(
@@ -870,8 +1055,8 @@ fun JournalRemindersScreen(
                             },
                             label = { Text("Expense (Red)", fontWeight = FontWeight.Bold) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ClassificationExpenseBg,
-                                selectedLabelColor = ClassificationExpenseRed
+                                selectedContainerColor = financeColors.expenseContainer,
+                                selectedLabelColor = financeColors.expense
                             )
                         )
                         FilterChip(
@@ -882,8 +1067,8 @@ fun JournalRemindersScreen(
                             },
                             label = { Text("Income (Blue)", fontWeight = FontWeight.Bold) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ClassificationIncomeBg,
-                                selectedLabelColor = ClassificationIncomeBlue
+                                selectedContainerColor = financeColors.incomeContainer,
+                                selectedLabelColor = financeColors.income
                             )
                         )
                     }
@@ -893,8 +1078,8 @@ fun JournalRemindersScreen(
                         onClick = { recordAsFinance = false },
                         label = { Text("Just Complete (No Financial Entry)") },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = SlateGrey100,
-                            selectedLabelColor = SlateGrey800
+                            selectedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSurface
                         )
                     )
 
@@ -908,7 +1093,7 @@ fun JournalRemindersScreen(
                         )
 
                         if (accounts.isNotEmpty()) {
-                            Text("Associated Account:", style = MaterialTheme.typography.labelSmall, color = SlateGrey600)
+                            Text("Associated Account:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 accounts.forEach { acc ->
                                     Row(
@@ -922,7 +1107,7 @@ fun JournalRemindersScreen(
                                             onClick = { selectedAccountId = acc.id }
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("${acc.name} (${acc.group})", fontSize = 13.sp, color = SlateGrey800)
+                                        Text("${acc.name} (${acc.group})", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                                     }
                                 }
                             }
@@ -952,14 +1137,17 @@ fun JournalRemindersScreen(
                         selectedTagFilter = "COMPLETED"
                         noteToComplete = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestGreenPrimary,
+                        contentColor = PureWhite
+                    )
                 ) {
                     Text("Confirm Complete", color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { noteToComplete = null }) {
-                    Text("Cancel", color = SlateGrey700)
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -977,7 +1165,7 @@ fun JournalRemindersScreen(
                 Text(
                     text = "Update Goal Progress",
                     fontWeight = FontWeight.Bold,
-                    color = SlateGrey900
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             },
             text = {
@@ -985,19 +1173,19 @@ fun JournalRemindersScreen(
                     Text(
                         text = "Reminder: ${targetNote.title}",
                         fontWeight = FontWeight.Bold,
-                        color = SlateGrey800
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     if (linkedGoal != null) {
                         Text(
                             text = "Linked Goal: ${linkedGoal.title}",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = ForestGreenPrimary,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "Current Status: $currencySymbol${String.format(Locale.US, "%,.2f", linkedGoal.currentAmount)} / $currencySymbol${String.format(Locale.US, "%,.2f", linkedGoal.targetAmount)}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = SlateGrey600
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
                         OutlinedTextField(
@@ -1011,7 +1199,7 @@ fun JournalRemindersScreen(
                         Text(
                             text = "This reminder is not yet linked to a specific goal.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = SlateGrey600
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -1026,7 +1214,10 @@ fun JournalRemindersScreen(
                             }
                             noteToDetail = null
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ForestGreenPrimary,
+                            contentColor = PureWhite
+                        )
                     ) {
                         Text("Add Progress", color = PureWhite)
                     }
@@ -1034,7 +1225,7 @@ fun JournalRemindersScreen(
             },
             dismissButton = {
                 TextButton(onClick = { noteToDetail = null }) {
-                    Text("Close", color = SlateGrey700)
+                    Text("Close", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -1050,7 +1241,6 @@ fun JournalRemindersScreen(
         var deadlineDays by remember { mutableStateOf(7) }
         var customDaysStr by remember { mutableStateOf("7") }
         var selectedGoalId by remember { mutableStateOf<Long?>(null) }
-        var nextExpenseGroup by remember { mutableStateOf(com.example.domain.NextExpenseOrganizer.DEFAULT_GROUP) }
 
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
@@ -1064,16 +1254,18 @@ fun JournalRemindersScreen(
                         else -> "Add Journal Item"
                     },
                     fontWeight = FontWeight.Bold,
-                    color = SlateGrey900
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             },
             text = {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     // Tag selector
-                    Text("Type / Classification", style = MaterialTheme.typography.labelSmall, color = SlateGrey700)
+                    Text("Type / Classification", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1094,8 +1286,8 @@ fun JournalRemindersScreen(
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = if (t == "NEXT_EXPENSE") DarkNavyBackground else ForestGreenPrimary,
                                     selectedLabelColor = PureWhite,
-                                    containerColor = SlateGrey100,
-                                    labelColor = SlateGrey700
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             )
                         }
@@ -1119,15 +1311,18 @@ fun JournalRemindersScreen(
 
                     if (selectedTag == "REMINDER") {
                         // Activity classification: Expense vs Income
-                        Text("Financial Category for Reminder:", style = MaterialTheme.typography.labelSmall, color = SlateGrey700)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Financial Category for Reminder:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             FilterChip(
                                 selected = activityType == "EXPENSE",
                                 onClick = { activityType = "EXPENSE" },
                                 label = { Text("Expense (Red)", fontWeight = FontWeight.Bold) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ClassificationExpenseBg,
-                                    selectedLabelColor = ClassificationExpenseRed
+                                    selectedContainerColor = financeColors.expenseContainer,
+                                    selectedLabelColor = financeColors.expense
                                 )
                             )
                             FilterChip(
@@ -1135,8 +1330,8 @@ fun JournalRemindersScreen(
                                 onClick = { activityType = "INCOME" },
                                 label = { Text("Income (Blue)", fontWeight = FontWeight.Bold) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ClassificationIncomeBg,
-                                    selectedLabelColor = ClassificationIncomeBlue
+                                    selectedContainerColor = financeColors.incomeContainer,
+                                    selectedLabelColor = financeColors.income
                                 )
                             )
                         }
@@ -1150,9 +1345,11 @@ fun JournalRemindersScreen(
                         )
 
                         // Deadline selection
-                        Text("Deadline Countdown (Circled Days):", style = MaterialTheme.typography.labelSmall, color = SlateGrey700)
+                        Text("Deadline Countdown (Circled Days):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             listOf(1, 3, 7, 14, 30).forEach { days ->
@@ -1184,7 +1381,7 @@ fun JournalRemindersScreen(
 
                         // Optional Goal linking
                         if (goals.isNotEmpty()) {
-                            Text("Link to Milestone / Goal (Optional):", style = MaterialTheme.typography.labelSmall, color = SlateGrey700)
+                            Text("Link to Milestone / Goal (Optional):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 goals.forEach { g ->
                                     Row(
@@ -1202,45 +1399,9 @@ fun JournalRemindersScreen(
                                             }
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text(g.title, fontSize = 12.sp, color = SlateGrey800)
+                                        Text(g.title, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
                                     }
                                 }
-                            }
-                        }
-                    } else if (selectedTag == "NEXT_EXPENSE") {
-                        OutlinedTextField(
-                            value = amountStr,
-                            onValueChange = { amountStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                            label = { Text("Planned Amount ($baseCurrency)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text("Expense Group", style = MaterialTheme.typography.labelSmall, color = SlateGrey700)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            com.example.domain.NextExpenseOrganizer.PRESET_GROUPS.forEach { groupName ->
-                                val isSelected = nextExpenseGroup.equals(groupName, ignoreCase = true)
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { nextExpenseGroup = groupName },
-                                    label = {
-                                        Text(
-                                            text = groupName,
-                                            fontSize = 11.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = DarkNavyBackground,
-                                        selectedLabelColor = PureWhite,
-                                        containerColor = SlateGrey100,
-                                        labelColor = SlateGrey700
-                                    )
-                                )
                             }
                         }
                     }
@@ -1256,7 +1417,6 @@ fun JournalRemindersScreen(
                                     title = title,
                                     amount = parsedAmt ?: 0.0,
                                     currency = baseCurrency,
-                                    expenseGroup = nextExpenseGroup,
                                     recurrenceType = "MONTHLY",
                                     notes = content
                                 )
@@ -1270,20 +1430,25 @@ fun JournalRemindersScreen(
                                     content = content,
                                     tag = selectedTag,
                                     dueDateMillis = computedDueDate,
-                                    reminderAmount = parsedAmt
+                                    reminderAmount = parsedAmt,
+                                    activityType = activityType,
+                                    linkedGoalId = selectedGoalId
                                 )
                             }
                             showAddDialog = false
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = if (selectedTag == "NEXT_EXPENSE") DarkNavyBackground else ForestGreenPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (selectedTag == "NEXT_EXPENSE") DarkNavyBackground else ForestGreenPrimary,
+                        contentColor = PureWhite
+                    )
                 ) {
                     Text("Save Entry", color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showAddDialog = false }) {
-                    Text("Cancel", color = SlateGrey700)
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -1294,20 +1459,29 @@ fun JournalRemindersScreen(
         AddNextExpenseDialog(
             baseCurrency = baseCurrency,
             onDismiss = { showAddNextExpenseModal = false },
-            onSave = { title, amount, category, subcategory, expenseGroup, recurrenceType, customInterval, dueDateMillis, notes, addToReminders ->
+            onSave = { title, amount, category, subcategory, recurrenceType, customInterval, dueDateMillis, notes, addToReminders ->
                 viewModel.addNextExpense(
                     title = title,
                     amount = amount,
                     currency = baseCurrency,
                     category = category,
                     subcategory = subcategory,
-                    expenseGroup = expenseGroup,
                     recurrenceType = recurrenceType,
                     customIntervalDays = customInterval,
                     nextDueDateMillis = dueDateMillis,
-                    notes = notes,
-                    addToReminders = addToReminders
+                    notes = notes
                 )
+                if (addToReminders) {
+                    viewModel.addNoteOrReminder(
+                        title = "Upcoming: $title",
+                        content = notes.ifBlank {
+                            "Planned upcoming expense of ${CurrencyService.formatDisplayAmount(amount, baseCurrency)}"
+                        },
+                        tag = "REMINDER",
+                        dueDateMillis = dueDateMillis,
+                        reminderAmount = amount
+                    )
+                }
                 showAddNextExpenseModal = false
             }
         )
@@ -1347,14 +1521,14 @@ fun JournalRemindersScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         shape = CircleShape,
-                        color = ForestGreenPrimary.copy(alpha = 0.12f),
+                        color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.size(36.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.Default.Edit,
                                 contentDescription = null,
-                                tint = ForestGreenPrimary,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -1364,7 +1538,7 @@ fun JournalRemindersScreen(
                         text = "Edit ${editTag.lowercase().replaceFirstChar { it.uppercase() }}",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = SlateGrey900
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             },
@@ -1376,7 +1550,7 @@ fun JournalRemindersScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // Type selector
-                    Text("Type / Classification:", style = MaterialTheme.typography.labelSmall, color = SlateGrey700)
+                    Text("Type / Classification:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1431,10 +1605,10 @@ fun JournalRemindersScreen(
                         val isTargetPinned = pinnedRuleId == target.id
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (isTargetPinned) PaleGreenContainer.copy(alpha = 0.6f) else SlateGrey100,
+                            color = if (isTargetPinned) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceVariant,
                             border = BorderStroke(
                                 width = 1.dp,
-                                color = if (isTargetPinned) ForestGreenPrimary else SlateGrey300
+                                color = if (isTargetPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1463,7 +1637,7 @@ fun JournalRemindersScreen(
                                     Icon(
                                         imageVector = if (isTargetPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
                                         contentDescription = null,
-                                        tint = if (isTargetPinned) ForestGreenPrimary else SlateGrey600,
+                                        tint = if (isTargetPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
@@ -1472,7 +1646,7 @@ fun JournalRemindersScreen(
                                             text = if (isTargetPinned) "📌 Pinned to Planner" else "Pin to Planner Header",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (isTargetPinned) DarkGreenContainer else SlateGrey900
+                                            color = if (isTargetPinned) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
                                             text = if (isTargetPinned)
@@ -1480,7 +1654,7 @@ fun JournalRemindersScreen(
                                             else
                                                 "Tap to display this rule as your header principle",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = if (isTargetPinned) ForestGreenPrimary else SlateGrey600
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -1488,7 +1662,7 @@ fun JournalRemindersScreen(
                                     text = if (isTargetPinned) "Unpin Rule" else "Pin Rule",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
-                                    color = if (isTargetPinned) ExpenseRed else ForestGreenPrimary
+                                    color = if (isTargetPinned) financeColors.expense else MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -1496,15 +1670,18 @@ fun JournalRemindersScreen(
 
                     if (editTag == "REMINDER") {
                         // Expense vs Income
-                        Text("Financial Category for Reminder:", style = MaterialTheme.typography.labelSmall, color = SlateGrey700)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Financial Category for Reminder:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             FilterChip(
                                 selected = editActivityType == "EXPENSE",
                                 onClick = { editActivityType = "EXPENSE" },
                                 label = { Text("Expense (Red)", fontWeight = FontWeight.Bold) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ClassificationExpenseBg,
-                                    selectedLabelColor = ClassificationExpenseRed
+                                    selectedContainerColor = financeColors.expenseContainer,
+                                    selectedLabelColor = financeColors.expense
                                 )
                             )
                             FilterChip(
@@ -1512,8 +1689,8 @@ fun JournalRemindersScreen(
                                 onClick = { editActivityType = "INCOME" },
                                 label = { Text("Income (Blue)", fontWeight = FontWeight.Bold) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ClassificationIncomeBg,
-                                    selectedLabelColor = ClassificationIncomeBlue
+                                    selectedContainerColor = financeColors.incomeContainer,
+                                    selectedLabelColor = financeColors.income
                                 )
                             )
                         }
@@ -1529,9 +1706,11 @@ fun JournalRemindersScreen(
                         )
 
                         // Deadline selection
-                        Text("Deadline Countdown (Circled Days):", style = MaterialTheme.typography.labelSmall, color = SlateGrey700)
+                        Text("Deadline Countdown (Circled Days):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             listOf(1, 3, 7, 14, 30).forEach { days ->
@@ -1563,7 +1742,7 @@ fun JournalRemindersScreen(
 
                         // Optional Goal linking
                         if (goals.isNotEmpty()) {
-                            Text("Link to Milestone / Goal (Optional):", style = MaterialTheme.typography.labelSmall, color = SlateGrey700)
+                            Text("Link to Milestone / Goal (Optional):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 goals.forEach { g ->
                                     Row(
@@ -1581,7 +1760,7 @@ fun JournalRemindersScreen(
                                             }
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text(g.title, fontSize = 12.sp, color = SlateGrey800)
+                                        Text(g.title, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
                                     }
                                 }
                             }
@@ -1611,7 +1790,10 @@ fun JournalRemindersScreen(
                             noteToEdit = null
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestGreenPrimary,
+                        contentColor = PureWhite
+                    ),
                     modifier = Modifier.testTag("save_edit_note_button")
                 ) {
                     Text("Save Changes", color = PureWhite, fontWeight = FontWeight.Bold)
@@ -1619,7 +1801,7 @@ fun JournalRemindersScreen(
             },
             dismissButton = {
                 TextButton(onClick = { noteToEdit = null }) {
-                    Text("Cancel", color = SlateGrey700)
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -1637,13 +1819,13 @@ fun JournalRemindersScreen(
                 Text(
                     text = "Replace pinned rule?",
                     fontWeight = FontWeight.Bold,
-                    color = SlateGrey900
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             },
             text = {
                 Text(
                     text = "The currently pinned rule (“$currentTitle”) will be replaced with “${targetToPin.title}” on the Planner header.",
-                    color = SlateGrey700,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
                 )
             },
@@ -1653,14 +1835,17 @@ fun JournalRemindersScreen(
                         viewModel.pinRule(targetToPin.id)
                         ruleToConfirmPin = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestGreenPrimary,
+                        contentColor = PureWhite
+                    )
                 ) {
                     Text("Pin This Rule", color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { ruleToConfirmPin = null }) {
-                    Text("Cancel", color = SlateGrey600)
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )

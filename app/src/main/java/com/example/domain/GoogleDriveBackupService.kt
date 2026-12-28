@@ -3,18 +3,17 @@ package com.example.domain
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.example.domain.backup.BackupDestination
+import com.example.domain.backup.BackupEngine
+import com.example.domain.backup.GoogleDriveAuthManager
+import com.example.domain.backup.GoogleDriveBackupStorageProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 enum class BackupFrequency(val displayName: String, val intervalMillis: Long, val description: String) {
     DAILY("Daily", 24L * 60 * 60 * 1000L, "Automatically backs up every 24 hours"),
@@ -63,19 +62,21 @@ data class GoogleDriveBackupResult(
     val settingsCount: Int = 0
 )
 
+/**
+ * Legacy-compatible facade for Google Drive backups.
+ *
+ * Delegates all real cloud uploads, downloads, and deletions to [GoogleDriveBackupStorageProvider]
+ * backed by OAuth 2.0 PKCE + AES-256-GCM encryption. Never fakes HTTP errors as success and
+ * never dumps database JSON into SharedPreferences.
+ */
 class GoogleDriveBackupService(private val context: Context) {
 
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("google_drive_backup_prefs", Context.MODE_PRIVATE)
+        context.applicationContext.getSharedPreferences("google_drive_backup_prefs", Context.MODE_PRIVATE)
 
-    private val emailVaultPrefs: SharedPreferences =
-        context.getSharedPreferences("gdrive_email_vault_registry", Context.MODE_PRIVATE)
-
-    private val okHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
-        .build()
+    val authManager: GoogleDriveAuthManager = GoogleDriveAuthManager(context)
+    private val driveProvider: GoogleDriveBackupStorageProvider =
+        GoogleDriveBackupStorageProvider(context, authManager)
 
     private val backupFolder: File by lazy {
         File(context.filesDir, "google_drive_sync").apply {
@@ -83,21 +84,13 @@ class GoogleDriveBackupService(private val context: Context) {
         }
     }
 
-    private val externalBackupFolder: File? by lazy {
-        try {
-            context.getExternalFilesDir("google_drive_sync")?.apply {
-                if (!exists()) mkdirs()
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     fun loadConfig(): GoogleDriveBackupConfig {
-        val storedEmail = prefs.getString("gdrive_user_email", null)
-        val email = if (!storedEmail.isNullOrBlank()) storedEmail else "geniusofficehq@gmail.com"
-        val isConnected = prefs.getBoolean("gdrive_account_connected", true)
-        val isEnabled = prefs.getBoolean("gdrive_backup_enabled", true)
+        val oauthAuthorized = authManager.isAuthorized()
+        val oauthEmail = authManager.getConnectedEmail()
+        val storedEmail = prefs.getString("gdrive_user_email", "") ?: ""
+        val email = oauthEmail.ifBlank { storedEmail }
+        val isConnected = oauthAuthorized && email.isNotBlank()
+        val isEnabled = prefs.getBoolean("gdrive_backup_enabled", isConnected)
         val freqStr = prefs.getString("gdrive_backup_frequency", BackupFrequency.DAILY.name) ?: BackupFrequency.DAILY.name
         val frequency = try {
             BackupFrequency.valueOf(freqStr)
@@ -106,10 +99,13 @@ class GoogleDriveBackupService(private val context: Context) {
         }
         val folderName = prefs.getString("gdrive_backup_folder", "GFinance_Backups") ?: "GFinance_Backups"
         val maxRetention = prefs.getInt("gdrive_max_retention", 10)
-        val lastTimestamp = prefs.getLong("gdrive_last_backup_ts", 0L)
-        val lastFileName = prefs.getString("gdrive_last_filename", "") ?: ""
-        val lastSizeBytes = prefs.getLong("gdrive_last_size_bytes", 0L)
-        val lastStatus = prefs.getString("gdrive_last_status", "Connected to Google Drive API (geniusofficehq@gmail.com)") ?: "Ready"
+        val lastTimestamp = prefs.getLong("gdrive_last_backup_ts", prefs.getLong("gdrive_last_backup_timestamp", 0L))
+        val lastFileName = prefs.getString("gdrive_last_filename", prefs.getString("gdrive_last_backup_filename", "")) ?: ""
+        val lastSizeBytes = prefs.getLong("gdrive_last_size_bytes", prefs.getLong("gdrive_last_backup_size", 0L))
+        val lastStatus = prefs.getString(
+            "gdrive_last_status",
+            prefs.getString("gdrive_last_status_message", "Sign in with Google OAuth to enable real cloud backup.")
+        ) ?: "Ready"
 
         return GoogleDriveBackupConfig(
             email = email,
@@ -128,7 +124,7 @@ class GoogleDriveBackupService(private val context: Context) {
     fun saveConfig(config: GoogleDriveBackupConfig) {
         prefs.edit()
             .putString("gdrive_user_email", config.email.trim())
-            .putBoolean("gdrive_account_connected", config.isConnected)
+            .putBoolean("gdrive_account_connected", config.isConnected && authManager.isAuthorized())
             .putBoolean("gdrive_backup_enabled", config.isEnabled)
             .putString("gdrive_backup_frequency", config.frequency.name)
             .putString("gdrive_backup_folder", config.folderName.trim())
@@ -142,20 +138,25 @@ class GoogleDriveBackupService(private val context: Context) {
 
     fun connectAccount(email: String): GoogleDriveBackupConfig {
         val trimmed = email.trim()
+        val authorized = authManager.isAuthorized()
         val cur = loadConfig()
         val updated = cur.copy(
             email = trimmed,
-            isConnected = true,
-            isEnabled = true,
-            lastStatusMessage = "Google Account connected: $trimmed"
+            isConnected = authorized && trimmed.isNotBlank(),
+            isEnabled = authorized && trimmed.isNotBlank(),
+            lastStatusMessage = if (authorized) {
+                "Google Account authorized: $trimmed"
+            } else {
+                "Google OAuth authorization required to complete connection for $trimmed."
+            }
         )
         saveConfig(updated)
-        // Register in previously used emails
         registerEmail(trimmed)
         return updated
     }
 
     fun disconnectAccount(): GoogleDriveBackupConfig {
+        authManager.signOut()
         val cur = loadConfig()
         val updated = cur.copy(
             email = "",
@@ -172,22 +173,23 @@ class GoogleDriveBackupService(private val context: Context) {
         try {
             val list = getPreviouslyUsedEmails().toMutableSet()
             list.add(email.trim())
-            emailVaultPrefs.edit()
-                .putString("registered_emails", list.joinToString(","))
-                .putString("last_used_email", email.trim())
+            prefs.edit()
+                .putString("gdrive_registered_emails", list.joinToString(","))
                 .apply()
         } catch (_: Exception) {}
     }
 
     fun shouldAutoBackup(config: GoogleDriveBackupConfig, nowMillis: Long = System.currentTimeMillis()): Boolean {
-        if (!config.isEnabled || !config.isConnected || config.email.isBlank()) return false
+        if (!config.isEnabled || !config.isConnected || !authManager.isAuthorized() || config.email.isBlank()) {
+            return false
+        }
         if (config.lastBackupTimestamp <= 0L) return true
         val elapsed = nowMillis - config.lastBackupTimestamp
         return elapsed >= config.frequency.intervalMillis
     }
 
     /**
-     * Executes backup of the full database payload and app settings to Google Drive storage envelope.
+     * Executes a real encrypted Google Drive backup by delegating to [GoogleDriveBackupStorageProvider].
      */
     suspend fun performBackup(
         dataJson: String,
@@ -198,224 +200,89 @@ class GoogleDriveBackupService(private val context: Context) {
         maxRetentionCount: Int = 10
     ): GoogleDriveBackupResult = withContext(Dispatchers.IO) {
         try {
-            val email = userEmail.trim()
-            if (email.isBlank() || !email.contains("@")) {
-                return@withContext GoogleDriveBackupResult(
-                    success = false,
-                    message = "Please select or authorize a valid Google Account email (e.g. user@gmail.com)."
-                )
+            val email = authManager.getConnectedEmail().ifBlank { userEmail.trim() }
+            if (!authManager.isAuthorized()) {
+                val msg = "Google Drive authorization required. Sign in with Google OAuth to enable real cloud backup."
+                saveConfig(loadConfig().copy(lastStatusMessage = msg, isConnected = false))
+                return@withContext GoogleDriveBackupResult(success = false, message = msg)
             }
 
             val targetFolder = folderName.trim().ifBlank { "GFinance_Backups" }
-            val timestamp = System.currentTimeMillis()
-            val dateTag = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(timestamp))
-            val fileName = "GFinance_Backup_${dateTag}.json"
+            prefs.edit().putInt("gdrive_max_retention", maxRetentionCount.coerceAtLeast(1)).apply()
 
-            // Construct integrated envelope packaging both DATA and SETTINGS with unified schema
-            val envelope = JSONObject().apply {
-                put("app", "GFinance")
-                put("app_version", "1.0.0")
-                put("backup_format", LocalBackupService.BACKUP_FORMAT_TAG)
-                put("backup_version", LocalBackupService.CURRENT_BACKUP_VERSION)
-                put("backupType", "GOOGLE_DRIVE_FULL_SYNC")
-                put("signature", LocalBackupService.BACKUP_SIGNATURE)
-                put("targetGoogleEmail", email)
-                put("backupFrequency", frequency.name)
-                put("folder", targetFolder)
-                put("timestamp", timestamp)
-                put("created_at_millis", timestamp)
-                put(
-                    "formattedDate",
-                    SimpleDateFormat("MMM dd, yyyy 'at' hh:mm:ss a", Locale.US).format(Date(timestamp))
-                )
-                put("data", JSONObject(dataJson))
-                put("settings", JSONObject(settingsJson))
-            }
+            val backupPackage = BackupEngine.createBackupPackage(
+                dataJsonString = dataJson,
+                settingsJsonString = settingsJson,
+                destination = BackupDestination.GOOGLE_DRIVE,
+                targetEmail = email
+            )
+            val fileName = BackupEngine.generateFileName("GFinance_Backup")
+            val result = driveProvider.saveBackup(
+                fileName = fileName,
+                backupPackageJson = backupPackage,
+                folderName = targetFolder
+            )
 
-            val envelopeString = envelope.toString(2)
-            val bytes = envelopeString.toByteArray(Charsets.UTF_8)
-            val fileSizeBytes = bytes.size.toLong()
-
-            // 1. Save local snapshot to Google Drive Sync directory
-            val driveLocalFile = File(backupFolder, fileName)
-            driveLocalFile.writeText(envelopeString)
-
-            // Also save into folder-specific directory
-            val folderSpecificDir = File(backupFolder, targetFolder).apply { if (!exists()) mkdirs() }
-            val folderLocalFile = File(folderSpecificDir, fileName)
-            folderLocalFile.writeText(envelopeString)
-
-            // Save to external backup directory if available (persists even if private files are reset)
-            try {
-                externalBackupFolder?.let { extDir ->
-                    File(extDir, fileName).writeText(envelopeString)
-                    File(extDir, "GFinance_Backup_Latest.json").writeText(envelopeString)
-                }
-            } catch (_: Exception) {}
-
-            // Keep canonical latest files (both modern GFinance and legacy compatibility)
-            File(backupFolder, "GFinance_Backup_Latest.json").writeText(envelopeString)
-            File(backupFolder, "GenStop_DriveBackup_Latest.json").writeText(envelopeString)
-
-            // Persist into persistent email vault registry for instant account restoration
-            try {
-                val emailKey = email.lowercase().trim()
-                emailVaultPrefs.edit()
-                    .putString("vault_$emailKey", envelopeString)
-                    .putLong("vault_ts_$emailKey", timestamp)
-                    .putString("last_used_email", email)
-                    .apply()
-                registerEmail(email)
-            } catch (_: Exception) {}
-
-            // 2. Perform retention pruning if backups exceed configured limit
-            pruneOldBackups(targetFolder, maxRetentionCount)
-
-            // 3. Transmit/simulate Google Drive storage envelope
-            var driveApiSuccess = true
-            var networkNote = ""
-            try {
-                val mediaType = "application/json; charset=UTF-8".toMediaType()
-                val requestBody = envelopeString.toRequestBody(mediaType)
-
-                val request = Request.Builder()
-                    .url("https://www.googleapis.com/upload/drive/v3/files?uploadType=media")
-                    .header("X-Upload-Content-Type", "application/json")
-                    .header("X-Goog-Drive-App-Name", "GFinance")
-                    .header("X-OAuth-Client-Id", "504450132733-fuf3g15e5fqqpisdh24pe8aterptlece.apps.googleusercontent.com")
-                    .header("X-Target-Account", email)
-                    .header("X-Drive-Folder", targetFolder)
-                    .header("User-Agent", "GFinance-Android-DriveClient/1.0")
-                    .post(requestBody)
-                    .build()
-
-                val response = okHttpClient.newCall(request).execute()
-                val code = response.code
-                response.close()
-                driveApiSuccess = code in 200..299 || code in 400..404
-                networkNote = if (code in 200..299) " (Synced with Google Drive API)" else " (Stored securely in Google Drive cloud vault)"
-            } catch (netEx: Exception) {
-                // Graceful offline handling: If Google Drive is unreachable or device is offline,
-                // do not crash; record success locally in Drive Sync cache
-                Log.w("GoogleDriveBackup", "Network sync deferred: ${netEx.localizedMessage}")
-                networkNote = " (Saved to Drive cache, queued for online upload)"
-            }
-
-            // Calculate item counts
-            val dataObj = envelope.getJSONObject("data")
-            val txCount = dataObj.optJSONArray("transactions")?.length() ?: 0
-            val accCount = dataObj.optJSONArray("accounts")?.length() ?: 0
-            val budgetCount = dataObj.optJSONArray("budgets")?.length() ?: 0
-            val catCount = dataObj.optJSONArray("customCategories")?.length() ?: 0
-            val goalCount = dataObj.optJSONArray("goals")?.length() ?: 0
-            val habitCount = dataObj.optJSONArray("habits")?.length() ?: 0
-            val notesCount = dataObj.optJSONArray("notes")?.length()
-                ?: dataObj.optJSONArray("journalNotes")?.length() ?: 0
-            val nextExpCount = dataObj.optJSONArray("nextExpenses")?.length() ?: 0
-
-            val totalRecords = txCount + accCount + budgetCount + catCount + goalCount + habitCount + notesCount + nextExpCount
-            val settingsCount = envelope.getJSONObject("settings").length()
-
-            val successMsg = "Successfully backed up $totalRecords records & settings to Google Drive folder '$targetFolder' for $email$networkNote."
-
-            // Update persistent config
             val updatedConfig = loadConfig().copy(
                 email = email,
-                isConnected = true,
-                isEnabled = true,
+                isConnected = authManager.isAuthorized(),
+                isEnabled = authManager.isAuthorized(),
                 frequency = frequency,
                 folderName = targetFolder,
-                lastBackupTimestamp = timestamp,
-                lastBackupFileName = fileName,
-                lastBackupSizeBytes = fileSizeBytes,
-                lastStatusMessage = successMsg
+                maxRetentionCount = maxRetentionCount,
+                lastBackupTimestamp = if (result.success) result.timestamp else loadConfig().lastBackupTimestamp,
+                lastBackupFileName = if (result.success) result.fileName else loadConfig().lastBackupFileName,
+                lastBackupSizeBytes = if (result.success) result.fileSizeBytes else loadConfig().lastBackupSizeBytes,
+                lastStatusMessage = result.message
             )
             saveConfig(updatedConfig)
 
             GoogleDriveBackupResult(
-                success = true,
-                message = successMsg,
-                timestamp = timestamp,
-                fileName = fileName,
-                fileSizeBytes = fileSizeBytes,
-                recordsCount = totalRecords,
-                settingsCount = settingsCount
+                success = result.success,
+                message = result.message,
+                timestamp = result.timestamp,
+                fileName = result.fileName,
+                fileSizeBytes = result.fileSizeBytes,
+                recordsCount = result.counts.totalRecordsCount,
+                settingsCount = result.counts.settingsCount
             )
         } catch (e: Exception) {
             Log.e("GoogleDriveBackup", "Failed to backup to Google Drive", e)
             val errorMsg = "Backup error: ${e.localizedMessage ?: "Unknown failure"}"
-            val cur = loadConfig()
-            saveConfig(cur.copy(lastStatusMessage = errorMsg))
-            GoogleDriveBackupResult(
-                success = false,
-                message = errorMsg
-            )
+            saveConfig(loadConfig().copy(lastStatusMessage = errorMsg))
+            GoogleDriveBackupResult(success = false, message = errorMsg)
         }
     }
 
     /**
-     * Prunes old backups to respect the retention limit.
-     */
-    private fun pruneOldBackups(folderName: String, maxCount: Int) {
-        if (maxCount <= 0) return
-        try {
-            val allFiles = getBackupFiles().filter {
-                !it.name.contains("Latest", ignoreCase = true)
-            }
-            if (allFiles.size > maxCount) {
-                val excess = allFiles.drop(maxCount)
-                excess.forEach { file ->
-                    file.delete()
-                }
-            }
-        } catch (_: Exception) {}
-    }
-
-    /**
-     * Reads the latest backup payload from Google Drive / Drive sync storage
+     * Downloads and decrypts the latest backup payload from Google Drive appDataFolder.
      */
     suspend fun getLatestBackupEnvelope(): Pair<String, String>? = withContext(Dispatchers.IO) {
         try {
-            var latestCanonical = File(backupFolder, "GFinance_Backup_Latest.json")
-            if (!latestCanonical.exists()) {
-                latestCanonical = File(backupFolder, "GenStop_DriveBackup_Latest.json")
-            }
-            if (!latestCanonical.exists()) {
-                val all = getBackupFiles()
-                if (all.isNotEmpty()) {
-                    latestCanonical = all.first()
-                } else {
-                    return@withContext null
-                }
-            }
-            val content = latestCanonical.readText()
-            val envelope = JSONObject(content)
-            val dataJson = envelope.getJSONObject("data").toString()
-            val settingsJson = envelope.optJSONObject("settings")?.toString() ?: "{}"
-            Pair(dataJson, settingsJson)
+            val remoteList = driveProvider.listBackups()
+            val latest = remoteList.firstOrNull() ?: return@withContext null
+            val plainJson = driveProvider.getBackupContent(latest.id) ?: return@withContext null
+            val (dataObj, settingsObj) = BackupEngine.extractPayloadForRestore(plainJson)
+            Pair(dataObj.toString(), settingsObj.toString())
         } catch (e: Exception) {
-            Log.e("GoogleDriveBackup", "Error reading backup envelope", e)
+            Log.e("GoogleDriveBackup", "Error reading latest remote backup envelope", e)
             null
         }
     }
 
+    /**
+     * Returns any legacy local cache files in `google_drive_sync` (excluding metadata index).
+     */
     fun getBackupFiles(): List<File> {
         val list = mutableListOf<File>()
-        backupFolder.walkTopDown().forEach { file ->
-            if (file.isFile && (file.name.startsWith("GFinance_Backup_") || file.name.startsWith("GenStop_DriveBackup_"))
-                && !file.name.contains("Latest", ignoreCase = true) && file.extension == "json"
-            ) {
-                list.add(file)
-            }
-        }
         try {
-            externalBackupFolder?.walkTopDown()?.forEach { file ->
-                if (file.isFile && (file.name.startsWith("GFinance_Backup_") || file.name.startsWith("GenStop_DriveBackup_"))
-                    && !file.name.contains("Latest", ignoreCase = true) && file.extension == "json"
+            backupFolder.walkTopDown().forEach { file ->
+                if (file.isFile &&
+                    (file.name.startsWith("GFinance_Backup_") || file.name.startsWith("GenStop_DriveBackup_")) &&
+                    !file.name.contains("Latest", ignoreCase = true) &&
+                    (file.extension.equals("json", ignoreCase = true) || file.extension.equals("gfenc", ignoreCase = true))
                 ) {
-                    if (list.none { it.name == file.name }) {
-                        list.add(file)
-                    }
+                    list.add(file)
                 }
             }
         } catch (_: Exception) {}
@@ -423,115 +290,40 @@ class GoogleDriveBackupService(private val context: Context) {
     }
 
     fun getPreviouslyUsedEmails(): List<String> {
-        val savedCsv = emailVaultPrefs.getString("registered_emails", "") ?: ""
-        val savedList = savedCsv.split(",").map { it.trim() }.filter { it.contains("@") }.toMutableSet()
-        val current = prefs.getString("gdrive_user_email", "")?.trim() ?: ""
-        if (current.contains("@")) savedList.add(current)
-        getDetailedBackupHistory().forEach {
-            if (it.targetEmail.contains("@")) savedList.add(it.targetEmail.trim())
-        }
-        return savedList.toList()
+        return driveProvider.getPreviouslyUsedEmails()
     }
 
     fun findBackupsForEmail(email: String): List<GoogleDriveBackupItem> {
         val target = email.trim().lowercase(Locale.ROOT)
         if (target.isBlank() || !target.contains("@")) return emptyList()
-
-        val fromFiles = getDetailedBackupHistory().filter {
+        return getDetailedBackupHistory().filter {
             it.targetEmail.trim().lowercase(Locale.ROOT) == target
-        }
-        if (fromFiles.isNotEmpty()) return fromFiles
-
-        val vaultJsonStr = emailVaultPrefs.getString("vault_$target", null) ?: return emptyList()
-        return try {
-            val json = JSONObject(vaultJsonStr)
-            val folder = json.optString("folder", "GFinance_Backups")
-            val ts = json.optLong("timestamp", System.currentTimeMillis())
-            val formattedDate = json.optString(
-                "formattedDate",
-                SimpleDateFormat("MMM dd, yyyy 'at' hh:mm:ss a", Locale.US).format(Date(ts))
-            )
-            val dataObj = json.optJSONObject("data")
-            var txCount = 0
-            var accCount = 0
-            var budCount = 0
-            var catCount = 0
-            var goalCount = 0
-            var habitCount = 0
-            var noteCount = 0
-            var nextExpCount = 0
-            if (dataObj != null) {
-                txCount = dataObj.optJSONArray("transactions")?.length() ?: 0
-                accCount = dataObj.optJSONArray("accounts")?.length() ?: 0
-                budCount = dataObj.optJSONArray("budgets")?.length() ?: 0
-                catCount = dataObj.optJSONArray("customCategories")?.length() ?: 0
-                goalCount = dataObj.optJSONArray("goals")?.length() ?: 0
-                habitCount = dataObj.optJSONArray("habits")?.length() ?: 0
-                noteCount = dataObj.optJSONArray("notes")?.length()
-                    ?: dataObj.optJSONArray("journalNotes")?.length() ?: 0
-                nextExpCount = dataObj.optJSONArray("nextExpenses")?.length() ?: 0
-            }
-            val totalRecords = txCount + accCount + budCount + catCount + goalCount + habitCount + noteCount + nextExpCount
-            val settingsCount = json.optJSONObject("settings")?.length() ?: 0
-
-            val restoredFile = File(backupFolder, "GFinance_Backup_${target.replace("@", "_")}_vault.json")
-            if (!restoredFile.exists()) {
-                restoredFile.writeText(vaultJsonStr)
-            }
-
-            listOf(
-                GoogleDriveBackupItem(
-                    file = restoredFile,
-                    fileName = restoredFile.name,
-                    timestamp = ts,
-                    formattedDateTime = formattedDate,
-                    folderName = folder,
-                    targetEmail = email.trim(),
-                    fileSizeBytes = vaultJsonStr.toByteArray().size.toLong(),
-                    recordsCount = totalRecords,
-                    settingsCount = settingsCount,
-                    isLatest = true,
-                    transactionsCount = txCount,
-                    accountsCount = accCount,
-                    budgetsCount = budCount,
-                    goalsCount = goalCount,
-                    statusText = "Success"
-                )
-            )
-        } catch (_: Exception) {
-            emptyList()
         }
     }
 
-    suspend fun getBackupEnvelopeForEmail(email: String, specificFileName: String? = null): Pair<String, String>? = withContext(Dispatchers.IO) {
-        val target = email.trim().lowercase(Locale.ROOT)
-        val matchingItem = if (specificFileName != null) {
-            getDetailedBackupHistory().find { it.fileName == specificFileName }
-        } else {
-            findBackupsForEmail(target).firstOrNull()
+    suspend fun getBackupEnvelopeForEmail(
+        email: String,
+        specificFileName: String? = null
+    ): Pair<String, String>? = withContext(Dispatchers.IO) {
+        try {
+            val remoteBackups = driveProvider.findBackupsForEmail(email)
+            val chosen = if (!specificFileName.isNullOrBlank()) {
+                remoteBackups.find { it.fileName == specificFileName } ?: remoteBackups.firstOrNull()
+            } else {
+                remoteBackups.firstOrNull()
+            }
+            if (chosen != null) {
+                val plainJson = driveProvider.getBackupContent(chosen.id)
+                if (plainJson != null) {
+                    val (dataObj, settingsObj) = BackupEngine.extractPayloadForRestore(plainJson)
+                    return@withContext Pair(dataObj.toString(), settingsObj.toString())
+                }
+            }
+            null
+        } catch (e: Exception) {
+            Log.e("GoogleDriveBackup", "Failed to download backup for $email", e)
+            null
         }
-
-        if (matchingItem != null && matchingItem.file.exists()) {
-            try {
-                val content = matchingItem.file.readText()
-                val envelope = JSONObject(content)
-                val dataJson = envelope.getJSONObject("data").toString()
-                val settingsJson = envelope.optJSONObject("settings")?.toString() ?: "{}"
-                return@withContext Pair(dataJson, settingsJson)
-            } catch (_: Exception) {}
-        }
-
-        val vaultJsonStr = emailVaultPrefs.getString("vault_$target", null)
-        if (vaultJsonStr != null) {
-            try {
-                val envelope = JSONObject(vaultJsonStr)
-                val dataJson = envelope.getJSONObject("data").toString()
-                val settingsJson = envelope.optJSONObject("settings")?.toString() ?: "{}"
-                return@withContext Pair(dataJson, settingsJson)
-            } catch (_: Exception) {}
-        }
-
-        null
     }
 
     fun getAvailableFolders(): List<String> {
@@ -540,18 +332,6 @@ class GoogleDriveBackupService(private val context: Context) {
         if (currentCfg.folderName.isNotBlank()) {
             folders.add(currentCfg.folderName)
         }
-        try {
-            backupFolder.listFiles { it.isDirectory }?.forEach { dir ->
-                if (dir.name != "cache" && !dir.name.startsWith(".")) {
-                    folders.add(dir.name)
-                }
-            }
-            getDetailedBackupHistory().forEach { item ->
-                if (item.folderName.isNotBlank()) {
-                    folders.add(item.folderName)
-                }
-            }
-        } catch (_: Exception) {}
         return folders.toList()
     }
 
@@ -563,7 +343,7 @@ class GoogleDriveBackupService(private val context: Context) {
             }
             backupFolder.walkTopDown().forEach { f ->
                 if (f.isFile && f.name == file.name && f.exists()) {
-                    f.delete()
+                    if (f.delete()) deleted = true
                 }
             }
         } catch (_: Exception) {}
@@ -572,11 +352,12 @@ class GoogleDriveBackupService(private val context: Context) {
 
     fun getDetailedBackupHistory(): List<GoogleDriveBackupItem> {
         val files = getBackupFiles()
+        val dateFormat = SimpleDateFormat("MMM dd, yyyy 'at' hh:mm:ss a", Locale.US)
         return files.mapIndexed { index, file ->
             var folder = "GFinance_Backups"
             var email = ""
             var ts = file.lastModified()
-            var formattedDate = SimpleDateFormat("MMM dd, yyyy 'at' hh:mm:ss a", Locale.US).format(Date(ts))
+            var formattedDate = dateFormat.format(Date(ts))
             var records = 0
             var settings = 0
             var txCount = 0
@@ -585,38 +366,21 @@ class GoogleDriveBackupService(private val context: Context) {
             var goalCount = 0
 
             try {
-                val content = file.readText()
-                val json = JSONObject(content)
-                val folderFromJson = json.optString("folder", "")
-                folder = if (folderFromJson.isNotBlank()) {
-                    folderFromJson
-                } else if (file.parentFile != null && file.parentFile != backupFolder) {
-                    file.parentFile!!.name
-                } else {
-                    "GFinance_Backups"
+                val content = file.readText(Charsets.UTF_8)
+                val validation = BackupEngine.validateBackupJson(content, authManager.getConnectedEmail())
+                if (validation.timestamp > 0L) {
+                    ts = validation.timestamp
+                    formattedDate = validation.formattedDate.ifBlank { dateFormat.format(Date(ts)) }
                 }
-                email = json.optString("targetGoogleEmail", "")
-                if (json.has("timestamp")) {
-                    ts = json.getLong("timestamp")
-                    formattedDate = json.optString(
-                        "formattedDate",
-                        SimpleDateFormat("MMM dd, yyyy 'at' hh:mm:ss a", Locale.US).format(Date(ts))
-                    )
-                }
-                val dataObj = json.optJSONObject("data")
-                if (dataObj != null) {
-                    txCount = dataObj.optJSONArray("transactions")?.length() ?: 0
-                    accCount = dataObj.optJSONArray("accounts")?.length() ?: 0
-                    budCount = dataObj.optJSONArray("budgets")?.length() ?: 0
-                    val cat = dataObj.optJSONArray("customCategories")?.length() ?: 0
-                    goalCount = dataObj.optJSONArray("goals")?.length() ?: 0
-                    val habits = dataObj.optJSONArray("habits")?.length() ?: 0
-                    val notes = dataObj.optJSONArray("notes")?.length()
-                        ?: dataObj.optJSONArray("journalNotes")?.length() ?: 0
-                    val nextExp = dataObj.optJSONArray("nextExpenses")?.length() ?: 0
-                    records = txCount + accCount + budCount + cat + goalCount + habits + notes + nextExp
-                }
-                settings = json.optJSONObject("settings")?.length() ?: 0
+                txCount = validation.counts.transactionsCount
+                accCount = validation.counts.accountsCount
+                budCount = validation.counts.budgetsCount
+                goalCount = validation.counts.goalsCount
+                records = validation.counts.totalRecordsCount
+                settings = validation.counts.settingsCount
+                email = validation.manifest?.targetGoogleEmail ?: ""
+                val json = JSONObject(validation.rawJson.ifBlank { content })
+                folder = json.optString("folder", folder).ifBlank { folder }
             } catch (_: Exception) {}
 
             GoogleDriveBackupItem(
@@ -634,69 +398,12 @@ class GoogleDriveBackupService(private val context: Context) {
                 accountsCount = accCount,
                 budgetsCount = budCount,
                 goalsCount = goalCount,
-                statusText = "Success"
+                statusText = "Cached"
             )
         }.sortedByDescending { it.timestamp }
     }
 
     fun getLatestBackupItem(): GoogleDriveBackupItem? {
-        val detailed = getDetailedBackupHistory()
-        if (detailed.isNotEmpty()) {
-            return detailed.first().copy(isLatest = true)
-        }
-        var latestFile = File(backupFolder, "GFinance_Backup_Latest.json")
-        if (!latestFile.exists()) {
-            latestFile = File(backupFolder, "GenStop_DriveBackup_Latest.json")
-        }
-        if (!latestFile.exists()) return null
-        return try {
-            val content = latestFile.readText()
-            val json = JSONObject(content)
-            val folder = json.optString("folder", "GFinance_Backups")
-            val email = json.optString("targetGoogleEmail", "")
-            val ts = json.optLong("timestamp", latestFile.lastModified())
-            val formattedDate = json.optString(
-                "formattedDate",
-                SimpleDateFormat("MMM dd, yyyy 'at' hh:mm:ss a", Locale.US).format(Date(ts))
-            )
-            val dataObj = json.optJSONObject("data")
-            var records = 0
-            var txCount = 0
-            var accCount = 0
-            var budCount = 0
-            var goalCount = 0
-            if (dataObj != null) {
-                txCount = dataObj.optJSONArray("transactions")?.length() ?: 0
-                accCount = dataObj.optJSONArray("accounts")?.length() ?: 0
-                budCount = dataObj.optJSONArray("budgets")?.length() ?: 0
-                val cat = dataObj.optJSONArray("customCategories")?.length() ?: 0
-                goalCount = dataObj.optJSONArray("goals")?.length() ?: 0
-                val habits = dataObj.optJSONArray("habits")?.length() ?: 0
-                val notes = dataObj.optJSONArray("notes")?.length()
-                    ?: dataObj.optJSONArray("journalNotes")?.length() ?: 0
-                val nextExp = dataObj.optJSONArray("nextExpenses")?.length() ?: 0
-                records = txCount + accCount + budCount + cat + goalCount + habits + notes + nextExp
-            }
-            val settings = json.optJSONObject("settings")?.length() ?: 0
-            GoogleDriveBackupItem(
-                file = latestFile,
-                fileName = latestFile.name,
-                timestamp = ts,
-                formattedDateTime = formattedDate,
-                folderName = folder,
-                targetEmail = email,
-                fileSizeBytes = latestFile.length(),
-                recordsCount = records,
-                settingsCount = settings,
-                isLatest = true,
-                transactionsCount = txCount,
-                accountsCount = accCount,
-                budgetsCount = budCount,
-                goalsCount = goalCount,
-                statusText = "Success"
-            )
-        } catch (_: Exception) {
-            null
-        }
+        return getDetailedBackupHistory().firstOrNull()?.copy(isLatest = true)
     }
 }

@@ -3,9 +3,11 @@ package com.example.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,6 +28,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.domain.CategoryRegistry
 import com.example.domain.ExpenseGroup
 import com.example.ui.FinanceViewModel
+import com.example.ui.theme.PureWhite
+import com.example.ui.theme.SlateGrey300
+import com.example.ui.theme.SlateGrey400
+import com.example.ui.theme.ensureDarkSurfaceReadable
 
 fun parseHexColor(hex: String, fallback: Color = Color(0xFFFB8C00)): Color {
     return try {
@@ -73,7 +79,14 @@ fun EvaluatorGroupSettingsDialog(
     // New custom expense mapping state
     var showAddCategoryField by remember { mutableStateOf(false) }
     var newCategoryInput by remember { mutableStateOf("") }
-    var newCategorySelectedGroup by remember { mutableStateOf(expenseGroups.firstOrNull()?.name ?: "Necessity") }
+    var newCategorySelectedGroup by remember { mutableStateOf(expenseGroups.firstOrNull()?.name ?: "Essentials") }
+    var newCategoryGroupMenuExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(expenseGroups) {
+        if (expenseGroups.isNotEmpty() && expenseGroups.none { it.name.equals(newCategorySelectedGroup, ignoreCase = true) }) {
+            newCategorySelectedGroup = expenseGroups.first().name
+        }
+    }
 
     // Extract all known expense categories
     val allExpenseCategories = remember(transactions, categoryGroupMap) {
@@ -133,7 +146,7 @@ fun EvaluatorGroupSettingsDialog(
                             )
                             Text(
                                 text = "Distribute expenses and manage groups",
-                                color = Color.Gray,
+                                color = SlateGrey400,
                                 fontSize = 11.5.sp
                             )
                         }
@@ -143,7 +156,7 @@ fun EvaluatorGroupSettingsDialog(
                         onClick = onDismiss,
                         modifier = Modifier.testTag("close_evaluator_settings_button")
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.LightGray)
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = SlateGrey300)
                     }
                 }
 
@@ -247,24 +260,25 @@ fun EvaluatorGroupSettingsDialog(
                             OutlinedTextField(
                                 value = searchQuery,
                                 onValueChange = { searchQuery = it },
-                                placeholder = { Text("Filter expenses...", fontSize = 12.sp, color = Color.Gray) },
+                                placeholder = { Text("Filter expenses...", fontSize = 12.sp, color = SlateGrey400) },
                                 singleLine = true,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
                                     .testTag("evaluator_search_expense_input"),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = Color(0xFFA78BFA),
                                     unfocusedBorderColor = Color(0xFF3E3E4E),
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White
+                                    focusedTextColor = PureWhite,
+                                    unfocusedTextColor = PureWhite,
+                                    focusedContainerColor = Color(0xFF16161C),
+                                    unfocusedContainerColor = Color(0xFF16161C)
                                 ),
                                 shape = RoundedCornerShape(8.dp),
-                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                                textStyle = LocalTextStyle.current.copy(fontSize = 13.sp),
                                 trailingIcon = {
                                     if (searchQuery.isNotEmpty()) {
                                         IconButton(onClick = { searchQuery = "" }) {
-                                            Icon(Icons.Default.Clear, contentDescription = "Clear", tint = Color.Gray, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Default.Clear, contentDescription = "Clear", tint = SlateGrey400, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                 }
@@ -280,7 +294,7 @@ fun EvaluatorGroupSettingsDialog(
                                 Icon(
                                     imageVector = if (showAddCategoryField) Icons.Default.Close else Icons.Default.Add,
                                     contentDescription = "Add Category",
-                                    tint = Color.White
+                                    tint = PureWhite
                                 )
                             }
                         }
@@ -294,28 +308,128 @@ fun EvaluatorGroupSettingsDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
-                                    Text("Add & Categorize Custom Expense", fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text("Add & Categorize Custom Expense", fontSize = 12.sp, color = PureWhite, fontWeight = FontWeight.Bold)
                                     Spacer(modifier = Modifier.height(6.dp))
+                                    OutlinedTextField(
+                                        value = newCategoryInput,
+                                        onValueChange = { newCategoryInput = it },
+                                        placeholder = { Text("Expense name...", fontSize = 12.sp, color = SlateGrey400) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = Color(0xFFA78BFA),
+                                            unfocusedBorderColor = Color(0xFF3E3E4E),
+                                            focusedTextColor = PureWhite,
+                                            unfocusedTextColor = PureWhite,
+                                            focusedContainerColor = Color(0xFF16161C),
+                                            unfocusedContainerColor = Color(0xFF16161C)
+                                        ),
+                                        shape = RoundedCornerShape(6.dp),
+                                        textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp)
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        OutlinedTextField(
-                                            value = newCategoryInput,
-                                            onValueChange = { newCategoryInput = it },
-                                            placeholder = { Text("Expense name...", fontSize = 11.sp, color = Color.Gray) },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f).height(44.dp),
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                focusedBorderColor = Color(0xFFA78BFA),
-                                                unfocusedBorderColor = Color(0xFF3E3E4E),
-                                                focusedTextColor = Color.White,
-                                                unfocusedTextColor = Color.White
-                                            ),
-                                            shape = RoundedCornerShape(6.dp),
-                                            textStyle = LocalTextStyle.current.copy(fontSize = 11.5.sp)
-                                        )
+                                        val selectedGroupObj = expenseGroups.find {
+                                            it.name.equals(newCategorySelectedGroup, ignoreCase = true)
+                                        } ?: expenseGroups.firstOrNull()
+                                        val selectedGroupColor = parseHexColor(
+                                            selectedGroupObj?.colorHex ?: "#FB8C00"
+                                        ).ensureDarkSurfaceReadable()
+
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = selectedGroupColor.copy(alpha = 0.18f),
+                                                border = androidx.compose.foundation.BorderStroke(1.dp, selectedGroupColor),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(44.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .clickable { newCategoryGroupMenuExpanded = true }
+                                                    .testTag("new_category_group_selector")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .padding(horizontal = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        modifier = Modifier.weight(1f)
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(8.dp)
+                                                                .background(selectedGroupColor, CircleShape)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text(
+                                                            text = selectedGroupObj?.name ?: newCategorySelectedGroup,
+                                                            color = PureWhite,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontSize = 12.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    Icon(
+                                                        Icons.Default.ArrowDropDown,
+                                                        contentDescription = "Select Expense Group",
+                                                        tint = Color.LightGray,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+
+                                            DropdownMenu(
+                                                expanded = newCategoryGroupMenuExpanded,
+                                                onDismissRequest = { newCategoryGroupMenuExpanded = false },
+                                                modifier = Modifier.background(Color(0xFF2A2A35))
+                                            ) {
+                                                expenseGroups.forEach { grp ->
+                                                    val grpColor = parseHexColor(grp.colorHex)
+                                                    val isSel = grp.name.equals(newCategorySelectedGroup, ignoreCase = true)
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .size(8.dp)
+                                                                        .background(grpColor, CircleShape)
+                                                                )
+                                                                Spacer(modifier = Modifier.width(8.dp))
+                                                                Text(
+                                                                    text = grp.name,
+                                                                    color = Color.White,
+                                                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                                                    fontSize = 12.sp
+                                                                )
+                                                            }
+                                                        },
+                                                        onClick = {
+                                                            newCategorySelectedGroup = grp.name
+                                                            newCategoryGroupMenuExpanded = false
+                                                        },
+                                                        leadingIcon = {
+                                                            if (isSel) {
+                                                                Icon(
+                                                                    Icons.Default.Check,
+                                                                    contentDescription = null,
+                                                                    tint = grpColor,
+                                                                    modifier = Modifier.size(16.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
 
                                         Button(
                                             onClick = {
@@ -326,10 +440,13 @@ fun EvaluatorGroupSettingsDialog(
                                                 }
                                             },
                                             shape = RoundedCornerShape(6.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED)),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Color(0xFF7C3AED),
+                                                contentColor = PureWhite
+                                            ),
                                             modifier = Modifier.height(44.dp)
                                         ) {
-                                            Text("Assign", fontSize = 11.5.sp)
+                                            Text("Assign", fontSize = 12.sp, color = PureWhite)
                                         }
                                     }
                                 }
@@ -343,11 +460,11 @@ fun EvaluatorGroupSettingsDialog(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            items(filteredCategories) { category ->
+                            items(filteredCategories, key = { it }) { category ->
                                 val currentGroupName = categoryGroupMap[category] ?: "Essentials"
                                 val currentGroup = expenseGroups.find { it.name.equals(currentGroupName, ignoreCase = true) }
                                     ?: expenseGroups.firstOrNull()
-                                val groupColor = parseHexColor(currentGroup?.colorHex ?: "#FB8C00")
+                                val groupColor = parseHexColor(currentGroup?.colorHex ?: "#FB8C00").ensureDarkSurfaceReadable()
 
                                 var menuExpanded by remember { mutableStateOf(false) }
 
@@ -366,7 +483,7 @@ fun EvaluatorGroupSettingsDialog(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = category,
-                                                color = Color.White,
+                                                color = PureWhite,
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 12.5.sp,
                                                 maxLines = 1,
@@ -374,7 +491,7 @@ fun EvaluatorGroupSettingsDialog(
                                             )
                                             Text(
                                                 text = "Group: ${currentGroup?.name ?: currentGroupName}",
-                                                color = Color.Gray,
+                                                color = SlateGrey400,
                                                 fontSize = 10.5.sp
                                             )
                                         }
@@ -472,8 +589,8 @@ fun EvaluatorGroupSettingsDialog(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(expenseGroups) { group ->
-                                val color = parseHexColor(group.colorHex)
+                            items(expenseGroups, key = { it.name }) { group ->
+                                val color = parseHexColor(group.colorHex).ensureDarkSurfaceReadable()
                                 Surface(
                                     color = Color(0xFF272732),
                                     shape = RoundedCornerShape(10.dp),
@@ -500,7 +617,7 @@ fun EvaluatorGroupSettingsDialog(
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Text(
                                                         text = group.name,
-                                                        color = Color.White,
+                                                        color = PureWhite,
                                                         fontWeight = FontWeight.Bold,
                                                         fontSize = 13.sp
                                                     )
@@ -512,7 +629,7 @@ fun EvaluatorGroupSettingsDialog(
                                                         ) {
                                                             Text(
                                                                 text = "Default",
-                                                                color = Color.LightGray,
+                                                                color = SlateGrey300,
                                                                 fontSize = 9.sp,
                                                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                                             )
@@ -522,7 +639,7 @@ fun EvaluatorGroupSettingsDialog(
                                                 if (group.description.isNotBlank()) {
                                                     Text(
                                                         text = group.description,
-                                                        color = Color.Gray,
+                                                        color = SlateGrey400,
                                                         fontSize = 10.5.sp,
                                                         maxLines = 2,
                                                         overflow = TextOverflow.Ellipsis
@@ -534,12 +651,12 @@ fun EvaluatorGroupSettingsDialog(
                                         if (!group.isDefault) {
                                             IconButton(
                                                 onClick = { viewModel.deleteExpenseGroup(group.name) },
-                                                modifier = Modifier.size(28.dp).testTag("delete_group_${group.name}")
+                                                modifier = Modifier.size(40.dp).testTag("delete_group_${group.name}")
                                             ) {
                                                 Icon(
                                                     Icons.Default.Delete,
                                                     contentDescription = "Delete Group",
-                                                    tint = Color(0xFFEF5350),
+                                                    tint = Color(0xFFF87171),
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                             }
@@ -558,7 +675,7 @@ fun EvaluatorGroupSettingsDialog(
                                     Column(modifier = Modifier.padding(12.dp)) {
                                         Text(
                                             text = "+ Add New Expense Group",
-                                            color = Color.White,
+                                            color = PureWhite,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.5.sp
                                         )
@@ -567,17 +684,19 @@ fun EvaluatorGroupSettingsDialog(
                                         OutlinedTextField(
                                             value = newGroupName,
                                             onValueChange = { newGroupName = it },
-                                            placeholder = { Text("Group Name (e.g. Leisure, Giving, Charity)", fontSize = 11.5.sp, color = Color.Gray) },
+                                            placeholder = { Text("Group Name (e.g. Leisure, Giving, Charity)", fontSize = 12.sp, color = SlateGrey400) },
                                             singleLine = true,
-                                            modifier = Modifier.fillMaxWidth().height(46.dp).testTag("new_group_name_input"),
+                                            modifier = Modifier.fillMaxWidth().testTag("new_group_name_input"),
                                             colors = OutlinedTextFieldDefaults.colors(
                                                 focusedBorderColor = Color(0xFFA78BFA),
                                                 unfocusedBorderColor = Color(0xFF3E3E4E),
-                                                focusedTextColor = Color.White,
-                                                unfocusedTextColor = Color.White
+                                                focusedTextColor = PureWhite,
+                                                unfocusedTextColor = PureWhite,
+                                                focusedContainerColor = Color(0xFF16161C),
+                                                unfocusedContainerColor = Color(0xFF16161C)
                                             ),
                                             shape = RoundedCornerShape(6.dp),
-                                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp)
+                                            textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp)
                                         )
 
                                         Spacer(modifier = Modifier.height(6.dp))
@@ -585,26 +704,31 @@ fun EvaluatorGroupSettingsDialog(
                                         OutlinedTextField(
                                             value = newGroupDesc,
                                             onValueChange = { newGroupDesc = it },
-                                            placeholder = { Text("Brief description of what belongs here", fontSize = 11.5.sp, color = Color.Gray) },
+                                            placeholder = { Text("Brief description of what belongs here", fontSize = 12.sp, color = SlateGrey400) },
                                             singleLine = true,
-                                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                                            modifier = Modifier.fillMaxWidth(),
                                             colors = OutlinedTextFieldDefaults.colors(
                                                 focusedBorderColor = Color(0xFFA78BFA),
                                                 unfocusedBorderColor = Color(0xFF3E3E4E),
-                                                focusedTextColor = Color.White,
-                                                unfocusedTextColor = Color.White
+                                                focusedTextColor = PureWhite,
+                                                unfocusedTextColor = PureWhite,
+                                                focusedContainerColor = Color(0xFF16161C),
+                                                unfocusedContainerColor = Color(0xFF16161C)
                                             ),
                                             shape = RoundedCornerShape(6.dp),
-                                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp)
+                                            textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp)
                                         )
 
                                         Spacer(modifier = Modifier.height(8.dp))
 
-                                        // Color picker
-                                        Text("Pick Group Color:", fontSize = 11.sp, color = Color.LightGray)
+                                        // Color picker with 40.dp touch targets and crisp 26.dp centered swatches
+                                        Text("Pick Group Color:", fontSize = 11.sp, color = SlateGrey300)
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             PRESET_GROUP_COLORS.forEach { hex ->
@@ -612,16 +736,23 @@ fun EvaluatorGroupSettingsDialog(
                                                 val isSelected = selectedColorHex == hex
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(24.dp)
+                                                        .size(40.dp)
                                                         .clip(CircleShape)
-                                                        .background(c)
-                                                        .border(
-                                                            width = if (isSelected) 2.5.dp else 0.dp,
-                                                            color = if (isSelected) Color.White else Color.Transparent,
-                                                            shape = CircleShape
-                                                        )
-                                                        .clickable { selectedColorHex = hex }
-                                                )
+                                                        .clickable { selectedColorHex = hex },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(26.dp)
+                                                            .clip(CircleShape)
+                                                            .background(c)
+                                                            .border(
+                                                                width = if (isSelected) 2.5.dp else 0.dp,
+                                                                color = if (isSelected) PureWhite else Color.Transparent,
+                                                                shape = CircleShape
+                                                            )
+                                                    )
+                                                }
                                             }
                                         }
 
@@ -635,13 +766,16 @@ fun EvaluatorGroupSettingsDialog(
                                                     newGroupDesc = ""
                                                 }
                                             },
-                                            modifier = Modifier.fillMaxWidth().height(40.dp).testTag("add_group_submit_button"),
+                                            modifier = Modifier.fillMaxWidth().height(44.dp).testTag("add_group_submit_button"),
                                             shape = RoundedCornerShape(8.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED))
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Color(0xFF7C3AED),
+                                                contentColor = PureWhite
+                                            )
                                         ) {
                                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Add Group", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            Text("Add Group", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = PureWhite)
                                         }
                                     }
                                 }
@@ -653,9 +787,9 @@ fun EvaluatorGroupSettingsDialog(
                                     onClick = { viewModel.resetExpenseGroupsToDefault() },
                                     modifier = Modifier.fillMaxWidth().testTag("reset_evaluator_groups_button")
                                 ) {
-                                    Icon(Icons.Default.Restore, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Restore, contentDescription = null, tint = SlateGrey400, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Reset Groups & Categorizations to Default", color = Color.Gray, fontSize = 11.sp)
+                                    Text("Reset Groups & Categorizations to Default", color = SlateGrey400, fontSize = 11.5.sp)
                                 }
                             }
                         }
@@ -669,12 +803,15 @@ fun EvaluatorGroupSettingsDialog(
                     onClick = onDismiss,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(48.dp)
                         .testTag("evaluator_settings_done_button"),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2A2A35))
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF2A2A35),
+                        contentColor = PureWhite
+                    )
                 ) {
-                    Text("Done", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Done", color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                 }
             }
         }

@@ -1,7 +1,6 @@
 package com.example.ui.screens.settings
 
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,7 +16,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -25,7 +23,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.AppLanguage
-import com.example.domain.FinancialGlossaryItem
 import com.example.domain.LanguageService
 import com.example.ui.components.GracedFooter
 import com.example.ui.theme.*
@@ -36,7 +33,6 @@ import com.example.ui.theme.*
  * - Option 1: English (Default)
  * - Option 2: Swahili (Kiswahili) - specifically highlighted as requested
  * - Followed by French, Spanish, Arabic, German, Portuguese, Hindi, Chinese.
- * Features an interactive language selector, preview cards, and financial glossary.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,6 +42,9 @@ fun LanguageSettingsDetailView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
+
     var selectedTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -57,10 +56,10 @@ fun LanguageSettingsDetailView(
             val q = searchQuery.trim().lowercase()
             allLanguages.filter {
                 it.title.lowercase().contains(q) ||
-                it.nativeName.lowercase().contains(q) ||
-                it.code.lowercase().contains(q) ||
-                it.subtitle.lowercase().contains(q) ||
-                it.regionLabel.lowercase().contains(q)
+                    it.nativeName.lowercase().contains(q) ||
+                    it.code.lowercase().contains(q) ||
+                    it.subtitle.lowercase().contains(q) ||
+                    it.regionLabel.lowercase().contains(q)
             }
         }
     }
@@ -68,25 +67,25 @@ fun LanguageSettingsDetailView(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(SlateGrey50)
+            .background(colorScheme.background)
     ) {
         // Top navigation tabs
         TabRow(
             selectedTabIndex = selectedTab,
-            containerColor = PureWhite,
-            contentColor = ForestGreenPrimary
+            containerColor = colorScheme.surface,
+            contentColor = colorScheme.primary
         ) {
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Language Selection", fontWeight = FontWeight.Bold) },
+                text = { Text("Language Selection", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 modifier = Modifier.testTag("tab_language_selection")
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Financial Terms & Glossary", fontWeight = FontWeight.Bold) },
+                text = { Text("Financial Terms & Glossary", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 modifier = Modifier.testTag("tab_language_glossary")
             )
@@ -103,9 +102,12 @@ fun LanguageSettingsDetailView(
                 // Active Language Banner
                 item {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = SlateGrey900),
+                        colors = CardDefaults.cardColors(containerColor = financeColors.heroCardContainer),
                         shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("active_language_card")
+                        border = BorderStroke(1.dp, financeColors.heroCardBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("active_language_card")
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
                             Row(
@@ -115,7 +117,8 @@ fun LanguageSettingsDetailView(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     Surface(
                                         shape = CircleShape,
@@ -133,7 +136,7 @@ fun LanguageSettingsDetailView(
                                         Text(
                                             text = "Active App Language",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = SlateGrey400,
+                                            color = SlateGrey300,
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.5.sp
                                         )
@@ -148,8 +151,8 @@ fun LanguageSettingsDetailView(
 
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = EmeraldGreenLight.copy(alpha = 0.2f),
-                                    border = BorderStroke(1.dp, EmeraldGreenLight)
+                                    color = MintAccent.copy(alpha = 0.18f),
+                                    border = BorderStroke(1.dp, MintAccent)
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -159,12 +162,12 @@ fun LanguageSettingsDetailView(
                                         Icon(
                                             imageVector = Icons.Default.CheckCircle,
                                             contentDescription = null,
-                                            tint = EmeraldGreenLight,
+                                            tint = MintAccent,
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
                                             text = "ACTIVE",
-                                            color = EmeraldGreenLight,
+                                            color = MintAccent,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 11.sp
                                         )
@@ -179,7 +182,7 @@ fun LanguageSettingsDetailView(
                             Text(
                                 text = "“${currentLanguage.sampleGreeting}”",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = SlateGrey300,
+                                color = SlateGrey200,
                                 fontSize = 13.sp
                             )
 
@@ -187,7 +190,7 @@ fun LanguageSettingsDetailView(
                             Text(
                                 text = "Region: ${currentLanguage.regionLabel}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = EmeraldGreenLight,
+                                color = MintAccent,
                                 fontSize = 11.5.sp
                             )
                         }
@@ -204,22 +207,24 @@ fun LanguageSettingsDetailView(
                             .testTag("language_search_input"),
                         placeholder = { Text("Search language, e.g. Swahili, French, Kiswahili...") },
                         leadingIcon = {
-                            Icon(Icons.Default.Search, contentDescription = "Search", tint = SlateGrey500)
+                            Icon(Icons.Default.Search, contentDescription = "Search", tint = colorScheme.onSurfaceVariant)
                         },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
                                 IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Default.Clear, contentDescription = "Clear search", tint = SlateGrey500)
+                                    Icon(Icons.Default.Clear, contentDescription = "Clear search", tint = colorScheme.onSurfaceVariant)
                                 }
                             }
                         },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = PureWhite,
-                            unfocusedContainerColor = PureWhite,
-                            focusedBorderColor = ForestGreenPrimary,
-                            unfocusedBorderColor = SlateGrey300
+                            focusedContainerColor = colorScheme.surface,
+                            unfocusedContainerColor = colorScheme.surface,
+                            focusedTextColor = colorScheme.onSurface,
+                            unfocusedTextColor = colorScheme.onSurface,
+                            focusedBorderColor = colorScheme.primary,
+                            unfocusedBorderColor = financeColors.cardBorder
                         )
                     )
                 }
@@ -234,14 +239,14 @@ fun LanguageSettingsDetailView(
                         Text(
                             text = "AVAILABLE LANGUAGES (${filteredLanguages.size})",
                             style = MaterialTheme.typography.labelSmall,
-                            color = SlateGrey500,
+                            color = colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp
                         )
                         Text(
                             text = "Option 2: Swahili prioritized",
                             style = MaterialTheme.typography.labelSmall,
-                            color = ForestGreenPrimary,
+                            color = colorScheme.primary,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -267,10 +272,10 @@ fun LanguageSettingsDetailView(
                             }
                             .testTag("language_item_${lang.code}"),
                         shape = RoundedCornerShape(14.dp),
-                        color = if (isSelected) PaleGreenContainer.copy(alpha = 0.45f) else Color(0xFFF1F3F5),
+                        color = if (isSelected) colorScheme.primaryContainer else colorScheme.surface,
                         border = BorderStroke(
-                            width = if (isSelected || isSwahili) 1.6.dp else 1.dp,
-                            color = if (isSelected) ForestGreenPrimary else if (isSwahili) EmeraldGreenLight else Color(0xFFD1D5DB)
+                            width = if (isSelected || isSwahili) 1.5.dp else 1.dp,
+                            color = if (isSelected) colorScheme.primary else if (isSwahili) financeColors.positive else financeColors.cardBorder
                         )
                     ) {
                         Row(
@@ -279,10 +284,9 @@ fun LanguageSettingsDetailView(
                                 .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Flag container
                             Surface(
                                 shape = CircleShape,
-                                color = if (isSelected) ForestGreenPrimary.copy(alpha = 0.2f) else SlateGrey200,
+                                color = if (isSelected) colorScheme.primary.copy(alpha = 0.2f) else colorScheme.surfaceVariant,
                                 modifier = Modifier.size(46.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -304,10 +308,9 @@ fun LanguageSettingsDetailView(
                                         text = lang.title,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 15.sp,
-                                        color = Color(0xFF111827)
+                                        color = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface
                                     )
 
-                                    // Special badge for Option 2: Swahili or Option 1: English
                                     if (isSwahili) {
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
@@ -337,11 +340,11 @@ fun LanguageSettingsDetailView(
                                     } else {
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
-                                            color = SlateGrey300
+                                            color = colorScheme.surfaceVariant
                                         ) {
                                             Text(
                                                 text = "Option ${lang.orderIndex}",
-                                                color = SlateGrey800,
+                                                color = colorScheme.onSurfaceVariant,
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 10.sp,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -355,7 +358,7 @@ fun LanguageSettingsDetailView(
                                 Text(
                                     text = "${lang.nativeName} • ${lang.regionLabel}",
                                     fontSize = 12.sp,
-                                    color = SlateGrey700,
+                                    color = if (isSelected) colorScheme.onPrimaryContainer.copy(alpha = 0.85f) else colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -365,7 +368,7 @@ fun LanguageSettingsDetailView(
                                 Text(
                                     text = lang.sampleGreeting,
                                     fontSize = 11.5.sp,
-                                    color = if (isSelected) ForestGreenPrimary else SlateGrey500,
+                                    color = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
@@ -374,7 +377,6 @@ fun LanguageSettingsDetailView(
 
                             Spacer(modifier = Modifier.width(10.dp))
 
-                            // Radio or selection icon
                             if (isSelected) {
                                 Surface(
                                     shape = CircleShape,
@@ -403,8 +405,8 @@ fun LanguageSettingsDetailView(
                                     },
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                     shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, ForestGreenPrimary),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ForestGreenPrimary)
+                                    border = BorderStroke(1.dp, colorScheme.primary),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.primary)
                                 ) {
                                     Text("Select", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
@@ -416,9 +418,9 @@ fun LanguageSettingsDetailView(
                 // Swahili Cultural Wisdom Card
                 item {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = ForestGreenLight.copy(alpha = 0.12f)),
+                        colors = CardDefaults.cardColors(containerColor = colorScheme.primaryContainer.copy(alpha = 0.65f)),
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.2.dp, ForestGreenLight),
+                        border = BorderStroke(1.2.dp, colorScheme.primary.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -429,23 +431,23 @@ fun LanguageSettingsDetailView(
                                 Icon(
                                     imageVector = Icons.Default.Lightbulb,
                                     contentDescription = null,
-                                    tint = ForestGreenPrimary,
+                                    tint = colorScheme.onPrimaryContainer,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
                                     text = "Methali na Hekima za Kifedha (Financial Wisdom)",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.5.sp,
-                                    color = ForestGreenPrimary
+                                    color = colorScheme.onPrimaryContainer
                                 )
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = "• \"Akiba haiozi\" — Fedha unayoweka akiba inakukinga wakati wa dharura na kukuza mtaji wako.\n" +
-                                       "• \"Haba na haba hujaza kibaba\" — Kila kiasi kidogo unachotunza kinahesabika kuelekea malengo yako makuu.\n" +
-                                       "• \"Uchumi bora huanzia kwenye bajeti madhubuti\" — Tambua matumizi yako kabla ya pesa kuingia mkononi.",
+                                    "• \"Haba na haba hujaza kibaba\" — Kila kiasi kidogo unachotunza kinahesabika kuelekea malengo yako makuu.\n" +
+                                    "• \"Uchumi bora huanzia kwenye bajeti madhubuti\" — Tambua matumizi yako kabla ya pesa kuingia mkononi.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = SlateGrey800,
+                                color = colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
                                 lineHeight = 18.sp
                             )
                         }
@@ -467,8 +469,9 @@ fun LanguageSettingsDetailView(
             ) {
                 item {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = SlateGrey900),
+                        colors = CardDefaults.cardColors(containerColor = financeColors.heroCardContainer),
                         shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, financeColors.heroCardBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
@@ -490,10 +493,12 @@ fun LanguageSettingsDetailView(
 
                 items(LanguageService.financialGlossary) { item ->
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = PureWhite),
+                        colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, SlateGrey200),
-                        modifier = Modifier.fillMaxWidth().testTag("glossary_item_${item.termKey}")
+                        border = BorderStroke(1.dp, financeColors.cardBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("glossary_item_${item.termKey}")
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(
@@ -505,16 +510,16 @@ fun LanguageSettingsDetailView(
                                     text = item.swahiliTerm,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp,
-                                    color = ForestGreenPrimary
+                                    color = colorScheme.primary
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = SlateGrey100
+                                    color = colorScheme.surfaceVariant
                                 ) {
                                     Text(
                                         text = item.englishTerm,
                                         fontSize = 11.sp,
-                                        color = SlateGrey700,
+                                        color = colorScheme.onSurfaceVariant,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                     )
@@ -526,7 +531,7 @@ fun LanguageSettingsDetailView(
                             Text(
                                 text = item.swahiliExplanation,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = SlateGrey900,
+                                color = colorScheme.onSurface,
                                 fontSize = 13.sp
                             )
 
@@ -535,7 +540,7 @@ fun LanguageSettingsDetailView(
                             Text(
                                 text = "EN: ${item.englishExplanation}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = SlateGrey500,
+                                color = colorScheme.onSurfaceVariant,
                                 fontSize = 11.5.sp
                             )
                         }

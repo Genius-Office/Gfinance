@@ -16,7 +16,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -49,6 +51,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.AccountEntity
 import com.example.domain.CategoryRegistry
 import com.example.domain.WidgetConfig
+import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.*
@@ -99,6 +102,14 @@ fun QuickEntryContent(
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val financeColors = LocalFinanceColors.current
+    val cardBg = MaterialTheme.colorScheme.surface
+    val fieldBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    val borderCol = MaterialTheme.colorScheme.outlineVariant
+    val primaryText = MaterialTheme.colorScheme.onSurface
+    val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+    val accentPrimary = MaterialTheme.colorScheme.primary
+    val solidActionGreen = ForestGreenPrimary
 
     // Modes & Types
     var isTransferMode by remember { mutableStateOf(false) }
@@ -186,8 +197,19 @@ fun QuickEntryContent(
     val focusRequesterNote = remember { FocusRequester() }
     val focusRequesterDescription = remember { FocusRequester() }
 
+    // Auto-focus amount input immediately when QuickEntry modal opens
+    LaunchedEffect(Unit) {
+        delay(120L)
+        try {
+            focusRequesterAmount.requestFocus()
+        } catch (_: Exception) {
+        }
+    }
+
     // ~1-Second Saved Confirmation Animation State
     var showSavedAnimation by remember { mutableStateOf(false) }
+    // Inline confirmation pill for "Save & Add Another" rapid entry flow
+    var showInlineSavedPill by remember { mutableStateOf(false) }
 
     LaunchedEffect(showSavedAnimation) {
         if (showSavedAnimation) {
@@ -196,8 +218,15 @@ fun QuickEntryContent(
         }
     }
 
+    LaunchedEffect(showInlineSavedPill) {
+        if (showInlineSavedPill) {
+            delay(2200L)
+            showInlineSavedPill = false
+        }
+    }
+
     // Validation & Save Logic
-    fun validateAndSave() {
+    fun validateAndSave(addAnother: Boolean = false) {
         val cleanAmountStr = amountText.replace(",", "").trim()
         val parsedAmount = cleanAmountStr.toDoubleOrNull()
         if (parsedAmount == null || parsedAmount <= 0.0) {
@@ -234,7 +263,6 @@ fun QuickEntryContent(
                 descriptionText.trim(),
                 selectedDateMillis
             )
-            showSavedAnimation = true
         } else {
             val entryTitle = when {
                 descriptionText.isNotBlank() -> descriptionText.trim()
@@ -255,6 +283,23 @@ fun QuickEntryContent(
                 descriptionText.trim(),
                 selectedDateMillis
             )
+        }
+
+        if (addAnother) {
+            amountText = ""
+            amountError = false
+            descriptionText = ""
+            noteText = if (widgetConfig.useDefaultNote && widgetConfig.defaultNote.isNotBlank()) {
+                widgetConfig.defaultNote
+            } else {
+                ""
+            }
+            showInlineSavedPill = true
+            try {
+                focusRequesterAmount.requestFocus()
+            } catch (_: Exception) {
+            }
+        } else {
             showSavedAnimation = true
         }
     }
@@ -262,17 +307,19 @@ fun QuickEntryContent(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .imePadding()
             .shadow(16.dp, RoundedCornerShape(26.dp))
             .clip(RoundedCornerShape(26.dp))
-            .background(Color.White)
-            .border(1.2.dp, Color(0xFFE2E8F0), RoundedCornerShape(26.dp))
+            .background(cardBg)
+            .border(1.2.dp, borderCol, RoundedCornerShape(26.dp))
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .verticalScroll(rememberScrollState())
+                .animateContentSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // -------------------------------------------------------------
             // 1. HEADER (Draggable handle area)
@@ -299,46 +346,43 @@ fun QuickEntryContent(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = Color(0xFF15803D), // Forest Green
-                        modifier = Modifier.size(44.dp)
+                        color = solidActionGreen,
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Default.TrendingUp,
+                                imageVector = Icons.AutoMirrored.Filled.TrendingUp,
                                 contentDescription = "Quick Entry Icon",
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp)
+                                tint = PureWhite,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
                             text = "Quick Entry",
-                            fontSize = 19.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF0F172A)
+                            color = primaryText
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "GFinance Widget Shortcut",
-                            fontSize = 12.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF15803D)
+                            color = accentPrimary
                         )
                     }
                 }
 
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("quick_entry_close_button")
+                    modifier = Modifier.testTag("quick_entry_close_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close",
-                        tint = Color(0xFF64748B),
+                        tint = secondaryText,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -350,18 +394,20 @@ fun QuickEntryContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .animateContentSize()
                     .testTag("quick_entry_type_selector"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // Expense Button
+                val isExpSel = !isTransferMode && selectedType == "EXPENSE"
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (!isTransferMode && selectedType == "EXPENSE") Color(0xFF15803D) else Color(0xFFF1F5F9),
-                    border = BorderStroke(1.dp, if (!isTransferMode && selectedType == "EXPENSE") Color(0xFF15803D) else Color(0xFFE2E8F0)),
+                    color = if (isExpSel) solidActionGreen else fieldBg,
+                    border = BorderStroke(1.dp, if (isExpSel) solidActionGreen else borderCol),
                     modifier = Modifier
                         .weight(1f)
-                        .height(46.dp)
+                        .height(42.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             isTransferMode = false
@@ -377,15 +423,15 @@ fun QuickEntryContent(
                         Icon(
                             imageVector = Icons.Default.ArrowDownward,
                             contentDescription = null,
-                            tint = if (!isTransferMode && selectedType == "EXPENSE") Color.White else Color(0xFF334155),
-                            modifier = Modifier.size(18.dp)
+                            tint = if (isExpSel) PureWhite else primaryText,
+                            modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Expense",
                             fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = if (!isTransferMode && selectedType == "EXPENSE") Color.White else Color(0xFF334155)
+                            fontSize = 13.5.sp,
+                            color = if (isExpSel) PureWhite else primaryText
                         )
                     }
                 }
@@ -393,10 +439,10 @@ fun QuickEntryContent(
                 // Center Transfer Button (⇄)
                 Surface(
                     shape = CircleShape,
-                    color = if (isTransferMode) Color(0xFF15803D) else Color(0xFFF1F5F9),
-                    border = BorderStroke(1.2.dp, if (isTransferMode) Color(0xFF15803D) else Color(0xFFCBD5E1)),
+                    color = if (isTransferMode) solidActionGreen else fieldBg,
+                    border = BorderStroke(1.2.dp, if (isTransferMode) solidActionGreen else borderCol),
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .clickable {
                             isTransferMode = !isTransferMode
@@ -407,20 +453,21 @@ fun QuickEntryContent(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.CompareArrows,
                             contentDescription = "Transfer Mode",
-                            tint = if (isTransferMode) Color.White else Color(0xFF334155),
-                            modifier = Modifier.size(22.dp)
+                            tint = if (isTransferMode) PureWhite else primaryText,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
                 // Income Button
+                val isIncSel = !isTransferMode && selectedType == "INCOME"
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (!isTransferMode && selectedType == "INCOME") Color(0xFF15803D) else Color(0xFFF1F5F9),
-                    border = BorderStroke(1.dp, if (!isTransferMode && selectedType == "INCOME") Color(0xFF15803D) else Color(0xFFE2E8F0)),
+                    color = if (isIncSel) solidActionGreen else fieldBg,
+                    border = BorderStroke(1.dp, if (isIncSel) solidActionGreen else borderCol),
                     modifier = Modifier
                         .weight(1f)
-                        .height(46.dp)
+                        .height(42.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             isTransferMode = false
@@ -436,82 +483,92 @@ fun QuickEntryContent(
                         Icon(
                             imageVector = Icons.Default.ArrowUpward,
                             contentDescription = null,
-                            tint = if (!isTransferMode && selectedType == "INCOME") Color.White else Color(0xFF334155),
-                            modifier = Modifier.size(18.dp)
+                            tint = if (isIncSel) PureWhite else primaryText,
+                            modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Income",
                             fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = if (!isTransferMode && selectedType == "INCOME") Color.White else Color(0xFF334155)
+                            fontSize = 13.5.sp,
+                            color = if (isIncSel) PureWhite else primaryText
                         )
                     }
                 }
             }
 
             // -------------------------------------------------------------
-            // 3. AMOUNT FIELD
+            // 3. AMOUNT FIELD (Compact height & balanced width so template fits)
             // -------------------------------------------------------------
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0xFFF8FAFC),
-                border = BorderStroke(1.2.dp, if (amountError) Color(0xFFEF4444) else Color(0xFFE2E8F0)),
+                shape = RoundedCornerShape(12.dp),
+                color = fieldBg,
+                border = BorderStroke(1.2.dp, if (amountError) MaterialTheme.colorScheme.error else borderCol),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 44.dp)
                     .clickable { focusRequesterAmount.requestFocus() }
                     .testTag("quick_entry_amount_card")
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.wrapContentWidth()
                     ) {
                         Surface(
                             shape = CircleShape,
                             color = Color.Transparent,
-                            border = BorderStroke(1.2.dp, Color(0xFF94A3B8)),
-                            modifier = Modifier.size(28.dp)
+                            border = BorderStroke(1.dp, secondaryText),
+                            modifier = Modifier.size(24.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = if (baseCurrency.equals("TZS", ignoreCase = true)) "TzS" else baseCurrency.take(3),
-                                    fontSize = 9.5.sp,
+                                    fontSize = 8.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF64748B)
+                                    color = secondaryText
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Enter Amount ($baseCurrency)",
-                            fontSize = 12.sp,
-                            color = Color(0xFF64748B),
-                            fontWeight = FontWeight.Medium
+                            text = "Amount ($baseCurrency)",
+                            fontSize = 11.5.sp,
+                            color = secondaryText,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
+                    Spacer(modifier = Modifier.width(8.dp))
+
                     Box(
                         contentAlignment = Alignment.CenterEnd,
-                        modifier = Modifier.widthIn(min = 120.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .widthIn(min = 84.dp)
                     ) {
                         BasicTextField(
                             value = amountText,
                             onValueChange = { input ->
                                 val filtered = input.filter { it.isDigit() || it == '.' || it == ',' }
-                                amountText = filtered
+                                val dotIdx = filtered.indexOf('.')
+                                amountText = if (dotIdx >= 0) {
+                                    filtered.substring(0, dotIdx + 1) + filtered.substring(dotIdx + 1).replace(".", "")
+                                } else filtered
                                 amountError = false
                             },
                             textStyle = TextStyle(
-                                fontSize = 24.sp,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF0F172A),
+                                color = primaryText,
                                 textAlign = TextAlign.End
                             ),
                             keyboardOptions = KeyboardOptions(
@@ -525,17 +582,18 @@ fun QuickEntryContent(
                                 }
                             ),
                             singleLine = true,
-                            cursorBrush = SolidColor(Color(0xFF15803D)),
+                            cursorBrush = SolidColor(accentPrimary),
                             modifier = Modifier
+                                .fillMaxWidth()
                                 .focusRequester(focusRequesterAmount)
                                 .testTag("quick_entry_amount_input"),
                             decorationBox = { innerTextField ->
                                 if (amountText.isBlank()) {
                                     Text(
                                         text = "0.00",
-                                        fontSize = 24.sp,
+                                        fontSize = 18.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF94A3B8),
+                                        color = secondaryText.copy(alpha = 0.7f),
                                         textAlign = TextAlign.End,
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -549,12 +607,13 @@ fun QuickEntryContent(
 
             // -------------------------------------------------------------
             // 4. QUICK AMOUNT PRESETS (+1,000, +5,000, +10,000, +20,000, +50,000)
+            // Tapping presets accumulates cleanly without interrupting with dropdowns
             // -------------------------------------------------------------
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("quick_entry_presets_row"),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 val presets = listOf(
                     1000L to "+1,000",
@@ -565,30 +624,29 @@ fun QuickEntryContent(
                 )
                 presets.forEach { (value, label) ->
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFFECFDF5),
-                        border = BorderStroke(1.dp, Color(0xFFA7F3D0)),
+                        shape = RoundedCornerShape(9.dp),
+                        color = financeColors.positiveContainer,
+                        border = BorderStroke(1.dp, financeColors.positive.copy(alpha = 0.45f)),
                         modifier = Modifier
                             .weight(1f)
                             .height(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(9.dp))
                             .clickable {
                                 val cur = amountText.replace(",", "").toDoubleOrNull() ?: 0.0
                                 val next = cur + value
                                 amountText = if (next % 1.0 == 0.0) next.toLong().toString() else String.format(Locale.US, "%.2f", next)
                                 amountError = false
-                                // Auto-navigate to Account dropdown
-                                focusManager.clearFocus()
-                                showAccountDropdown = true
                             }
                             .testTag("preset_$value")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = label,
-                                fontSize = 11.5.sp,
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF065F46)
+                                color = if (financeColors.isDark) MintAccent else DarkGreenContainer
                             )
                         }
                     }
@@ -607,8 +665,8 @@ fun QuickEntryContent(
                     Box(modifier = Modifier.weight(1f)) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = Color(0xFFF8FAFC),
-                            border = BorderStroke(1.dp, if (accountError) Color(0xFFEF4444) else Color(0xFFE2E8F0)),
+                            color = fieldBg,
+                            border = BorderStroke(1.dp, if (accountError) MaterialTheme.colorScheme.error else borderCol),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
@@ -619,7 +677,7 @@ fun QuickEntryContent(
                                 Text(
                                     text = "From Account",
                                     fontSize = 11.sp,
-                                    color = Color(0xFF64748B)
+                                    color = secondaryText
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Row(
@@ -634,7 +692,7 @@ fun QuickEntryContent(
                                         Icon(
                                             imageVector = Icons.Default.AccountBalance,
                                             contentDescription = null,
-                                            tint = Color(0xFF0F172A),
+                                            tint = primaryText,
                                             modifier = Modifier.size(17.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -642,7 +700,7 @@ fun QuickEntryContent(
                                             text = selectedAccount?.name ?: "Select",
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.5.sp,
-                                            color = Color(0xFF0F172A),
+                                            color = primaryText,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -650,7 +708,7 @@ fun QuickEntryContent(
                                     Icon(
                                         imageVector = Icons.Default.KeyboardArrowDown,
                                         contentDescription = null,
-                                        tint = Color(0xFF64748B),
+                                        tint = secondaryText,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -665,8 +723,8 @@ fun QuickEntryContent(
                                 DropdownMenuItem(
                                     text = {
                                         Column {
-                                            Text(acc.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                            Text("${acc.group} • ${acc.currency}", fontSize = 11.sp, color = Color(0xFF64748B))
+                                            Text(acc.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${acc.group} • ${acc.currency}", fontSize = 11.sp, color = secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     },
                                     onClick = {
@@ -680,7 +738,7 @@ fun QuickEntryContent(
                                         showToAccountDropdown = true
                                     },
                                     leadingIcon = {
-                                        Icon(Icons.Default.AccountBalance, contentDescription = null, tint = Color(0xFF15803D))
+                                        Icon(Icons.Default.AccountBalance, contentDescription = null, tint = accentPrimary)
                                     }
                                 )
                             }
@@ -691,8 +749,8 @@ fun QuickEntryContent(
                     Box(modifier = Modifier.weight(1f)) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = Color(0xFFF8FAFC),
-                            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                            color = fieldBg,
+                            border = BorderStroke(1.dp, borderCol),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
@@ -703,7 +761,7 @@ fun QuickEntryContent(
                                 Text(
                                     text = "To Account",
                                     fontSize = 11.sp,
-                                    color = Color(0xFF64748B)
+                                    color = secondaryText
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Row(
@@ -718,7 +776,7 @@ fun QuickEntryContent(
                                         Icon(
                                             imageVector = Icons.Default.AccountBalance,
                                             contentDescription = null,
-                                            tint = Color(0xFF15803D),
+                                            tint = accentPrimary,
                                             modifier = Modifier.size(17.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -726,7 +784,7 @@ fun QuickEntryContent(
                                             text = selectedToAccount?.name ?: "Select",
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.5.sp,
-                                            color = Color(0xFF0F172A),
+                                            color = primaryText,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -734,7 +792,7 @@ fun QuickEntryContent(
                                     Icon(
                                         imageVector = Icons.Default.KeyboardArrowDown,
                                         contentDescription = null,
-                                        tint = Color(0xFF64748B),
+                                        tint = secondaryText,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -749,8 +807,8 @@ fun QuickEntryContent(
                                 DropdownMenuItem(
                                     text = {
                                         Column {
-                                            Text(acc.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                            Text("${acc.group} • ${acc.currency}", fontSize = 11.sp, color = Color(0xFF64748B))
+                                            Text(acc.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${acc.group} • ${acc.currency}", fontSize = 11.sp, color = secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     },
                                     onClick = {
@@ -759,7 +817,7 @@ fun QuickEntryContent(
                                         focusRequesterNote.requestFocus()
                                     },
                                     leadingIcon = {
-                                        Icon(Icons.Default.AccountBalance, contentDescription = null, tint = Color(0xFF15803D))
+                                        Icon(Icons.Default.AccountBalance, contentDescription = null, tint = accentPrimary)
                                     }
                                 )
                             }
@@ -775,8 +833,8 @@ fun QuickEntryContent(
                     Box(modifier = Modifier.weight(1f)) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = Color(0xFFF8FAFC),
-                            border = BorderStroke(1.dp, if (accountError) Color(0xFFEF4444) else Color(0xFFE2E8F0)),
+                            color = fieldBg,
+                            border = BorderStroke(1.dp, if (accountError) MaterialTheme.colorScheme.error else borderCol),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
@@ -787,7 +845,7 @@ fun QuickEntryContent(
                                 Text(
                                     text = "Account",
                                     fontSize = 11.sp,
-                                    color = Color(0xFF64748B)
+                                    color = secondaryText
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Row(
@@ -802,7 +860,7 @@ fun QuickEntryContent(
                                         Icon(
                                             imageVector = Icons.Default.AccountBalance,
                                             contentDescription = null,
-                                            tint = Color(0xFF0F172A),
+                                            tint = primaryText,
                                             modifier = Modifier.size(17.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -810,7 +868,7 @@ fun QuickEntryContent(
                                             text = selectedAccount?.name ?: "Select",
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.5.sp,
-                                            color = Color(0xFF0F172A),
+                                            color = primaryText,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -818,7 +876,7 @@ fun QuickEntryContent(
                                     Icon(
                                         imageVector = Icons.Default.KeyboardArrowDown,
                                         contentDescription = null,
-                                        tint = Color(0xFF64748B),
+                                        tint = secondaryText,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -833,8 +891,8 @@ fun QuickEntryContent(
                                 DropdownMenuItem(
                                     text = {
                                         Column {
-                                            Text(acc.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                            Text("${acc.group} • ${acc.currency}", fontSize = 11.sp, color = Color(0xFF64748B))
+                                            Text(acc.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${acc.group} • ${acc.currency}", fontSize = 11.sp, color = secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     },
                                     onClick = {
@@ -845,7 +903,7 @@ fun QuickEntryContent(
                                         showCategoryDropdown = true
                                     },
                                     leadingIcon = {
-                                        Icon(Icons.Default.AccountBalance, contentDescription = null, tint = Color(0xFF15803D))
+                                        Icon(Icons.Default.AccountBalance, contentDescription = null, tint = accentPrimary)
                                     }
                                 )
                             }
@@ -856,8 +914,8 @@ fun QuickEntryContent(
                     Box(modifier = Modifier.weight(1f)) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = Color(0xFFF8FAFC),
-                            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                            color = fieldBg,
+                            border = BorderStroke(1.dp, borderCol),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
@@ -868,7 +926,7 @@ fun QuickEntryContent(
                                 Text(
                                     text = "Category",
                                     fontSize = 11.sp,
-                                    color = Color(0xFF64748B)
+                                    color = secondaryText
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Row(
@@ -883,7 +941,7 @@ fun QuickEntryContent(
                                         Icon(
                                             imageVector = Icons.Default.Restaurant,
                                             contentDescription = null,
-                                            tint = Color(0xFF0F172A),
+                                            tint = primaryText,
                                             modifier = Modifier.size(17.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -891,7 +949,7 @@ fun QuickEntryContent(
                                             text = selectedCategory,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.5.sp,
-                                            color = Color(0xFF0F172A),
+                                            color = primaryText,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -899,7 +957,7 @@ fun QuickEntryContent(
                                     Icon(
                                         imageVector = Icons.Default.KeyboardArrowDown,
                                         contentDescription = null,
-                                        tint = Color(0xFF64748B),
+                                        tint = secondaryText,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -912,7 +970,7 @@ fun QuickEntryContent(
                         ) {
                             availableCategories.forEach { cat ->
                                 DropdownMenuItem(
-                                    text = { Text(cat, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) },
+                                    text = { Text(cat, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = primaryText) },
                                     onClick = {
                                         selectedCategory = cat
                                         showCategoryDropdown = false
@@ -927,7 +985,7 @@ fun QuickEntryContent(
                                         }
                                     },
                                     leadingIcon = {
-                                        Icon(Icons.Default.Category, contentDescription = null, tint = Color(0xFF15803D))
+                                        Icon(Icons.Default.Category, contentDescription = null, tint = accentPrimary)
                                     }
                                 )
                             }
@@ -941,21 +999,21 @@ fun QuickEntryContent(
                 Box(modifier = Modifier.fillMaxWidth()) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFFF8FAFC),
-                        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                        color = fieldBg,
+                        border = BorderStroke(1.dp, borderCol),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .clickable { showSubcategoryDropdown = true }
                             .testTag("quick_entry_subcategory_button")
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                             Text(
                                 text = "Sub-Category",
-                                fontSize = 11.sp,
-                                color = Color(0xFF64748B)
+                                fontSize = 10.5.sp,
+                                color = secondaryText
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -968,7 +1026,7 @@ fun QuickEntryContent(
                                     Icon(
                                         imageVector = Icons.Default.LocalOffer,
                                         contentDescription = null,
-                                        tint = Color(0xFF0F172A),
+                                        tint = primaryText,
                                         modifier = Modifier.size(17.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
@@ -976,7 +1034,7 @@ fun QuickEntryContent(
                                         text = selectedSubcategory.ifBlank { "Select Sub-Category" },
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.5.sp,
-                                        color = Color(0xFF0F172A),
+                                        color = if (selectedSubcategory.isNotBlank()) primaryText else secondaryText,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -984,7 +1042,7 @@ fun QuickEntryContent(
                                 Icon(
                                     imageVector = Icons.Default.KeyboardArrowDown,
                                     contentDescription = null,
-                                    tint = Color(0xFF64748B),
+                                    tint = secondaryText,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -997,13 +1055,13 @@ fun QuickEntryContent(
                     ) {
                         if (availableSubcategories.isEmpty()) {
                             DropdownMenuItem(
-                                text = { Text("No subcategories available", fontSize = 12.sp, color = Color(0xFF64748B)) },
+                                text = { Text("No subcategories available", fontSize = 12.sp, color = secondaryText) },
                                 onClick = { showSubcategoryDropdown = false }
                             )
                         } else {
                             availableSubcategories.forEach { sub ->
                                 DropdownMenuItem(
-                                    text = { Text(sub, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) },
+                                    text = { Text(sub, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = primaryText) },
                                     onClick = {
                                         selectedSubcategory = sub
                                         showSubcategoryDropdown = false
@@ -1011,7 +1069,7 @@ fun QuickEntryContent(
                                         focusRequesterNote.requestFocus()
                                     },
                                     leadingIcon = {
-                                        Icon(Icons.Default.LocalOffer, contentDescription = null, tint = Color(0xFF15803D))
+                                        Icon(Icons.Default.LocalOffer, contentDescription = null, tint = accentPrimary)
                                     }
                                 )
                             }
@@ -1021,42 +1079,42 @@ fun QuickEntryContent(
             }
 
             // -------------------------------------------------------------
-            // 7. NOTE FIELD
+            // 7. NOTE FIELD (free text input - no dead dropdown arrow)
             // -------------------------------------------------------------
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = Color(0xFFF8FAFC),
-                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                color = fieldBg,
+                border = BorderStroke(1.dp, borderCol),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { focusRequesterNote.requestFocus() }
                     .testTag("quick_entry_note_card")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Default.Description,
                         contentDescription = null,
-                        tint = Color(0xFF15803D),
-                        modifier = Modifier.size(20.dp)
+                        tint = accentPrimary,
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Note",
-                            fontSize = 11.sp,
-                            color = Color(0xFF64748B)
+                            fontSize = 10.5.sp,
+                            color = secondaryText
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(1.dp))
                         BasicTextField(
                             value = noteText,
                             onValueChange = { noteText = it },
                             singleLine = true,
                             textStyle = TextStyle(
-                                fontSize = 13.5.sp,
-                                color = Color(0xFF0F172A),
+                                fontSize = 13.sp,
+                                color = primaryText,
                                 fontWeight = FontWeight.Normal
                             ),
                             keyboardOptions = KeyboardOptions(
@@ -1065,7 +1123,7 @@ fun QuickEntryContent(
                             keyboardActions = KeyboardActions(
                                 onNext = { focusRequesterDescription.requestFocus() }
                             ),
-                            cursorBrush = SolidColor(Color(0xFF15803D)),
+                            cursorBrush = SolidColor(accentPrimary),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(focusRequesterNote)
@@ -1074,43 +1132,37 @@ fun QuickEntryContent(
                                 if (noteText.isBlank()) {
                                     Text(
                                         text = "Add a short note (optional)",
-                                        fontSize = 13.5.sp,
-                                        color = Color(0xFF94A3B8)
+                                        fontSize = 13.sp,
+                                        color = secondaryText
                                     )
                                 }
                                 innerTextField()
                             }
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = Color(0xFF64748B),
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
             }
 
             // -------------------------------------------------------------
-            // 8. DESCRIPTION FIELD
+            // 8. DESCRIPTION FIELD (free text input - no dead dropdown arrow)
             // -------------------------------------------------------------
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = Color(0xFFF8FAFC),
-                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                color = fieldBg,
+                border = BorderStroke(1.dp, borderCol),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { focusRequesterDescription.requestFocus() }
                     .testTag("quick_entry_description_card")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Article,
+                        imageVector = Icons.AutoMirrored.Filled.Article,
                         contentDescription = null,
-                        tint = Color(0xFF15803D),
+                        tint = accentPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
@@ -1118,7 +1170,7 @@ fun QuickEntryContent(
                         Text(
                             text = "Description",
                             fontSize = 11.sp,
-                            color = Color(0xFF64748B)
+                            color = secondaryText
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         BasicTextField(
@@ -1127,7 +1179,7 @@ fun QuickEntryContent(
                             maxLines = 2,
                             textStyle = TextStyle(
                                 fontSize = 13.5.sp,
-                                color = Color(0xFF0F172A),
+                                color = primaryText,
                                 fontWeight = FontWeight.Normal
                             ),
                             keyboardOptions = KeyboardOptions(
@@ -1136,7 +1188,7 @@ fun QuickEntryContent(
                             keyboardActions = KeyboardActions(
                                 onDone = { focusManager.clearFocus() }
                             ),
-                            cursorBrush = SolidColor(Color(0xFF15803D)),
+                            cursorBrush = SolidColor(accentPrimary),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(focusRequesterDescription)
@@ -1146,19 +1198,13 @@ fun QuickEntryContent(
                                     Text(
                                         text = "Add more details (optional)",
                                         fontSize = 13.5.sp,
-                                        color = Color(0xFF94A3B8)
+                                        color = secondaryText
                                     )
                                 }
                                 innerTextField()
                             }
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = Color(0xFF64748B),
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
             }
 
@@ -1177,13 +1223,13 @@ fun QuickEntryContent(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .clickable { showDatePicker = true }
-                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                        .padding(vertical = 6.dp, horizontal = 4.dp)
                         .testTag("quick_entry_date_picker_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.CalendarToday,
                         contentDescription = "Select Date",
-                        tint = Color(0xFF64748B),
+                        tint = secondaryText,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -1191,7 +1237,7 @@ fun QuickEntryContent(
                         text = "Date: ${SimpleDateFormat("MMM dd, yyyy", Locale.US).format(Date(selectedDateMillis))}",
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFF334155)
+                        color = primaryText
                     )
                 }
 
@@ -1201,7 +1247,7 @@ fun QuickEntryContent(
                     Icon(
                         imageVector = Icons.Default.Schedule,
                         contentDescription = null,
-                        tint = Color(0xFF15803D),
+                        tint = accentPrimary,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -1209,56 +1255,128 @@ fun QuickEntryContent(
                         text = "Instant Entry",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF15803D)
+                        color = accentPrimary
                     )
                 }
             }
 
-            // -------------------------------------------------------------
-            // 10. CANCEL & SAVE ENTRY BUTTONS
-            // -------------------------------------------------------------
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            // Inline confirmation pill for "Save & Add Another"
+            AnimatedVisibility(
+                visible = showInlineSavedPill,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
             ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.2.dp, Color(0xFFCBD5E1)),
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = financeColors.positiveContainer,
+                    border = BorderStroke(1.dp, financeColors.positive.copy(alpha = 0.6f)),
                     modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
+                        .fillMaxWidth()
+                        .testTag("quick_entry_inline_saved_pill")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = financeColors.positive,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Saved! Ready for next entry",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (financeColors.isDark) MintAccent else DarkGreenContainer
+                        )
+                    }
+                }
+            }
+
+            // -------------------------------------------------------------
+            // 10. SAVE & ADD ANOTHER / SAVE ENTRY / CANCEL BUTTONS
+            // -------------------------------------------------------------
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { validateAndSave(addAnother = true) },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.2.dp, solidActionGreen),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1.05f)
+                            .height(48.dp)
+                            .testTag("quick_entry_save_another_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            tint = if (financeColors.isDark) MintAccent else solidActionGreen,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Save & Add Another",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (financeColors.isDark) MintAccent else solidActionGreen
+                        )
+                    }
+
+                    Button(
+                        onClick = { validateAndSave(addAnother = false) },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = solidActionGreen,
+                            contentColor = PureWhite
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("quick_entry_save_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = PureWhite,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = if (isTransferMode) "Save Transfer" else "Save Entry",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = PureWhite
+                        )
+                    }
+                }
+
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .height(34.dp)
                         .testTag("quick_entry_cancel_button")
                 ) {
                     Text(
                         text = "Cancel",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = Color(0xFF0F172A)
-                    )
-                }
-
-                Button(
-                    onClick = { validateAndSave() },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D)),
-                    modifier = Modifier
-                        .weight(1.3f)
-                        .height(48.dp)
-                        .testTag("quick_entry_save_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (isTransferMode) "Save Transfer" else "Save Entry",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.5.sp,
-                        color = Color.White
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = secondaryText
                     )
                 }
             }
@@ -1273,7 +1391,7 @@ fun QuickEntryContent(
             exit = fadeOut()
         ) {
             Surface(
-                color = Color(0xFF15803D).copy(alpha = 0.96f),
+                color = solidActionGreen.copy(alpha = 0.96f),
                 shape = RoundedCornerShape(26.dp),
                 modifier = Modifier.matchParentSize()
             ) {
@@ -1284,14 +1402,14 @@ fun QuickEntryContent(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = Color.White,
+                            color = PureWhite,
                             modifier = Modifier.size(64.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
-                                    tint = Color(0xFF15803D),
+                                    tint = solidActionGreen,
                                     modifier = Modifier.size(36.dp)
                                 )
                             }
@@ -1300,7 +1418,7 @@ fun QuickEntryContent(
                             text = if (isTransferMode) "✓ Transfer Saved" else "✓ Saved",
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = PureWhite
                         )
                     }
                 }
@@ -1318,12 +1436,12 @@ fun QuickEntryContent(
                     datePickerState.selectedDateMillis?.let { selectedDateMillis = it }
                     showDatePicker = false
                 }) {
-                    Text("OK", color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
+                    Text("OK", color = accentPrimary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text("Cancel", color = Color(0xFF64748B))
+                    Text("Cancel", color = secondaryText)
                 }
             }
         ) {
@@ -1404,7 +1522,7 @@ fun QuickEntryDialog(
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.50f))
                 .clickable { onDismiss() }
-                .padding(horizontal = 16.dp, vertical = 24.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center
         ) {
             Box(

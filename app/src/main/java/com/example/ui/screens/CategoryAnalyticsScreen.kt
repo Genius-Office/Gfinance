@@ -1,7 +1,12 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -30,11 +35,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -101,6 +109,9 @@ fun CategoryAnalyticsScreen(
     }
     var selectedMonthYear by remember { mutableStateOf(calendar.clone() as Calendar) }
     val monthYearFormat = remember { SimpleDateFormat("MMM yyyy", Locale.US) }
+    val fullMonthYearFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.US) }
+    val shortMonthFormat = remember { SimpleDateFormat("MMM", Locale.US) }
+    val dateGroupFormat = remember { SimpleDateFormat("dd EEE MM.yyyy", Locale.US) }
 
     val curYear = selectedMonthYear.get(Calendar.YEAR)
     val curMonth = selectedMonthYear.get(Calendar.MONTH)
@@ -210,6 +221,7 @@ fun CategoryAnalyticsScreen(
         val list = mutableListOf<AnalyticsTrendPoint>()
         val startOffset = -12 // 12 backward months
         val endOffset = 5    // 5 front months
+        val txCal = Calendar.getInstance()
 
         for (i in startOffset..endOffset) {
             val mCal = (baseAnchorCal.clone() as Calendar).apply {
@@ -217,12 +229,12 @@ fun CategoryAnalyticsScreen(
             }
             val mIdx = mCal.get(Calendar.MONTH)
             val yIdx = mCal.get(Calendar.YEAR)
-            val mLabel = SimpleDateFormat("MMM", Locale.US).format(mCal.time)
-            val mFullName = SimpleDateFormat("MMMM yyyy", Locale.US).format(mCal.time)
+            val mLabel = shortMonthFormat.format(mCal.time)
+            val mFullName = fullMonthYearFormat.format(mCal.time)
 
             val matchingTx = transactions.filter { tx ->
-                val cal = Calendar.getInstance().apply { timeInMillis = tx.dateMillis }
-                val matchMonth = cal.get(Calendar.MONTH) == mIdx && cal.get(Calendar.YEAR) == yIdx
+                txCal.timeInMillis = tx.dateMillis
+                val matchMonth = txCal.get(Calendar.MONTH) == mIdx && txCal.get(Calendar.YEAR) == yIdx
                 val matchCat = tx.category.equals(categoryName, ignoreCase = true)
                 val matchSub = selectedSubcategoryFilter == null ||
                         tx.subcategory.equals(selectedSubcategoryFilter, ignoreCase = true) ||
@@ -269,9 +281,10 @@ fun CategoryAnalyticsScreen(
 
     // Group entries by date
     val groupedEntries = remember(entriesToDisplay) {
+        val cal = Calendar.getInstance()
         entriesToDisplay.groupBy { tx ->
-            val cal = Calendar.getInstance().apply { timeInMillis = tx.dateMillis }
-            SimpleDateFormat("dd EEE MM.yyyy", Locale.US).format(cal.time)
+            cal.timeInMillis = tx.dateMillis
+            dateGroupFormat.format(cal.time)
         }
     }
 
@@ -494,7 +507,7 @@ fun CategoryAnalyticsScreen(
                                 Text("All", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("100%", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(end = 16.dp))
+                                Text("100%", color = SlateGrey400, fontSize = 12.sp, modifier = Modifier.padding(end = 16.dp))
                                 Text(
                                     CurrencyService.formatDisplayAmount(totalCategoryExpense, baseCurrency, withSuffixSlashEquals = true),
                                     color = Color.White,
@@ -510,7 +523,7 @@ fun CategoryAnalyticsScreen(
                         subcategoryTotals.forEach { (subName, pct, amt) ->
                             val isSelected = selectedSubcategoryFilter == subName
                             val subColor = remember(categoryName, subName, isIncomeCategory) {
-                                ChartColorPalettes.getColorForSubcategory(categoryName, subName, isIncomeCategory)
+                                ChartColorPalettes.getColorForSubcategory(categoryName, subName, isIncomeCategory).ensureDarkSurfaceReadable()
                             }
                             Row(
                                 modifier = Modifier
@@ -534,7 +547,7 @@ fun CategoryAnalyticsScreen(
                                     Text(subName, color = Color.White, fontSize = 13.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("$pct%", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(end = 16.dp))
+                                    Text("$pct%", color = SlateGrey400, fontSize = 12.sp, modifier = Modifier.padding(end = 16.dp))
                                     Text(
                                         CurrencyService.formatDisplayAmount(amt, baseCurrency, withSuffixSlashEquals = true),
                                         color = Color.White,
@@ -616,12 +629,16 @@ fun CategoryAnalyticsScreen(
                             .padding(24.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("No entries recorded for this category in ${monthYearFormat.format(selectedMonthYear.time)}.", color = Color.Gray, fontSize = 13.sp)
+                        Text(
+                            "No entries recorded for this category in ${monthYearFormat.format(selectedMonthYear.time)}.",
+                            color = SlateGrey400,
+                            fontSize = 13.sp
+                        )
                     }
                 }
             } else {
                 groupedEntries.forEach { (dateStr, entries) ->
-                    item {
+                    item(key = "cat_date_hdr_$dateStr") {
                         // Date Header bar: Day | Date | Total Income / Expense
                         val dayIncome = entries.filter { it.type == "INCOME" }.sumOf { it.amount }
                         val dayExpense = entries.filter { it.type != "INCOME" && it.type != "TRANSFER" }.sumOf { it.amount }
@@ -657,7 +674,7 @@ fun CategoryAnalyticsScreen(
                         }
                     }
 
-                    items(entries) { tx ->
+                    items(entries, key = { it.id }) { tx ->
                         val accountId = if (tx.type.equals("INCOME", ignoreCase = true)) {
                             tx.toAccountId ?: tx.fromAccountId
                         } else {
@@ -719,7 +736,7 @@ fun CategoryAnalyticsScreen(
                                     }
                                     Text(
                                         text = acc?.name ?: "Cash Daily",
-                                        color = Color(0xFF64748B),
+                                        color = SlateGrey400,
                                         fontSize = 10.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -763,13 +780,14 @@ fun MultiMonthTrendLineChart(
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     val chartAccent = remember(categoryName, selectedSubcategory, isIncome, categoryColor) {
-        if (!selectedSubcategory.isNullOrBlank()) {
+        val raw = if (!selectedSubcategory.isNullOrBlank()) {
             ChartColorPalettes.getColorForSubcategory(categoryName, selectedSubcategory, isIncome)
         } else if (categoryColor != null) {
             categoryColor
         } else {
             ChartColorPalettes.getColorForCategory(categoryName, isIncome)
         }
+        raw.ensureDarkSurfaceReadable()
     }
 
     // Auto-scroll to center the current month on first display
@@ -836,8 +854,8 @@ fun MultiMonthTrendLineChart(
                 Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = if (data.getOrNull(selectedPointIndex ?: -1)?.isCurrentSelectedMonth == true)
-                        ForestGreenPrimary.copy(alpha = 0.25f) else Color(0xFF1E2430),
-                    border = BorderStroke(0.8.dp, if (data.getOrNull(selectedPointIndex ?: -1)?.isCurrentSelectedMonth == true) ForestGreenPrimary else Color.Transparent),
+                        MintAccent.copy(alpha = 0.22f) else Color(0xFF1E2430),
+                    border = BorderStroke(0.8.dp, if (data.getOrNull(selectedPointIndex ?: -1)?.isCurrentSelectedMonth == true) MintAccent else Color.Transparent),
                     modifier = Modifier
                         .clickable {
                             coroutineScope.launch {
@@ -900,7 +918,7 @@ fun MultiMonthTrendLineChart(
                         val chartHeight = size.height - paddingTop - paddingBottom
                         val ySteps = listOf(0.0, maxAmount / 2.0, maxAmount)
                         val textPaint = android.graphics.Paint().apply {
-                            color = android.graphics.Color.GRAY
+                            color = android.graphics.Color.parseColor("#94A3B8")
                             textSize = 8.5.sp.toPx()
                             textAlign = android.graphics.Paint.Align.RIGHT
                         }
@@ -988,23 +1006,48 @@ fun MultiMonthTrendLineChart(
                         }
 
                         val progress = animProgress.value
+                        val baselineY = paddingTop + chartHeight
 
-                        // Draw line path
-                        if (points.isNotEmpty()) {
+                        // Smooth left-to-right clip reveal of full curve + gradient area fill
+                        if (points.size >= 2) {
                             val linePath = Path().apply {
                                 moveTo(points.first().x, points.first().y)
                                 for (i in 1 until points.size) {
                                     val prev = points[i - 1]
                                     val curr = points[i]
-                                    val animatedCurrY = prev.y + (curr.y - prev.y) * progress
-                                    lineTo(curr.x, animatedCurrY)
+                                    val midX = (prev.x + curr.x) / 2f
+                                    cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
                                 }
                             }
-                            drawPath(
-                                path = linePath,
-                                color = chartAccent,
-                                style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-                            )
+                            val areaPath = Path().apply {
+                                addPath(linePath)
+                                lineTo(points.last().x, baselineY)
+                                lineTo(points.first().x, baselineY)
+                                close()
+                            }
+                            val revealRight = paddingLeft + chartWidth * progress
+                            clipRect(right = revealRight) {
+                                drawPath(
+                                    path = areaPath,
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(
+                                            chartAccent.copy(alpha = 0.22f),
+                                            Color.Transparent
+                                        ),
+                                        startY = paddingTop,
+                                        endY = baselineY
+                                    )
+                                )
+                                drawPath(
+                                    path = linePath,
+                                    color = chartAccent,
+                                    style = Stroke(
+                                        width = 2.5.dp.toPx(),
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round
+                                    )
+                                )
+                            }
                         }
 
                         // Draw vertical guide line for selected point
@@ -1079,18 +1122,28 @@ fun MultiMonthTrendLineChart(
                 }
             }
 
-            // Compact Information Pop-up Card (Month + Amount only, ~50% visual footprint)
-            val activePoint = selectedPointIndex?.let { data.getOrNull(it) }
-            if (activePoint != null) {
+            // Compact Information Pop-up Card with smooth AnimatedVisibility
+            val currentActivePoint = selectedPointIndex?.let { data.getOrNull(it) }
+            var cachedActivePoint by remember { mutableStateOf(currentActivePoint) }
+            LaunchedEffect(currentActivePoint) {
+                if (currentActivePoint != null) cachedActivePoint = currentActivePoint
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = currentActivePoint != null,
+                enter = if (isAnimationsEnabled) fadeIn() + scaleIn(initialScale = 0.88f) else fadeIn(tween(0)),
+                exit = if (isAnimationsEnabled) fadeOut() + scaleOut(targetScale = 0.88f) else fadeOut(tween(0)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .offset { IntOffset(popupOffsetX.roundToInt(), popupOffsetY.roundToInt()) }
+            ) {
+                val activePoint = cachedActivePoint ?: return@AnimatedVisibility
                 Surface(
                     color = SlateGrey900.copy(alpha = 0.96f),
                     shape = RoundedCornerShape(8.dp),
                     shadowElevation = 6.dp,
-                    border = BorderStroke(1.dp, chartAccent.copy(alpha = 0.7f)),
+                    border = BorderStroke(1.dp, chartAccent.copy(alpha = 0.75f)),
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .offset { IntOffset(popupOffsetX.roundToInt(), popupOffsetY.roundToInt()) }
                         .pointerInput(selectedPointIndex) {
                             detectDragGestures { change, dragAmount ->
                                 change.consume()
@@ -1116,7 +1169,7 @@ fun MultiMonthTrendLineChart(
                             Spacer(modifier = Modifier.width(6.dp))
                             IconButton(
                                 onClick = onDismissPopup,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(20.dp)
                             ) {
                                 Icon(
                                     Icons.Default.Close,

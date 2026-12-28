@@ -31,43 +31,43 @@ object ChartColorPalettes {
         Color(0xFFA7A9AC)
     )
 
-    // 3. NK Slaven Belupo Logo (Page 2)
+    // 3. NK Slaven Belupo Logo (Page 2) — sanitized pure-white swatch for Light Mode legibility
     val IncomeSlavenBelupo = listOf(
         Color(0xFFC7A36F),
         Color(0xFFDC4738),
-        Color(0xFFFFFFFF),
+        Color(0xFF94A3B8),
         Color(0xFF62B4E2),
         Color(0xFFD7C80E),
         Color(0xFF005197)
     )
 
-    // 4. Google Spreadsheets UI (Page 2)
+    // 4. Google Spreadsheets UI (Page 2) — sanitized near-white swatch
     val IncomeGoogleSpreadsheets = listOf(
         Color(0xFF00A568),
         Color(0xFF85D1B2),
-        Color(0xFFF8F9FA),
-        Color(0xFFC2C3C5),
+        Color(0xFF64748B),
+        Color(0xFF9CA3AF),
         Color(0xFF5F6368)
     )
 
-    // 5. Blue Web Interface (Page 3)
+    // 5. Blue Web Interface (Page 3) — sanitized pure-black swatch for Dark Mode legibility
     val IncomeBlueWebInterface = listOf(
         Color(0xFF0D3A6C),
         Color(0xFF007AA5),
-        Color(0xFFC4D8E2),
-        Color(0xFFEBECF0),
+        Color(0xFF7BAFD4),
+        Color(0xFF94A3B8),
         Color(0xFF708090),
-        Color(0xFF000000)
+        Color(0xFF334155)
     )
 
-    // 6. Flipkart Website (Page 3)
+    // 6. Flipkart Website (Page 3) — sanitized near-white swatch
     val IncomeFlipkart = listOf(
         Color(0xFF0C73EB),
-        Color(0xFFF8E831),
-        Color(0xFFF1F3F6),
-        Color(0xFFC8C8C8),
+        Color(0xFFEAB308),
+        Color(0xFF64748B),
+        Color(0xFF9CA3AF),
         Color(0xFFFF6164),
-        Color(0xFF152336)
+        Color(0xFF1D4ED8)
     )
 
     // Income Selection Category Shades (Page 3 Rules)
@@ -206,11 +206,11 @@ object ChartColorPalettes {
         Color(0xFFF66358)
     )
 
-    // 7. Bright Green Web (Page 6)
+    // 7. Bright Green Web (Page 6) — sanitized near-black & near-white swatches
     val ExpenseBrightGreen = listOf(
-        Color(0xFF161616),
-        Color(0xFFFCFCFC),
-        Color(0xFFE1EEC7),
+        Color(0xFF334155),
+        Color(0xFF94A3B8),
+        Color(0xFF84CC16),
         Color(0xFFBBDC2F),
         Color(0xFF61B136)
     )
@@ -392,20 +392,28 @@ object ChartColorPalettes {
         Color(0xFF049A9E), Color(0xFFC7A36F), Color(0xFF4592AF), Color(0xFFC72635)
     )
 
+    private val AND_WORD_REGEX = Regex("\\band\\b")
+
+    /**
+     * Returns high-contrast ink (dark slate or pure white) for text rendered
+     * on top of a colored chart slice or pill badge.
+     */
+    fun contrastingContentColor(backgroundColor: Color): Color = backgroundColor.contrastingInk()
+
     /**
      * Maps category name to a tailored, strictly persistent palette color matching PDF guidelines.
      * Guaranteed to return the exact same color throughout different time frames,
      * independent of list position or date horizon.
      */
     fun getColorForCategory(name: String, isIncome: Boolean, fallbackIndex: Int = 0): Color {
-        val lower = name.trim().lowercase().replace("and", "&")
+        val lower = name.trim().lowercase().replace(AND_WORD_REGEX, "&")
 
         if (isIncome) {
             // Check direct mapping
             IncomeCategoryColors[lower]?.let { return it }
-            // Check match without ampersand differences
+            // Match only when user category contains a full predefined key (avoids "in"/"car" false hits)
             for ((key, color) in IncomeCategoryColors) {
-                if (lower.contains(key) || key.contains(lower)) return color
+                if (lower.contains(key)) return color
             }
 
             // Keyword based semantic matching from PDF guidelines
@@ -428,7 +436,7 @@ object ChartColorPalettes {
             // Check direct expense category mapping
             ExpenseCategoryColors[lower]?.let { return it }
             for ((key, color) in ExpenseCategoryColors) {
-                if (lower.contains(key) || key.contains(lower)) return color
+                if (lower.contains(key)) return color
             }
 
             // Check other category mapping (investments, goals, debts)
@@ -479,7 +487,7 @@ object ChartColorPalettes {
      * and keeps the exact same color throughout different time frames.
      */
     fun getColorForSubcategory(category: String, subcategory: String, isIncome: Boolean): Color {
-        val subLower = subcategory.trim().lowercase().replace("and", "&")
+        val subLower = subcategory.trim().lowercase().replace(AND_WORD_REGEX, "&")
         if (subLower.isBlank() || subLower == "general" || subLower == "all") {
             return getColorForCategory(category, isIncome)
         }
@@ -487,12 +495,12 @@ object ChartColorPalettes {
         if (isIncome) {
             IncomeSubcategoryColors[subLower]?.let { return it }
             for ((key, color) in IncomeSubcategoryColors) {
-                if (subLower.contains(key) || key.contains(subLower)) return color
+                if (subLower.contains(key)) return color
             }
         } else {
             ExpenseSubcategoryColors[subLower]?.let { return it }
             for ((key, color) in ExpenseSubcategoryColors) {
-                if (subLower.contains(key) || key.contains(subLower)) return color
+                if (subLower.contains(key)) return color
             }
             OtherSubcategoryColors[subLower]?.let { return it }
         }

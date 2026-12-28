@@ -1,26 +1,36 @@
 package com.example.ui
 
 import android.os.Bundle
+import android.view.WindowManager
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.runtime.*
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
-import com.example.data.local.AccountEntity
 import com.example.data.local.AppDatabase
 import com.example.data.local.TransactionEntity
 import com.example.domain.CurrencyService
 import com.example.domain.WidgetPreferences
+import com.example.domain.security.AppLockManager
 import com.example.ui.screens.QuickEntryDialog
+import com.example.ui.screens.security.AppLockScreen
 import com.example.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class QuickEntryActivity : ComponentActivity() {
+class QuickEntryActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        AppLockManager.init(this)
+        CurrencyService.initialize(this)
+        applyPrivacyScreenFlag(AppLockManager.privacyScreenEnabledFlow.value)
+        enableEdgeToEdge()
 
         val widgetPrefs = WidgetPreferences(this)
         val widgetConfig = widgetPrefs.loadConfig()
@@ -28,35 +38,71 @@ class QuickEntryActivity : ComponentActivity() {
 
         setContent {
             MyApplicationTheme {
-                val accounts by database.accountDao().getAllAccounts().collectAsState(initial = emptyList())
-                val baseCurrency by CurrencyService.baseCurrency.collectAsState()
+                val isAppLocked by AppLockManager.isAppLocked.collectAsState()
+                val isPrivacyEnabled by AppLockManager.privacyScreenEnabledFlow.collectAsState()
 
-                QuickEntryDialog(
-                    widgetConfig = widgetConfig,
-                    accounts = accounts,
-                    baseCurrency = baseCurrency,
-                    onSave = { amount, type, title, category, subcategory, fromAccountId, toAccountId, note, description, dateMillis ->
-                        saveTransaction(
-                            database = database,
-                            amount = amount,
-                            type = type,
-                            title = title,
-                            category = category,
-                            subcategory = subcategory,
-                            fromAccountId = fromAccountId,
-                            toAccountId = toAccountId,
-                            note = note,
-                            description = description,
-                            dateMillis = dateMillis,
-                            baseCurrency = baseCurrency,
-                            accounts = accounts
-                        )
-                    },
-                    onDismiss = {
-                        finish()
-                    }
-                )
+                LaunchedEffect(isPrivacyEnabled) {
+                    applyPrivacyScreenFlag(isPrivacyEnabled)
+                }
+
+                if (AppLockManager.isAppLockEnabled && isAppLocked) {
+                    AppLockScreen(
+                        activity = this@QuickEntryActivity,
+                        onUnlocked = {
+                            AppLockManager.unlock()
+                        }
+                    )
+                } else {
+                    val accounts by database.accountDao().getAllAccounts().collectAsState(initial = emptyList())
+                    val baseCurrency by CurrencyService.baseCurrency.collectAsState()
+
+                    QuickEntryDialog(
+                        widgetConfig = widgetConfig,
+                        accounts = accounts,
+                        baseCurrency = baseCurrency,
+                        onSave = { amount, type, title, category, subcategory, fromAccountId, toAccountId, note, description, dateMillis ->
+                            saveTransaction(
+                                database = database,
+                                amount = amount,
+                                type = type,
+                                title = title,
+                                category = category,
+                                subcategory = subcategory,
+                                fromAccountId = fromAccountId,
+                                toAccountId = toAccountId,
+                                note = note,
+                                description = description,
+                                dateMillis = dateMillis,
+                                baseCurrency = baseCurrency
+                            )
+                        },
+                        onDismiss = {
+                            finish()
+                        }
+                    )
+                }
             }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppLockManager.onAppForegrounded()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        AppLockManager.onAppBackgrounded()
+    }
+
+    private fun applyPrivacyScreenFlag(enabled: Boolean) {
+        if (enabled) {
+            window.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE
+            )
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 
@@ -72,14 +118,39 @@ class QuickEntryActivity : ComponentActivity() {
         note: String,
         description: String,
         dateMillis: Long,
-        baseCurrency: String,
-        accounts: List<AccountEntity>
+        baseCurrency: String
     ) {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val fromAcc = accounts.find { it.id == fromAccountId } ?: accounts.firstOrNull()
-                val toAcc = if (type == "TRANSFER") accounts.find { it.id == toAccountId } else null
-                val currency = fromAcc?.currency ?: baseCurrency
+                // Refresh latest account balances on IO before saving
+                val freshAccounts = database.accountDao().getAllAccountsList()
+                val fromAcc = freshAccounts.find { it.id == fromAccountId } ?: freshAccounts.firstOrNull()
+                val toAcc = if (type == "TRANSFER") freshAccounts.find { it.id == toAccountId } else null
+
+                if (type == "TRANSFER") {
+                    if (fromAcc == null || toAcc == null) {
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(
+                                this@QuickEntryActivity,
+                                "Please select both source and destination accounts",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        return@launch
+                    }
+                    if (fromAcc.id == toAcc.id) {
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(
+                                this@QuickEntryActivity,
+                                "Cannot transfer to the same account",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        return@launch
+                    }
+                }
+
+                val txCurrency = fromAcc?.currency ?: baseCurrency
 
                 val combinedNotes = when {
                     note.isNotBlank() && description.isNotBlank() -> "$note • $description"
@@ -98,7 +169,7 @@ class QuickEntryActivity : ComponentActivity() {
                 val transaction = TransactionEntity(
                     title = finalTitle,
                     amount = amount,
-                    currency = currency,
+                    currency = txCurrency,
                     type = type,
                     category = category,
                     subcategory = subcategory,
@@ -110,30 +181,34 @@ class QuickEntryActivity : ComponentActivity() {
 
                 database.transactionDao().insertTransaction(transaction)
 
-                // Update account balances
+                // Update account balances with multi-currency conversion
                 when (type) {
                     "EXPENSE" -> {
                         if (fromAcc != null) {
-                            database.accountDao().updateBalance(fromAcc.id, fromAcc.currentBalance - amount)
+                            val debitAmount = CurrencyService.convert(amount, txCurrency, fromAcc.currency)
+                            database.accountDao().updateBalance(fromAcc.id, fromAcc.currentBalance - debitAmount)
                         }
                     }
                     "INCOME" -> {
                         if (fromAcc != null) {
-                            database.accountDao().updateBalance(fromAcc.id, fromAcc.currentBalance + amount)
+                            val creditAmount = CurrencyService.convert(amount, txCurrency, fromAcc.currency)
+                            database.accountDao().updateBalance(fromAcc.id, fromAcc.currentBalance + creditAmount)
                         }
                     }
                     "TRANSFER" -> {
                         if (fromAcc != null) {
-                            database.accountDao().updateBalance(fromAcc.id, fromAcc.currentBalance - amount)
+                            val debitAmount = CurrencyService.convert(amount, txCurrency, fromAcc.currency)
+                            database.accountDao().updateBalance(fromAcc.id, fromAcc.currentBalance - debitAmount)
                         }
                         if (toAcc != null) {
-                            database.accountDao().updateBalance(toAcc.id, toAcc.currentBalance + amount)
+                            val creditAmount = CurrencyService.convert(amount, txCurrency, toAcc.currency)
+                            database.accountDao().updateBalance(toAcc.id, toAcc.currentBalance + creditAmount)
                         }
                     }
                 }
 
                 withContext(Dispatchers.Main) {
-                    val formatted = CurrencyService.formatDisplayAmount(amount, currency)
+                    val formatted = CurrencyService.formatDisplayAmount(amount, txCurrency)
                     val msg = if (type == "TRANSFER") {
                         "Transfer: $formatted from ${fromAcc?.name} to ${toAcc?.name}"
                     } else {
