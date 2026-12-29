@@ -313,6 +313,67 @@ object TransferTariffMatcher {
         )
     }
 
+    fun detectStrictTransferRails(
+        fromAccount: AccountEntity?,
+        toAccount: AccountEntity?
+    ): List<TransferRail> {
+        if (fromAccount == null || toAccount == null) return emptyList()
+        val fromMobile = isMobile(fromAccount)
+        val fromBank = isBank(fromAccount)
+        val toCash = isCash(toAccount)
+        val toMobile = isMobile(toAccount)
+        val toBank = isBank(toAccount)
+
+        return when {
+            fromMobile && toCash -> listOf(TransferRail.VODACOM_TO_CASH)
+            fromMobile && toBank -> listOf(TransferRail.VODACOM_TO_BANK)
+            fromMobile && toMobile -> {
+                if (isVodacom(fromAccount) && isVodacom(toAccount)) {
+                    listOf(TransferRail.VODACOM_SAME_NETWORK)
+                } else {
+                    listOf(TransferRail.VODACOM_OTHER_NETWORK)
+                }
+            }
+            fromBank && toCash -> listOf(
+                TransferRail.CRDB_TO_CASH_ATM,
+                TransferRail.CRDB_TO_CASH_OTC_SAVINGS,
+                TransferRail.CRDB_TO_CASH_OTC_CURRENT
+            )
+            fromBank && toMobile -> listOf(TransferRail.CRDB_TO_MOBILE)
+            fromBank && toBank -> {
+                if (isCrdb(fromAccount) && isCrdb(toAccount)) {
+                    listOf(TransferRail.CRDB_TO_CRDB)
+                } else {
+                    listOf(TransferRail.CRDB_TO_OTHER_BANK)
+                }
+            }
+            else -> emptyList()
+        }
+    }
+
+    /**
+     * Strictly matches a tariff fee without guessing.
+     * Returns null if account route/payment type cannot be mapped to a known rail or no tier matches [amount].
+     */
+    fun findBestTariffMatch(
+        schedules: List<TariffSchedule>,
+        fromAccount: AccountEntity?,
+        toAccount: AccountEntity?,
+        amount: Double,
+        explicitRail: TransferRail? = null
+    ): TariffMatchResult? {
+        if (amount <= 0.0 || fromAccount == null) return null
+        if (explicitRail != null) {
+            val schedule = schedules.firstOrNull { it.rail == explicitRail } ?: return null
+            return matchSchedule(schedule, amount, isRecommended = true)
+        }
+        val candidateRails = detectStrictTransferRails(fromAccount, toAccount)
+        if (candidateRails.isEmpty()) return null
+        val primaryRail = candidateRails.first()
+        val primarySchedule = schedules.firstOrNull { it.rail == primaryRail } ?: return null
+        return matchSchedule(primarySchedule, amount, isRecommended = true)
+    }
+
     fun suggestForTransfer(
         schedules: List<TariffSchedule>,
         fromAccount: AccountEntity?,

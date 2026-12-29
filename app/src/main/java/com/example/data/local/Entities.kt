@@ -101,7 +101,8 @@ data class AccountEntity(
         Index(value = ["accountId"]),
         Index(value = ["categoryId"]),
         Index(value = ["category"]),
-        Index(value = ["type"])
+        Index(value = ["type"]),
+        Index(value = ["groupId"])
     ]
 )
 data class TransactionEntity(
@@ -136,7 +137,8 @@ data class TransactionEntity(
     val counterpartyName: String = "",
     val counterpartyNumber: String = "",
     val possibleDuplicateOf: Long? = null,
-    val confidence: Double = 1.0
+    val confidence: Double = 1.0,
+    val groupId: String? = null
 )
 
 @Entity(

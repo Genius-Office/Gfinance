@@ -14,6 +14,18 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
     suspend fun getTransactionById(id: Long): TransactionEntity?
 
+    @Query("SELECT * FROM transactions WHERE sourceId = :sourceId LIMIT 1")
+    suspend fun getTransactionBySourceId(sourceId: String): TransactionEntity?
+
+    @Query("SELECT * FROM transactions WHERE groupId = :groupId ORDER BY id ASC")
+    suspend fun getTransactionsByGroupId(groupId: String): List<TransactionEntity>
+
+    @Query("DELETE FROM transactions WHERE groupId = :groupId")
+    suspend fun deleteTransactionsByGroupId(groupId: String)
+
+    @Query("SELECT COUNT(*) FROM transactions WHERE receiptPath = :receiptPath")
+    suspend fun countTransactionsWithReceipt(receiptPath: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(transaction: TransactionEntity): Long
 

@@ -5,10 +5,46 @@ import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class TariffFeeSettings(
+    val autoFillFees: Boolean = false,
+    val expenseEntryFeesEnabled: Boolean = false
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("autoFillFees", autoFillFees)
+        put("expenseEntryFeesEnabled", expenseEntryFeesEnabled)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject?): TariffFeeSettings {
+            if (obj == null) return TariffFeeSettings()
+            return TariffFeeSettings(
+                autoFillFees = obj.optBoolean("autoFillFees", false),
+                expenseEntryFeesEnabled = obj.optBoolean("expenseEntryFeesEnabled", false)
+            )
+        }
+    }
+}
+
 class TransferTariffPreferences(context: Context) {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("transfer_tariff_prefs", Context.MODE_PRIVATE)
+
+    fun loadFeeSettings(): TariffFeeSettings {
+        val autoFill = prefs.getBoolean(KEY_AUTO_FILL_FEES, false)
+        val expenseFees = prefs.getBoolean(KEY_EXPENSE_ENTRY_FEES, false)
+        return TariffFeeSettings(
+            autoFillFees = autoFill,
+            expenseEntryFeesEnabled = expenseFees
+        )
+    }
+
+    fun saveFeeSettings(settings: TariffFeeSettings) {
+        prefs.edit()
+            .putBoolean(KEY_AUTO_FILL_FEES, settings.autoFillFees)
+            .putBoolean(KEY_EXPENSE_ENTRY_FEES, settings.expenseEntryFeesEnabled)
+            .apply()
+    }
 
     fun loadSchedules(): List<TariffSchedule> {
         val raw = prefs.getString(KEY_SCHEDULES, null)
@@ -40,6 +76,16 @@ class TransferTariffPreferences(context: Context) {
 
     fun saveSchedules(schedules: List<TariffSchedule>) {
         prefs.edit().putString(KEY_SCHEDULES, encodeSchedules(schedules)).apply()
+    }
+
+    fun exportSchedulesJson(): JSONArray = JSONArray(encodeSchedules(loadSchedules()))
+
+    fun importSchedulesJson(arr: JSONArray?) {
+        if (arr == null) return
+        val parsed = runCatching { decodeSchedules(arr.toString()) }.getOrNull()
+        if (!parsed.isNullOrEmpty()) {
+            saveSchedules(parsed)
+        }
     }
 
     fun resetToDefaults(): List<TariffSchedule> {
@@ -120,5 +166,7 @@ class TransferTariffPreferences(context: Context) {
 
     companion object {
         private const val KEY_SCHEDULES = "tariff_schedules_json_v1"
+        private const val KEY_AUTO_FILL_FEES = "tariff_auto_fill_fees"
+        private const val KEY_EXPENSE_ENTRY_FEES = "tariff_expense_entry_fees"
     }
 }

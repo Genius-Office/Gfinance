@@ -3,6 +3,8 @@ package com.example.domain
 import android.content.Context
 
 object CategoryRegistry {
+    const val TRANSACTION_FEE_CATEGORY = "Transaction Fees"
+
     // Categories for EXPENSES
     val expenseCategories = mapOf(
         "Food & Beverages" to listOf("Groceries", "Restaurants & Dining", "Coffee & Snacks", "Takeout & Delivery"),
@@ -10,6 +12,7 @@ object CategoryRegistry {
         "Personal Care" to listOf("Health & Fitness", "Salon & Grooming", "Apparel & Clothes", "Cosmetics & Skincare"),
         "Transportation" to listOf("Fuel & Gas", "Public Transit", "Rideshare & Taxis", "Parking & Tolls", "Auto Maintenance"),
         "Entertainment & Leisure" to listOf("Streaming & Digital", "Movies & Events", "Hobbies & Gaming", "Outings & Travel"),
+        TRANSACTION_FEE_CATEGORY to listOf("Transfer Fee", "Payment Fee", "ATM & Cash Out Fee", "Government Levy", "Bank Charge"),
         "Other Expenses" to listOf("Education & Books", "Gifts & Charity", "Medical & Pharmacy", "General Miscellaneous")
     )
 

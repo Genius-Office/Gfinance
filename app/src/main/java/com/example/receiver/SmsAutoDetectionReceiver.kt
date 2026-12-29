@@ -27,6 +27,7 @@ import com.example.domain.SmsParseAction
 import com.example.domain.SmsRecentTransaction
 import com.example.domain.SmsSensorPreferences
 import com.example.domain.SmsTransactionParser
+import com.example.domain.TransactionFeeHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -145,12 +146,54 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
                     val existing = database.transactionDao().getTransactionById(detectionResult.mergeWithId)
                     if (existing != null) {
                         val merged = mergeTransaction(existing, detectionResult, sender, fullBody, accounts)
-                        // Reverse old transaction balance & linked goal effects first
+                        val existingFeeTx = database.transactionDao().getTransactionBySourceId(TransactionFeeHelper.linkedSourceId(existing.id))
+                        val mergedTypeUpper = merged.type.uppercase(Locale.ROOT)
+                        val feeAccId = merged.fromAccountId ?: merged.toAccountId
+                        val shouldSplitMergedFee = merged.transferRateOrFee > 0.0 && feeAccId != null &&
+                            (mergedTypeUpper == "TRANSFER" || mergedTypeUpper == "EXPENSE")
+                        val parentMerged = if (shouldSplitMergedFee) merged.copy(transferRateOrFee = 0.0) else merged
+
+                        // Reverse old transaction (and any linked fee expense) balance effects first
                         applyTransactionBalanceEffect(database, existing, sign = -1.0, reasonPrefix = "Revert for SMS merge")
-                        database.transactionDao().updateTransaction(merged)
-                        applyTransactionBalanceEffect(database, merged, sign = 1.0, reasonPrefix = "Merged SMS update")
+                        if (existingFeeTx != null) {
+                            applyTransactionBalanceEffect(database, existingFeeTx, sign = -1.0, reasonPrefix = "Revert fee for SMS merge")
+                        }
+
+                        database.transactionDao().updateTransaction(parentMerged)
+                        applyTransactionBalanceEffect(database, parentMerged, sign = 1.0, reasonPrefix = "Merged SMS update")
+
+                        if (shouldSplitMergedFee && feeAccId != null) {
+                            val fromName = accounts.find { it.id == feeAccId }?.name.orEmpty()
+                            val toName = parentMerged.toAccountId?.let { id -> accounts.find { it.id == id }?.name }
+                            com.example.data.repository.FinanceRepository(database)
+                                .ensureTransactionFeeCategory(TransactionFeeHelper.feeSubcategoryForAccount(fromName))
+                            val feeTx = TransactionFeeHelper.createLinkedFeeExpense(
+                                parentId = parentMerged.id,
+                                parentTitle = parentMerged.title,
+                                parentType = parentMerged.type,
+                                feeAmount = merged.transferRateOrFee,
+                                currency = parentMerged.currency,
+                                fromAccountId = feeAccId,
+                                fromAccountName = fromName,
+                                toAccountName = toName,
+                                dateMillis = parentMerged.dateMillis,
+                                isAutoParsed = true
+                            )
+                            val savedFeeTx = if (existingFeeTx != null) {
+                                val updated = feeTx.copy(id = existingFeeTx.id, updatedAt = System.currentTimeMillis())
+                                database.transactionDao().updateTransaction(updated)
+                                updated
+                            } else {
+                                val feeId = database.transactionDao().insertTransaction(feeTx)
+                                feeTx.copy(id = feeId)
+                            }
+                            applyTransactionBalanceEffect(database, savedFeeTx, sign = 1.0, reasonPrefix = "Merged SMS fee")
+                        } else if (existingFeeTx != null) {
+                            applyTransactionBalanceEffect(database, existingFeeTx, sign = 1.0, reasonPrefix = "Restore SMS fee")
+                        }
+
                         if (config.notifyOnDetection) {
-                            showNotification(appContext, detectionResult, merged.id, merged.amount, merged.currency, isMerged = true)
+                            showNotification(appContext, detectionResult, parentMerged.id, parentMerged.amount, parentMerged.currency, isMerged = true)
                         }
                         return@launch
                     }
@@ -180,11 +223,15 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
                     else -> "SMS Feed"
                 }
 
+                val txTypeUpper = detectionResult.type.uppercase(Locale.ROOT)
+                val shouldSplitFee = convertedFee > 0.0 && finalFromId != null &&
+                    (txTypeUpper == "TRANSFER" || txTypeUpper == "EXPENSE")
+
                 val tx = TransactionEntity(
                     title = detectionResult.cleanTitle.ifBlank { detectionResult.counterpartyName.ifBlank { sender } },
                     amount = convertedAmount,
                     currency = finalCurrency,
-                    type = detectionResult.type.uppercase(Locale.ROOT),
+                    type = txTypeUpper,
                     category = detectionResult.category.ifBlank { "Others" },
                     subcategory = sub,
                     dateMillis = detectionResult.dateMillis,
@@ -193,7 +240,7 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
                     isAutoParsed = true,
                     fromAccountId = finalFromId,
                     toAccountId = finalToId,
-                    transferRateOrFee = convertedFee,
+                    transferRateOrFee = if (shouldSplitFee) 0.0 else convertedFee,
                     needsCheck = detectionResult.needsCheck,
                     checkNote = detectionResult.checkNote,
                     referenceCode = detectionResult.referenceCode,
@@ -208,6 +255,27 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
 
                 val insertedId = database.transactionDao().insertTransaction(tx)
                 applyTransactionBalanceEffect(database, tx.copy(id = insertedId), sign = 1.0, reasonPrefix = "Auto SMS")
+
+                if (shouldSplitFee && finalFromId != null) {
+                    val fromName = accounts.find { it.id == finalFromId }?.name.orEmpty()
+                    val toName = finalToId?.let { id -> accounts.find { it.id == id }?.name }
+                    com.example.data.repository.FinanceRepository(database)
+                        .ensureTransactionFeeCategory(TransactionFeeHelper.feeSubcategoryForAccount(fromName))
+                    val feeTx = TransactionFeeHelper.createLinkedFeeExpense(
+                        parentId = insertedId,
+                        parentTitle = tx.title,
+                        parentType = tx.type,
+                        feeAmount = convertedFee,
+                        currency = finalCurrency,
+                        fromAccountId = finalFromId,
+                        fromAccountName = fromName,
+                        toAccountName = toName,
+                        dateMillis = tx.dateMillis,
+                        isAutoParsed = true
+                    )
+                    val feeId = database.transactionDao().insertTransaction(feeTx)
+                    applyTransactionBalanceEffect(database, feeTx.copy(id = feeId), sign = 1.0, reasonPrefix = "Auto SMS Fee")
+                }
 
                 if (config.notifyOnDetection) {
                     showNotification(appContext, detectionResult, insertedId, convertedAmount, finalCurrency, isMerged = false)
@@ -615,7 +683,8 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
                     rawText = tx.rawSharedText ?: "",
                     isPendingReview = false,
                     title = tx.title,
-                    notes = tx.notes
+                    notes = tx.notes,
+                    groupId = tx.groupId
                 )
             }
             val fromPending = pendingReviews.map { r ->

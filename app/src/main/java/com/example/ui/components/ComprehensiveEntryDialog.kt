@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -47,14 +49,18 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.AccountEntity
 import com.example.domain.CategoryRegistry
+import com.example.domain.DataEntryConfig
 import com.example.domain.DescriptionWordService
+import com.example.domain.OptionalEntryField
 import com.example.domain.PastEntryRecord
 import com.example.domain.TransferCategory
+import com.example.domain.TransferRail
 import com.example.domain.TransferTariffMatcher
 import com.example.domain.storage.ReceiptStorageManager
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -91,14 +97,59 @@ fun ComprehensiveEntryDialog(
     val baseCurrency by viewModel.baseCurrency.collectAsState()
     val customCategories by viewModel.customCategories.collectAsState()
     val tariffSchedules by viewModel.tariffSchedules.collectAsState()
+    val tariffFeeSettings by viewModel.tariffFeeSettings.collectAsState()
+    val dataEntryConfig by viewModel.dataEntryConfig.collectAsState()
 
     var selectedType by remember { mutableStateOf(initialType) } // "INCOME", "EXPENSE", "TRANSFER"
     var amountStr by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var transferFeeStr by remember { mutableStateOf("") }
+    var feeManuallyEdited by remember { mutableStateOf(false) }
+    var selectedFeeRailOverride by remember { mutableStateOf<TransferRail?>(null) }
+    var feeStatusMessage by remember { mutableStateOf<String?>(null) }
+    var feeHasNoTariffMatch by remember { mutableStateOf(false) }
     var showFeeDialog by remember { mutableStateOf(false) }
     var activeTransferAccountTarget by remember { mutableStateOf("FROM") } // "FROM" or "TO"
+    var isSaving by remember { mutableStateOf(false) }
+    var userExplicitlyPickedCategory by remember { mutableStateOf(false) }
+
+    // Group Recording mode state (expenses only, shown only when enabled in Data Entry Settings)
+    var isGroupMode by remember { mutableStateOf(false) }
+    var groupRows by remember { mutableStateOf(listOf(GroupRowDraft(), GroupRowDraft())) }
+    var showDiscardGroupConfirm by remember { mutableStateOf(false) }
+    val groupPageScrollState = rememberScrollState()
+    var groupSectionTopPx by remember { mutableIntStateOf(0) }
+    var groupAutoScrollTrigger by remember { mutableIntStateOf(0) }
+    var groupRowAddScrollTrigger by remember { mutableIntStateOf(0) }
+
+    // Scroll the page up automatically ONLY when the user selects the grouping icon
+    LaunchedEffect(groupAutoScrollTrigger) {
+        if (groupAutoScrollTrigger > 0 && isGroupMode && selectedType == "EXPENSE") {
+            withFrameNanos { }
+            delay(60)
+            withFrameNanos { }
+            val target = groupSectionTopPx.coerceIn(0, groupPageScrollState.maxValue)
+            groupPageScrollState.animateScrollTo(target)
+        }
+    }
+
+    // Keep scrolling smoothly as the user adds more group entry rows
+    LaunchedEffect(groupRowAddScrollTrigger) {
+        if (groupRowAddScrollTrigger > 0 && isGroupMode && selectedType == "EXPENSE") {
+            withFrameNanos { }
+            delay(80)
+            withFrameNanos { }
+            groupPageScrollState.animateScrollTo(groupPageScrollState.maxValue)
+        }
+    }
+
+    // Reset page scroll when exiting group mode
+    LaunchedEffect(isGroupMode) {
+        if (!isGroupMode && groupPageScrollState.value != 0) {
+            groupPageScrollState.scrollTo(0)
+        }
+    }
 
     // Recurrence / Next Expense Plan state
     var showRecurrenceDialog by remember { mutableStateOf(false) }
@@ -139,20 +190,25 @@ fun ComprehensiveEntryDialog(
         }
     }
 
-    // Visibility toggles
-    var isSelectionAreaVisible by remember { mutableStateOf(true) }
-    var showKeypad by remember { mutableStateOf(false) }
+    // Open with Amount focused and keypad ready for faster entry
+    var isSelectionAreaVisible by remember { mutableStateOf(false) }
+    var showKeypad by remember { mutableStateOf(true) }
 
     // Date
     val calendar = remember { Calendar.getInstance() }
     var selectedDateMillis by remember { mutableLongStateOf(calendar.timeInMillis) }
     val displayDateFormat = remember { SimpleDateFormat("dd/MM/yyyy (EEE)", Locale.US) }
 
-    // Account Selection - Default entry account to preferred or first account in DB
+    // Account Selection - Prefer explicit arg -> last used/default from Data Entry Settings -> Cash -> first DB account
     var selectedAccountId by remember(accounts, initialAccountId) {
         val preferred = if (initialAccountId != null) {
             accounts.find { it.id == initialAccountId }
-        } else null
+        } else {
+            val configAccId = if (dataEntryConfig.canSuggestAccounts() || dataEntryConfig.defaultAccountId > 0L) {
+                dataEntryConfig.resolvedInitialAccountId()
+            } else 0L
+            if (configAccId > 0L) accounts.find { it.id == configAccId } else null
+        }
 
         val physicalCash = preferred ?: accounts.find {
             it.name.contains("Physical Cash", ignoreCase = true) ||
@@ -177,9 +233,15 @@ fun ComprehensiveEntryDialog(
         mutableStateOf<Long?>(dest?.id)
     }
 
-    // Category & Subcategory Selection
-    var selectedCategory by remember { mutableStateOf("") }
-    var selectedSubcategory by remember { mutableStateOf("") }
+    // Category & Subcategory Selection (prefill last used / default from Data Entry Settings)
+    var selectedCategory by remember { mutableStateOf(dataEntryConfig.resolvedInitialCategory()) }
+    var selectedSubcategory by remember {
+        mutableStateOf(
+            if (dataEntryConfig.lastUsedCategory.isNotBlank() &&
+                selectedCategory.equals(dataEntryConfig.lastUsedCategory, ignoreCase = true)
+            ) dataEntryConfig.lastUsedSubcategory else ""
+        )
+    }
 
     // Quick Add category & subcategory dialog states
     var showQuickAddSubcategoryDialog by remember { mutableStateOf(false) }
@@ -376,55 +438,220 @@ fun ComprehensiveEntryDialog(
         groupedNotesMap.values.flatten().distinct()
     }
 
-    // Real-time suggestions while typing in note field
-    val noteSuggestions = remember(notes, allKnownNotes) {
+    // Real-time suggestions while typing in note field (background filtered)
+    val noteSuggestions by produceState(
+        initialValue = emptyList<String>(),
+        key1 = notes,
+        key2 = allKnownNotes,
+        key3 = dataEntryConfig.canSuggestDescriptions()
+    ) {
+        if (!dataEntryConfig.canSuggestDescriptions()) {
+            value = emptyList()
+            return@produceState
+        }
         val query = notes.trim()
-        if (query.isNotEmpty()) {
-            allKnownNotes.filter {
-                it.contains(query, ignoreCase = true) && !it.equals(query, ignoreCase = true)
-            }.take(5)
-        } else {
-            emptyList()
+        value = if (query.isNotEmpty()) {
+            withContext(Dispatchers.Default) {
+                allKnownNotes.filter {
+                    it.contains(query, ignoreCase = true) && !it.equals(query, ignoreCase = true)
+                }.take(5)
+            }
+        } else emptyList()
+    }
+
+    // Past feed entries computed on Dispatchers.Default, respecting Clear Suggestion History
+    val pastFeedEntries by produceState(
+        initialValue = emptyList<PastEntryRecord>(),
+        key1 = transactions,
+        key2 = dataEntryConfig.suggestionHistoryClearedAtMillis
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val cutoff = dataEntryConfig.suggestionHistoryClearedAtMillis
+            transactions
+                .asSequence()
+                .filter { it.dateMillis >= cutoff }
+                .mapNotNull { tx ->
+                    val t = tx.title.trim()
+                    if (t.isNotBlank()) {
+                        PastEntryRecord(
+                            title = t,
+                            notes = tx.notes.trim(),
+                            category = tx.category.trim(),
+                            subcategory = tx.subcategory.trim(),
+                            timestamp = tx.dateMillis
+                        )
+                    } else null
+                }
+                .distinctBy { "${it.title.lowercase()}__${it.notes.lowercase()}" }
+                .toList()
         }
     }
 
-    // Past feed entries for smart description auto-completion and note formatting copy
-    val pastFeedEntries = remember(transactions) {
-        transactions.mapNotNull { tx ->
-            val t = tx.title.trim()
-            if (t.isNotBlank()) {
-                PastEntryRecord(
-                    title = t,
-                    notes = tx.notes.trim(),
-                    category = tx.category.trim(),
-                    subcategory = tx.subcategory.trim(),
-                    timestamp = tx.dateMillis
-                )
-            } else null
-        }.distinctBy { "${it.title.lowercase()}__${it.notes.lowercase()}" }
-    }
-
-    // Real-time suggestions based on typed letters and past feed entries
-    val descriptionSuggestions = remember(title, pastFeedEntries) {
+    // Real-time description suggestions computed off main thread
+    val descriptionSuggestions by produceState(
+        initialValue = emptyList<PastEntryRecord>(),
+        key1 = title,
+        key2 = pastFeedEntries,
+        key3 = dataEntryConfig.canSuggestDescriptions()
+    ) {
+        if (!dataEntryConfig.canSuggestDescriptions()) {
+            value = emptyList()
+            return@produceState
+        }
         val query = title.trim()
-        if (query.isNotEmpty()) {
-            pastFeedEntries.filter {
-                it.title.contains(query, ignoreCase = true) || it.notes.contains(query, ignoreCase = true)
-            }.take(8)
-        } else {
-            emptyList()
-        }
+        value = if (query.isNotEmpty()) {
+            withContext(Dispatchers.Default) {
+                pastFeedEntries.filter {
+                    it.title.contains(query, ignoreCase = true) || it.notes.contains(query, ignoreCase = true)
+                }.take(8)
+            }
+        } else emptyList()
     }
 
     // Category-grouped words and phrases
-    val activeCategoryWords = remember(selectedCategory, wordCustomizationRefreshTrigger, pastFeedEntries) {
-        DescriptionWordService.getWordsForCategory(context, selectedCategory, pastFeedEntries)
+    val activeCategoryWords = remember(selectedCategory, wordCustomizationRefreshTrigger, pastFeedEntries, dataEntryConfig.canSuggestDescriptions()) {
+        if (!dataEntryConfig.canSuggestDescriptions()) emptyList()
+        else DescriptionWordService.getWordsForCategory(context, selectedCategory, pastFeedEntries)
     }
 
     val parsedAmount = parseFormattedAmount(amountStr)
-    val canSubmit = parsedAmount > 0
+    val groupTotalAmount = remember(groupRows) {
+        groupRows.sumOf { if (it.parsedAmount > 0.0) it.parsedAmount else 0.0 }
+    }
+    val hasUnsavedGroupRows = isGroupMode && groupRows.any { !it.isCompletelyEmpty }
+    val canSubmit = if (isGroupMode) groupTotalAmount > 0.0 && !isSaving else parsedAmount > 0 && !isSaving
+
+    // Format helper for auto-filled fees (preserves explicit "0")
+    fun formatTariffFeeInput(value: Double): String {
+        return when {
+            value <= 0.0 -> "0"
+            value % 1.0 == 0.0 -> formatAmountWithCommas(value.toLong().toString())
+            else -> String.format(Locale.US, "%.2f", value)
+        }
+    }
+
+    // Strict Tariff auto-fill (only when Auto-fill fees is ON, respects manual edits including 0, never guesses)
+    val activeFeeBaseAmount = if (isGroupMode && selectedType == "EXPENSE") groupTotalAmount else parsedAmount
+    LaunchedEffect(
+        tariffFeeSettings.autoFillFees,
+        tariffFeeSettings.expenseEntryFeesEnabled,
+        selectedType,
+        isGroupMode,
+        selectedAccountId,
+        toAccountId,
+        activeFeeBaseAmount,
+        selectedFeeRailOverride,
+        tariffSchedules,
+        feeManuallyEdited
+    ) {
+        val appliesHere = selectedType == "TRANSFER" ||
+            (selectedType == "EXPENSE" && tariffFeeSettings.expenseEntryFeesEnabled)
+        if (!appliesHere) {
+            feeStatusMessage = null
+            feeHasNoTariffMatch = false
+            return@LaunchedEffect
+        }
+        if (!tariffFeeSettings.autoFillFees) {
+            feeStatusMessage = null
+            feeHasNoTariffMatch = false
+            return@LaunchedEffect
+        }
+        if (feeManuallyEdited) {
+            feeStatusMessage = "Manual fee kept"
+            feeHasNoTariffMatch = false
+            return@LaunchedEffect
+        }
+
+        val fromAcc = accounts.find { it.id == selectedAccountId }
+        val toAcc = if (selectedType == "TRANSFER") accounts.find { it.id == toAccountId } else null
+
+        val readyToMatch = when (selectedType) {
+            "TRANSFER" -> fromAcc != null && toAcc != null && activeFeeBaseAmount > 0.0
+            "EXPENSE" -> fromAcc != null && selectedFeeRailOverride != null && activeFeeBaseAmount > 0.0
+            else -> false
+        }
+        if (!readyToMatch) {
+            feeStatusMessage = null
+            feeHasNoTariffMatch = false
+            return@LaunchedEffect
+        }
+
+        val match = TransferTariffMatcher.findBestTariffMatch(
+            schedules = tariffSchedules,
+            fromAccount = fromAcc,
+            toAccount = toAcc,
+            amount = activeFeeBaseAmount,
+            explicitRail = selectedFeeRailOverride
+        )
+        if (match != null) {
+            transferFeeStr = formatTariffFeeInput(match.totalFee)
+            feeStatusMessage = "Tariff: ${match.schedule.rail.shortTitle}"
+            feeHasNoTariffMatch = false
+        } else {
+            transferFeeStr = ""
+            feeStatusMessage = "No matching tariff found"
+            feeHasNoTariffMatch = true
+        }
+    }
+
+    fun requestCloseDialog() {
+        if (hasUnsavedGroupRows) {
+            showDiscardGroupConfirm = true
+        } else {
+            onDismiss()
+        }
+    }
 
     fun commitRecord(continueAdding: Boolean) {
+        if (isSaving) return
+
+        // Group Recording save path (expenses only, single atomic DB transaction)
+        if (isGroupMode && selectedType == "EXPENSE") {
+            val (markedRows, validItems) = validateGroupRows(groupRows)
+            groupRows = markedRows
+            if (validItems == null) {
+                viewModel.showMessage("Please enter a valid amount for each named item.")
+                return
+            }
+            if (validItems.isEmpty()) {
+                viewModel.showMessage("Add at least one item with a valid amount.")
+                return
+            }
+            val effectiveAccount = selectedAccount?.id ?: accounts.firstOrNull()?.id
+            val resolvedCategory = selectedCategory.ifBlank { "Food & Beverages" }
+            val resolvedGroupFee = if (tariffFeeSettings.expenseEntryFeesEnabled) {
+                transferFeeStr.replace(",", "").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+            } else 0.0
+            isSaving = true
+            viewModel.recordGroupExpenses(
+                items = validItems,
+                currency = baseCurrency,
+                category = resolvedCategory,
+                subcategory = selectedSubcategory,
+                dateMillis = selectedDateMillis,
+                notes = notes,
+                fromAccountId = effectiveAccount,
+                receiptPath = attachedReceiptPath,
+                groupFeeAmount = resolvedGroupFee,
+                onComplete = { _, _, _ ->
+                    isSaving = false
+                    if (continueAdding) {
+                        groupRows = listOf(GroupRowDraft(), GroupRowDraft())
+                        notes = ""
+                        transferFeeStr = ""
+                        feeManuallyEdited = false
+                        selectedFeeRailOverride = null
+                        feeStatusMessage = null
+                        feeHasNoTariffMatch = false
+                        attachedReceiptPath = null
+                    } else {
+                        onDismiss()
+                    }
+                }
+            )
+            return
+        }
+
         if (!canSubmit) return
         val fee = transferFeeStr.replace(",", "").toDoubleOrNull() ?: 0.0
 
@@ -448,22 +675,31 @@ fun ComprehensiveEntryDialog(
             }
         }
 
+        val resolvedCategory = selectedCategory.ifBlank {
+            if (selectedType == "INCOME") "Primary Salary" else "Food & Beverages"
+        }
+
+        isSaving = true
         viewModel.recordComprehensiveTransaction(
             title = effectiveTitle,
             amount = parsedAmount,
             currency = baseCurrency,
             type = selectedType,
-            category = selectedCategory.ifBlank {
-                if (selectedType == "INCOME") "Primary Salary" else "Food & Beverages"
-            },
+            category = resolvedCategory,
             subcategory = selectedSubcategory,
             dateMillis = selectedDateMillis,
             notes = notes,
             fromAccountId = if (selectedType == "EXPENSE" || selectedType == "TRANSFER") effectiveAccount else null,
             toAccountId = if (selectedType == "INCOME") effectiveAccount else if (selectedType == "TRANSFER") targetDestination else null,
-            transferRateOrFee = fee,
+            transferRateOrFee = when (selectedType) {
+                "TRANSFER" -> fee
+                "EXPENSE" -> if (tariffFeeSettings.expenseEntryFeesEnabled) fee else 0.0
+                else -> 0.0
+            },
             receiptPath = attachedReceiptPath
         )
+
+        viewModel.saveLastUsedEntryDefaults(effectiveAccount, resolvedCategory, selectedSubcategory)
 
         // If recurrence / repeat sign was selected, automatically register in Next Expenses portal
         if (selectedRecurrenceType != null && selectedType == "EXPENSE") {
@@ -497,14 +733,19 @@ fun ComprehensiveEntryDialog(
             notes = ""
             title = ""
             transferFeeStr = ""
+            feeManuallyEdited = false
+            selectedFeeRailOverride = null
+            feeStatusMessage = null
+            feeHasNoTariffMatch = false
             attachedReceiptPath = null
+            isSaving = false
         } else {
             onDismiss()
         }
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { requestCloseDialog() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -528,7 +769,7 @@ fun ComprehensiveEntryDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = { requestCloseDialog() }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
@@ -546,7 +787,10 @@ fun ComprehensiveEntryDialog(
                     Spacer(modifier = Modifier.size(48.dp))
                 }
 
-                // ================= CLASSIFICATION TABS =================
+                val inGroupView = isGroupMode && selectedType == "EXPENSE"
+
+                val topFormFieldsContent: @Composable () -> Unit = {
+                    // ================= CLASSIFICATION TABS =================
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -564,8 +808,10 @@ fun ComprehensiveEntryDialog(
                                     keyboardController?.hide()
                                     focusManager.clearFocus()
                                     selectedType = upper
+                                    if (upper != "EXPENSE") isGroupMode = false
                                     selectedCategory = ""
                                     selectedSubcategory = ""
+                                    userExplicitlyPickedCategory = false
                                     activePickerMode = PickerMode.ACCOUNTS
                                     isSelectionAreaVisible = true
                                     showKeypad = false
@@ -764,38 +1010,40 @@ fun ComprehensiveEntryDialog(
                             color = Color.White,
                             modifier = Modifier.weight(1f)
                         )
-                        // Interactive Repeat Sign: Monthly, No Months, Customizable
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (selectedRecurrenceType != null) Color(0xFF1E3A8A) else Color(0xFF252C3B),
-                            border = BorderStroke(1.dp, if (selectedRecurrenceType != null) Color(0xFF3B82F6) else Color(0xFF333D4F)),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { showRecurrenceDialog = true }
-                                .testTag("entry_repeat_sign_button")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        // Interactive Repeat Sign (controlled by Data Entry Settings -> Recurrence)
+                        if (dataEntryConfig.isFieldVisible(OptionalEntryField.RECURRENCE)) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (selectedRecurrenceType != null) Color(0xFF1E3A8A) else Color(0xFF252C3B),
+                                border = BorderStroke(1.dp, if (selectedRecurrenceType != null) Color(0xFF3B82F6) else Color(0xFF333D4F)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { showRecurrenceDialog = true }
+                                    .testTag("entry_repeat_sign_button")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Repeat,
-                                    contentDescription = "Recurrence / Repeat Options",
-                                    tint = if (selectedRecurrenceType != null) Color(0xFF93C5FD) else Color(0xFF94A3B8),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = when (selectedRecurrenceType) {
-                                        "MONTHLY" -> "Monthly"
-                                        "NO_MONTHS" -> "No Months"
-                                        "CUSTOMIZABLE" -> "${customIntervalDays}d"
-                                        else -> "Repeat / Plan"
-                                    },
-                                    fontSize = 11.sp,
-                                    fontWeight = if (selectedRecurrenceType != null) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selectedRecurrenceType != null) Color.White else Color(0xFF94A3B8)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Repeat,
+                                        contentDescription = "Recurrence / Repeat Options",
+                                        tint = if (selectedRecurrenceType != null) Color(0xFF93C5FD) else Color(0xFF94A3B8),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = when (selectedRecurrenceType) {
+                                            "MONTHLY" -> "Monthly"
+                                            "NO_MONTHS" -> "No Months"
+                                            "CUSTOMIZABLE" -> "${customIntervalDays}d"
+                                            else -> "Repeat / Plan"
+                                        },
+                                        fontSize = 11.sp,
+                                        fontWeight = if (selectedRecurrenceType != null) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selectedRecurrenceType != null) Color.White else Color(0xFF94A3B8)
+                                    )
+                                }
                             }
                         }
                     }
@@ -989,27 +1237,78 @@ fun ComprehensiveEntryDialog(
                             modifier = Modifier.width(80.dp)
                         )
                         Text(
-                            text = if (amountStr.isNotBlank()) amountStr else "0.00",
-                            color = if (amountStr.isNotBlank()) Color.White else Color(0xFF94A3B8),
+                            text = if (isGroupMode) {
+                                com.example.domain.CurrencyService.format(groupTotalAmount, baseCurrency)
+                            } else if (amountStr.isNotBlank()) amountStr else "0.00",
+                            color = if (isGroupMode || amountStr.isNotBlank()) Color.White else Color(0xFF94A3B8),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("entry_amount_input")
                         )
-                        if (selectedType == "TRANSFER") {
+                        // Group Recording icon next to Amount (visible ONLY when setting is ON and Expense selected)
+                        if (dataEntryConfig.groupRecordingEnabled && selectedType == "EXPENSE") {
+                            IconButton(
+                                onClick = {
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus()
+                                    if (!isGroupMode) {
+                                        val firstRow = GroupRowDraft(
+                                            amountStr = amountStr,
+                                            description = title
+                                        )
+                                        groupRows = listOf(firstRow, GroupRowDraft())
+                                        groupRowAddScrollTrigger = 0
+                                        isGroupMode = true
+                                        isSelectionAreaVisible = false
+                                        showKeypad = false
+                                        groupAutoScrollTrigger++
+                                    } else {
+                                        isGroupMode = false
+                                        showKeypad = true
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("entry_group_mode_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Layers,
+                                    contentDescription = if (isGroupMode) "Switch to single entry" else "Group Recording",
+                                    tint = if (isGroupMode) Color(0xFF60A5FA) else Color(0xFF94A3B8),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        if (selectedType == "TRANSFER" ||
+                            (selectedType == "EXPENSE" && tariffFeeSettings.expenseEntryFeesEnabled)
+                        ) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            val feeChipLabel = when {
+                                transferFeeStr.isNotBlank() && isGroupMode && selectedType == "EXPENSE" -> "Grp Fee: $transferFeeStr"
+                                transferFeeStr.isNotBlank() -> "Fee: $transferFeeStr"
+                                isGroupMode && selectedType == "EXPENSE" -> "Group Fee"
+                                selectedType == "EXPENSE" -> "Fee"
+                                else -> "Fees"
+                            }
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = if (transferFeeStr.isNotBlank()) Color(0xFF3B82F6).copy(alpha = 0.25f) else Color(0xFF252C3B),
                                 border = BorderStroke(1.dp, if (transferFeeStr.isNotBlank()) Color(0xFF3B82F6) else Color(0xFF3B4455)),
-                                modifier = Modifier.clickable { showFeeDialog = true }
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { showFeeDialog = true }
+                                    .testTag("entry_fee_button")
                             ) {
                                 Text(
-                                    text = if (transferFeeStr.isNotBlank()) "Fee: $transferFeeStr" else "Fees",
-                                    fontSize = 12.sp,
+                                    text = feeChipLabel,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (transferFeeStr.isNotBlank()) Color(0xFF90CAF9) else Color(0xFFCBD5E1),
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
                         }
@@ -1018,344 +1317,509 @@ fun ComprehensiveEntryDialog(
                         color = if (showKeypad) Color(0xFF3B82F6) else Color(0xFF2D3748),
                         thickness = if (showKeypad) 1.8.dp else 0.8.dp
                     )
-
-                    // 5. NOTE ROW (typing with suggestions + selection area pop up)
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    val showFeeStatusRow = (selectedType == "TRANSFER" ||
+                        (selectedType == "EXPENSE" && tariffFeeSettings.expenseEntryFeesEnabled)) &&
+                        (feeStatusMessage != null || feeManuallyEdited)
+                    if (showFeeStatusRow) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    activePickerMode = PickerMode.NOTES
-                                    isSelectionAreaVisible = true
-                                    showKeypad = false
-                                }
-                                .padding(vertical = 10.dp),
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                                .testTag("entry_fee_status_row"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Note",
-                                fontSize = 13.sp,
-                                color = Color(0xFF94A3B8),
-                                modifier = Modifier.width(80.dp)
-                            )
-                            BasicTextField(
-                                value = notes,
-                                onValueChange = { newNote ->
-                                    notes = newNote
+                                text = when {
+                                    feeHasNoTariffMatch -> "No matching tariff found"
+                                    feeManuallyEdited -> "Manual fee kept (${transferFeeStr.ifBlank { "0" }})"
+                                    else -> feeStatusMessage.orEmpty()
                                 },
-                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
-                                cursorBrush = SolidColor(Color(0xFF3B82F6)),
-                                singleLine = true,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("entry_note_input")
-                                    .onFocusChanged { focusState ->
-                                        if (focusState.isFocused) {
-                                            activePickerMode = PickerMode.NOTES
-                                            showKeypad = false
-                                        }
-                                    },
-                                decorationBox = { innerTextField ->
-                                    if (notes.isEmpty()) {
-                                        Text("Note", color = Color(0xFF94A3B8), fontSize = 14.sp)
-                                    }
-                                    innerTextField()
+                                fontSize = 11.sp,
+                                color = when {
+                                    feeHasNoTariffMatch -> WarningAmber
+                                    feeManuallyEdited -> Color(0xFFCBD5E1)
+                                    else -> Color(0xFF93C5FD)
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (feeManuallyEdited && tariffFeeSettings.autoFillFees) {
+                                TextButton(
+                                    onClick = { feeManuallyEdited = false },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 36.dp)
+                                        .testTag("use_tariff_fee_button")
+                                ) {
+                                    Text(
+                                        text = "Use tariff fee",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF60A5FA)
+                                    )
                                 }
-                            )
-                            // Button to pop up Notes selection zone
-                            IconButton(
-                                onClick = {
-                                    activePickerMode = PickerMode.NOTES
-                                    isSelectionAreaVisible = true
-                                    showKeypad = false
-                                },
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.History,
-                                    contentDescription = "Recent notes",
-                                    tint = Color(0xFF94A3B8),
-                                    modifier = Modifier.size(18.dp)
-                                )
                             }
                         }
+                    }
 
-                        // Real-time suggestions chips following the typed characters
-                        AnimatedVisibility(visible = noteSuggestions.isNotEmpty()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 80.dp, bottom = 6.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    noteSuggestions.forEach { suggestion ->
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = Color(0xFF1E293B),
-                                            border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.6f)),
-                                            modifier = Modifier.clickable {
-                                                notes = suggestion
-                                                isSelectionAreaVisible = false
+                    // 5+6. OPTIONAL SECTIONS (Order & Visibility from Data Entry Settings)
+                    val optionalOrder = remember(dataEntryConfig.fieldOrder, dataEntryConfig.visibleFields) {
+                        dataEntryConfig.orderedVisibleFields()
+                    }
+                    optionalOrder.forEach { field ->
+                        when (field) {
+                            OptionalEntryField.NOTE -> {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                activePickerMode = PickerMode.NOTES
+                                                isSelectionAreaVisible = true
+                                                showKeypad = false
                                             }
+                                            .padding(vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Note",
+                                            fontSize = 13.sp,
+                                            color = Color(0xFF94A3B8),
+                                            modifier = Modifier.width(80.dp)
+                                        )
+                                        BasicTextField(
+                                            value = notes,
+                                            onValueChange = { notes = it },
+                                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                                            cursorBrush = SolidColor(Color(0xFF3B82F6)),
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("entry_note_input")
+                                                .onFocusChanged { focusState ->
+                                                    if (focusState.isFocused) {
+                                                        activePickerMode = PickerMode.NOTES
+                                                        showKeypad = false
+                                                    }
+                                                },
+                                            decorationBox = { innerTextField ->
+                                                if (notes.isEmpty()) {
+                                                    Text("Note", color = Color(0xFF94A3B8), fontSize = 14.sp)
+                                                }
+                                                innerTextField()
+                                            }
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                activePickerMode = PickerMode.NOTES
+                                                isSelectionAreaVisible = true
+                                                showKeypad = false
+                                            },
+                                            modifier = Modifier.size(48.dp)
                                         ) {
-                                            Text(
-                                                text = suggestion,
-                                                fontSize = 11.5.sp,
-                                                color = Color(0xFF93C5FD),
-                                                maxLines = 1,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            Icon(
+                                                imageVector = Icons.Default.History,
+                                                contentDescription = "Recent notes",
+                                                tint = Color(0xFF94A3B8),
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
-                                }
-                            }
-                        }
-                    }
-                    HorizontalDivider(
-                        color = if (isSelectionAreaVisible && activePickerMode == PickerMode.NOTES && !showKeypad) Color(0xFF3B82F6) else Color(0xFF2D3748),
-                        thickness = if (isSelectionAreaVisible && activePickerMode == PickerMode.NOTES && !showKeypad) 1.8.dp else 0.8.dp
-                    )
-
-                    // 6. DESCRIPTION ROW + SAVED PHRASES + RECEIPT PHOTO ATTACHMENT
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Description",
-                                fontSize = 13.sp,
-                                color = Color(0xFF94A3B8),
-                                modifier = Modifier.width(80.dp)
-                            )
-                            BasicTextField(
-                                value = title,
-                                onValueChange = { title = it },
-                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
-                                cursorBrush = SolidColor(Color(0xFF3B82F6)),
-                                singleLine = true,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("entry_description_input"),
-                                decorationBox = { innerTextField ->
-                                    if (title.isEmpty()) {
-                                        Text("Description", color = Color(0xFF94A3B8), fontSize = 14.sp)
-                                    }
-                                    innerTextField()
-                                }
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFF252C3B),
-                                border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.55f)),
-                                modifier = Modifier
-                                    .padding(end = 8.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { showCustomizeDescriptionWordsDialog = true }
-                                    .testTag("entry_saved_phrases_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Tune,
-                                        contentDescription = "Saved Phrases",
-                                        tint = Color(0xFF93C5FD),
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Text(
-                                        text = "Saved Phrases",
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF93C5FD)
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = { receiptPickerLauncher.launch("image/*") },
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .testTag("entry_attach_receipt_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PhotoCamera,
-                                    contentDescription = "Attach Receipt",
-                                    tint = if (attachedReceiptPath != null) Color(0xFF60A5FA) else Color(0xFF94A3B8),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
-                        // Quick-insert Saved Phrases & Past Entry suggestions strip
-                        val quickPhraseChips = remember(descriptionSuggestions, activeCategoryWords) {
-                            if (descriptionSuggestions.isNotEmpty()) {
-                                descriptionSuggestions.map { it.title }.distinct().take(8)
-                            } else {
-                                activeCategoryWords.take(8)
-                            }
-                        }
-                        AnimatedVisibility(visible = quickPhraseChips.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 80.dp, bottom = 6.dp)
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                quickPhraseChips.forEach { phrase ->
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = Color(0xFF1A2333),
-                                        border = BorderStroke(0.8.dp, Color(0xFF334155)),
-                                        modifier = Modifier.clickable {
-                                            title = if (title.isBlank() || descriptionSuggestions.isNotEmpty()) {
-                                                phrase
-                                            } else if (title.contains(phrase, ignoreCase = true)) {
-                                                title
-                                            } else {
-                                                "${title.trim()} $phrase"
+                                    AnimatedVisibility(visible = noteSuggestions.isNotEmpty()) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 80.dp, bottom = 6.dp)
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            noteSuggestions.forEach { suggestion ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = Color(0xFF1E293B),
+                                                    border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.6f)),
+                                                    modifier = Modifier.clickable {
+                                                        notes = suggestion
+                                                        isSelectionAreaVisible = false
+                                                    }
+                                                ) {
+                                                    Text(
+                                                        text = suggestion,
+                                                        fontSize = 11.5.sp,
+                                                        color = Color(0xFF93C5FD),
+                                                        maxLines = 1,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    )
+                                                }
                                             }
                                         }
+                                    }
+                                }
+                                HorizontalDivider(
+                                    color = if (isSelectionAreaVisible && activePickerMode == PickerMode.NOTES && !showKeypad) Color(0xFF3B82F6) else Color(0xFF2D3748),
+                                    thickness = if (isSelectionAreaVisible && activePickerMode == PickerMode.NOTES && !showKeypad) 1.8.dp else 0.8.dp
+                                )
+                            }
+                            OptionalEntryField.DESCRIPTION -> if (!isGroupMode) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = phrase,
-                                            fontSize = 11.sp,
-                                            color = Color(0xFFCBD5E1),
-                                            maxLines = 1,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            text = "Description",
+                                            fontSize = 13.sp,
+                                            color = Color(0xFF94A3B8),
+                                            modifier = Modifier.width(80.dp)
                                         )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Attached receipt preview chip/thumbnail with Remove button
-                        AnimatedVisibility(visible = attachedReceiptPath != null) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFF192538),
-                                border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.6f)),
-                                modifier = Modifier
-                                    .padding(start = 80.dp, bottom = 8.dp)
-                                    .testTag("entry_attached_receipt_chip")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    val bmp = attachedReceiptBitmap
-                                    if (bmp != null) {
-                                        Image(
-                                            bitmap = bmp.asImageBitmap(),
-                                            contentDescription = "Receipt thumbnail",
-                                            contentScale = ContentScale.Crop,
+                                        BasicTextField(
+                                            value = title,
+                                            onValueChange = { title = it },
+                                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                                            cursorBrush = SolidColor(Color(0xFF3B82F6)),
+                                            singleLine = true,
                                             modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(RoundedCornerShape(6.dp))
+                                                .weight(1f)
+                                                .testTag("entry_description_input"),
+                                            decorationBox = { innerTextField ->
+                                                if (title.isEmpty()) {
+                                                    Text("Description", color = Color(0xFF94A3B8), fontSize = 14.sp)
+                                                }
+                                                innerTextField()
+                                            }
                                         )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Default.Receipt,
-                                            contentDescription = null,
-                                            tint = Color(0xFF60A5FA),
-                                            modifier = Modifier.size(20.dp)
-                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = Color(0xFF252C3B),
+                                            border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.55f)),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { showCustomizeDescriptionWordsDialog = true }
+                                                .testTag("entry_saved_phrases_button")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Tune,
+                                                    contentDescription = "Saved Phrases",
+                                                    tint = Color(0xFF93C5FD),
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Text(
+                                                    text = "Phrases",
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = Color(0xFF93C5FD)
+                                                )
+                                            }
+                                        }
                                     }
-                                    Text(
-                                        text = "Receipt photo attached",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = Color.White
-                                    )
-                                    IconButton(
-                                        onClick = { attachedReceiptPath = null },
-                                        modifier = Modifier
-                                            .size(22.dp)
-                                            .testTag("entry_remove_receipt_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Remove Receipt",
-                                            tint = Color(0xFFF87171),
-                                            modifier = Modifier.size(14.dp)
-                                        )
+                                    val quickPhraseChips = remember(descriptionSuggestions, activeCategoryWords) {
+                                        if (descriptionSuggestions.isNotEmpty()) {
+                                            descriptionSuggestions.map { it.title }.distinct().take(8)
+                                        } else {
+                                            activeCategoryWords.take(8)
+                                        }
+                                    }
+                                    AnimatedVisibility(visible = quickPhraseChips.isNotEmpty()) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 80.dp, bottom = 6.dp)
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            quickPhraseChips.forEach { phrase ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = Color(0xFF1A2333),
+                                                    border = BorderStroke(0.8.dp, Color(0xFF334155)),
+                                                    modifier = Modifier.clickable {
+                                                        title = if (title.isBlank() || descriptionSuggestions.isNotEmpty()) {
+                                                            phrase
+                                                        } else if (title.contains(phrase, ignoreCase = true)) {
+                                                            title
+                                                        } else {
+                                                            "${title.trim()} $phrase"
+                                                        }
+                                                        // Fill usual category ONLY if user hasn't already chosen one
+                                                        if (dataEntryConfig.canSuggestCategories() && !userExplicitlyPickedCategory && selectedCategory.isBlank()) {
+                                                            val match = pastFeedEntries.firstOrNull {
+                                                                it.title.equals(phrase, ignoreCase = true) && it.category.isNotBlank()
+                                                            }
+                                                            if (match != null) {
+                                                                selectedCategory = match.category
+                                                                selectedSubcategory = match.subcategory
+                                                            }
+                                                        }
+                                                    }
+                                                ) {
+                                                    Text(
+                                                        text = phrase,
+                                                        fontSize = 11.sp,
+                                                        color = Color(0xFFCBD5E1),
+                                                        maxLines = 1,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
+                                HorizontalDivider(color = Color(0xFF2D3748), thickness = 0.8.dp)
                             }
+                            OptionalEntryField.RECEIPT -> {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { receiptPickerLauncher.launch("image/*") }
+                                            .padding(vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Receipt",
+                                            fontSize = 13.sp,
+                                            color = Color(0xFF94A3B8),
+                                            modifier = Modifier.width(80.dp)
+                                        )
+                                        Text(
+                                            text = if (attachedReceiptPath != null) "Photo attached (shared for group rows)" else "Attach receipt photo",
+                                            fontSize = 13.sp,
+                                            color = if (attachedReceiptPath != null) Color(0xFF93C5FD) else Color(0xFF94A3B8),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(
+                                            onClick = { receiptPickerLauncher.launch("image/*") },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("entry_attach_receipt_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.PhotoCamera,
+                                                contentDescription = "Attach Receipt",
+                                                tint = if (attachedReceiptPath != null) Color(0xFF60A5FA) else Color(0xFF94A3B8),
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    AnimatedVisibility(visible = attachedReceiptPath != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = Color(0xFF192538),
+                                            border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.6f)),
+                                            modifier = Modifier
+                                                .padding(start = 80.dp, bottom = 8.dp)
+                                                .testTag("entry_attached_receipt_chip")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                val bmp = attachedReceiptBitmap
+                                                if (bmp != null) {
+                                                    Image(
+                                                        bitmap = bmp.asImageBitmap(),
+                                                        contentDescription = "Receipt thumbnail",
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .size(34.dp)
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Receipt,
+                                                        contentDescription = null,
+                                                        tint = Color(0xFF60A5FA),
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "Receipt photo attached",
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = Color.White
+                                                )
+                                                IconButton(
+                                                    onClick = { attachedReceiptPath = null },
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .testTag("entry_remove_receipt_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Close,
+                                                        contentDescription = "Remove Receipt",
+                                                        tint = Color(0xFFF87171),
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                HorizontalDivider(color = Color(0xFF2D3748), thickness = 0.8.dp)
+                            }
+                            OptionalEntryField.RECURRENCE -> { /* rendered inline on Date row */ }
                         }
                     }
-                    HorizontalDivider(color = Color(0xFF2D3748), thickness = 0.8.dp)
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                } // end topFormFieldsContent
 
-                // ================= ACTION BUTTONS (Save & Continue) =================
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Button(
-                        onClick = { commitRecord(continueAdding = false) },
-                        enabled = canSubmit,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF3B82F6),
-                            contentColor = PureWhite,
-                            disabledContainerColor = Color(0xFF2563EB).copy(alpha = 0.30f),
-                            disabledContentColor = SlateGrey400
-                        ),
-                        shape = RoundedCornerShape(8.dp),
+                val actionButtonsContent: @Composable () -> Unit = {
+                    // ================= ACTION BUTTONS (Save & Continue) =================
+                    Row(
                         modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = { commitRecord(continueAdding = false) },
+                            enabled = canSubmit,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF3B82F6),
+                                contentColor = PureWhite,
+                                disabledContainerColor = Color(0xFF2563EB).copy(alpha = 0.30f),
+                                disabledContentColor = SlateGrey400
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("entry_save_button")
+                        ) {
+                            Text(
+                                text = if (isGroupMode) "Save Group" else "Save",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Button(
+                            onClick = { commitRecord(continueAdding = true) },
+                            enabled = canSubmit,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF1E293B),
+                                contentColor = PureWhite,
+                                disabledContainerColor = Color(0xFF1E293B).copy(alpha = 0.35f),
+                                disabledContentColor = SlateGrey400
+                            ),
+                            border = BorderStroke(1.dp, if (canSubmit) Color(0xFF475569) else Color(0xFF334155)),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("entry_continue_button")
+                        ) {
+                            Text(
+                                text = "Save & Add Another",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                if (inGroupView) {
+                    val sharedContextLabel = remember(selectedAccount, selectedCategory, selectedSubcategory) {
+                        buildList {
+                            selectedAccount?.name?.takeIf { it.isNotBlank() }?.let { add(it) }
+                            val cat = when {
+                                selectedCategory.isNotBlank() && selectedSubcategory.isNotBlank() ->
+                                    "$selectedCategory • $selectedSubcategory"
+                                selectedCategory.isNotBlank() -> selectedCategory
+                                else -> ""
+                            }
+                            if (cat.isNotBlank()) add(cat)
+                        }.joinToString(" · ")
+                    }
+                    val activeGroupItemCount = remember(groupRows) {
+                        groupRows.count { it.parsedAmount > 0.0 }
+                    }
+
+                    // Single scrollable page so the upper form moves up cleanly out of the way
+                    // and the group entries occupy the full visible viewport above Total + Save.
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
                             .weight(1f)
-                            .height(44.dp)
-                            .testTag("entry_save_button")
                     ) {
-                        Text(
-                            text = "Save",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        val viewportHeight = maxHeight
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(groupPageScrollState)
+                                .testTag("group_entry_scroll_container")
+                        ) {
+                            topFormFieldsContent()
+                            Spacer(modifier = Modifier.height(10.dp))
+                            GroupRecordingSection(
+                                rows = groupRows,
+                                currency = baseCurrency,
+                                onRowsChange = { groupRows = it },
+                                onExitGroupMode = {
+                                    val firstNonEmpty = groupRows.firstOrNull { !it.isCompletelyEmpty }
+                                    if (firstNonEmpty != null && amountStr.isBlank()) {
+                                        amountStr = firstNonEmpty.amountStr
+                                        title = firstNonEmpty.description
+                                    }
+                                    isGroupMode = false
+                                    showKeypad = true
+                                },
+                                embeddedInPageScroll = true,
+                                showInlineTotalBar = false,
+                                sharedContextLabel = sharedContextLabel,
+                                onTapSharedContext = {
+                                    coroutineScope.launch {
+                                        groupPageScrollState.animateScrollTo(0)
+                                    }
+                                },
+                                onRowAdded = {
+                                    groupRowAddScrollTrigger++
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = viewportHeight)
+                                    .onGloballyPositioned { coords ->
+                                        groupSectionTopPx = coords.positionInParent().y.toInt()
+                                    }
+                            )
+                        }
                     }
 
-                    Button(
-                        onClick = { commitRecord(continueAdding = true) },
-                        enabled = canSubmit,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF1E293B),
-                            contentColor = PureWhite,
-                            disabledContainerColor = Color(0xFF1E293B).copy(alpha = 0.35f),
-                            disabledContentColor = SlateGrey400
-                        ),
-                        border = BorderStroke(1.dp, if (canSubmit) Color(0xFF475569) else Color(0xFF334155)),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .height(44.dp)
-                            .testTag("entry_continue_button")
-                    ) {
-                        Text(
-                            text = "Continue",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    // Sticky Total + Save pinned right above the soft keyboard
+                    GroupRecordingTotalBar(
+                        activeItemCount = activeGroupItemCount,
+                        totalAmount = groupTotalAmount,
+                        currency = baseCurrency
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    actionButtonsContent()
+                    Spacer(modifier = Modifier.height(8.dp))
+                } else {
+                    topFormFieldsContent()
+                    Spacer(modifier = Modifier.height(12.dp))
+                    actionButtonsContent()
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
 
                 // ================= BOTTOM CONDITIONAL VIEW: KEYPAD vs SELECTION ZONE =================
-                if (showKeypad) {
-                    // Custom 4x4 keypad matching Image 2
+                if (inGroupView) {
+                    // Group mode renders rows above pinned Total + Save; system keypad handles input
+                } else if (showKeypad) {
+                    // Custom 4x4 keypad
                     FinancialKeypad(
                         currentAmount = amountStr,
                         onAmountChange = { newFormatted ->
@@ -1511,6 +1975,7 @@ fun ComprehensiveEntryDialog(
                                                     .clickable {
                                                         selectedCategoryGroup = groupName
                                                         selectedCategory = groupName
+                                                        userExplicitlyPickedCategory = true
                                                         val subs = currentCategoryGroups[groupName] ?: emptyList()
                                                         if (subs.isEmpty() || (subs.size == 1 && subs.first() == "General")) {
                                                             selectedSubcategory = subs.firstOrNull() ?: ""
@@ -1712,6 +2177,7 @@ fun ComprehensiveEntryDialog(
                                                         .background(if (isSubSelected) Color(0xFF1E3A8A).copy(alpha = 0.4f) else Color.Transparent)
                                                     .clickable {
                                                         selectedCategory = selectedCategoryGroup
+                                                        userExplicitlyPickedCategory = true
                                                         selectedSubcategory = subcat
                                                         showKeypad = true
                                                         isSelectionAreaVisible = false
@@ -2012,14 +2478,16 @@ fun ComprehensiveEntryDialog(
         )
     }
 
-    // ================= TRANSFER FEE DIALOG =================
+    // ================= TRANSFER / EXPENSE / GROUP FEE DIALOG =================
     if (showFeeDialog) {
         var tempFeeStr by remember(transferFeeStr) { mutableStateOf(transferFeeStr) }
         var selectedFeeCategory by remember { mutableStateOf<TransferCategory?>(null) }
 
+        val isExpenseFeeContext = selectedType == "EXPENSE"
+        val isGroupFeeContext = isExpenseFeeContext && isGroupMode
         val fromAccountForFee = accounts.find { it.id == selectedAccountId }
-        val toAccountForFee = accounts.find { it.id == toAccountId }
-        val transferAmountForFee = amountStr.replace(",", "").toDoubleOrNull() ?: 0.0
+        val toAccountForFee = if (selectedType == "TRANSFER") accounts.find { it.id == toAccountId } else null
+        val transferAmountForFee = if (isGroupFeeContext) groupTotalAmount else (amountStr.replace(",", "").toDoubleOrNull() ?: 0.0)
         val allSuggestions = remember(tariffSchedules, fromAccountForFee, toAccountForFee, transferAmountForFee) {
             if (transferAmountForFee > 0.0) {
                 TransferTariffMatcher.suggestForTransfer(
@@ -2035,6 +2503,28 @@ fun ComprehensiveEntryDialog(
                 null -> allSuggestions.filter { it.isRecommendedRoute }.ifEmpty { allSuggestions.take(4) }
                 else -> allSuggestions.filter { it.schedule.rail.category == selectedFeeCategory }
             }
+        }
+        val feeDialogTitle = when {
+            isGroupFeeContext -> "Group Payment Fee"
+            isExpenseFeeContext -> "Payment Fee / Charges"
+            else -> "Transfer Fee / Charges"
+        }
+        val feeDialogDescription = when {
+            isGroupFeeContext -> "Enter one fee charged for the entire group payment ($baseCurrency). Saved once under Transaction Fees / <Account> Fees."
+            isExpenseFeeContext -> "Enter any merchant, bill, or send-money fee charged on this payment ($baseCurrency). Changes here apply to this entry only."
+            else -> "Enter any bank, mobile money, or transaction fee charged on this transfer ($baseCurrency). Changes here apply to this transfer only and do not modify your tariff guide in Settings."
+        }
+        val paymentTypeRailOptions = remember {
+            listOf(
+                null to "Auto Route",
+                TransferRail.VODACOM_SAME_NETWORK to "Same Net",
+                TransferRail.VODACOM_OTHER_NETWORK to "Other Net",
+                TransferRail.VODACOM_TO_BANK to "To Bank",
+                TransferRail.VODACOM_TO_CASH to "Cash Out",
+                TransferRail.CRDB_TO_CRDB to "CRDB→CRDB",
+                TransferRail.CRDB_TO_OTHER_BANK to "TISS Bank",
+                TransferRail.CRDB_TO_MOBILE to "Bank→Mob"
+            )
         }
 
         AlertDialog(
@@ -2052,7 +2542,7 @@ fun ComprehensiveEntryDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Transfer Fee / Charges",
+                        text = feeDialogTitle,
                         fontWeight = FontWeight.Bold,
                         color = PureWhite
                     )
@@ -2064,7 +2554,7 @@ fun ComprehensiveEntryDialog(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Enter any bank, mobile money, or transaction fee charged on this transfer ($baseCurrency). Changes here apply to this transfer only and do not modify your tariff guide in Settings.",
+                        text = feeDialogDescription,
                         fontSize = 12.sp,
                         color = Color(0xFF94A3B8)
                     )
@@ -2077,8 +2567,8 @@ fun ComprehensiveEntryDialog(
                                 filtered.substring(0, dotIdx + 1) + filtered.substring(dotIdx + 1).replace(".", "")
                             } else filtered
                         },
-                        label = { Text("Transfer Fee ($baseCurrency)") },
-                        placeholder = { Text("0.00", color = Color(0xFF94A3B8)) },
+                        label = { Text(if (isGroupFeeContext) "Group Fee ($baseCurrency)" else if (isExpenseFeeContext) "Payment Fee ($baseCurrency)" else "Transfer Fee ($baseCurrency)") },
+                        placeholder = { Text("0", color = Color(0xFF94A3B8)) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = PureWhite,
@@ -2095,6 +2585,91 @@ fun ComprehensiveEntryDialog(
                             .fillMaxWidth()
                             .testTag("transfer_fee_input")
                     )
+
+                    if (tariffFeeSettings.autoFillFees) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (isExpenseFeeContext) "Payment Type (for Tariff auto-fill)" else "Transfer Type (for Tariff auto-fill)",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF93C5FD)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                paymentTypeRailOptions.forEach { (rail, label) ->
+                                    FilterChip(
+                                        selected = selectedFeeRailOverride == rail,
+                                        onClick = {
+                                            selectedFeeRailOverride = rail
+                                            feeManuallyEdited = false
+                                            if (rail != null && transferAmountForFee > 0.0) {
+                                                val match = TransferTariffMatcher.findBestTariffMatch(
+                                                    schedules = tariffSchedules,
+                                                    fromAccount = fromAccountForFee,
+                                                    toAccount = toAccountForFee,
+                                                    amount = transferAmountForFee,
+                                                    explicitRail = rail
+                                                )
+                                                tempFeeStr = if (match != null) {
+                                                    if (match.totalFee % 1.0 == 0.0) match.totalFee.toLong().toString() else match.totalFee.toString()
+                                                } else ""
+                                            }
+                                        },
+                                        label = { Text(label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = Color(0xFF131922),
+                                            labelColor = Color(0xFFCBD5E1),
+                                            selectedContainerColor = Color(0xFF2563EB),
+                                            selectedLabelColor = PureWhite
+                                        ),
+                                        modifier = Modifier.testTag("fee_rail_chip_${rail?.id ?: "auto"}")
+                                    )
+                                }
+                            }
+                        }
+
+                        if (feeManuallyEdited) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Manual fee kept",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFFCBD5E1)
+                                )
+                                TextButton(
+                                    onClick = {
+                                        feeManuallyEdited = false
+                                        val match = TransferTariffMatcher.findBestTariffMatch(
+                                            schedules = tariffSchedules,
+                                            fromAccount = fromAccountForFee,
+                                            toAccount = toAccountForFee,
+                                            amount = transferAmountForFee,
+                                            explicitRail = selectedFeeRailOverride
+                                        )
+                                        tempFeeStr = if (match != null) {
+                                            if (match.totalFee % 1.0 == 0.0) match.totalFee.toLong().toString() else match.totalFee.toString()
+                                        } else ""
+                                    },
+                                    modifier = Modifier.testTag("dialog_use_tariff_fee_button")
+                                ) {
+                                    Text("Use tariff fee", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF60A5FA))
+                                }
+                            }
+                        } else if (transferAmountForFee > 0.0 && feeHasNoTariffMatch) {
+                            Text(
+                                text = "No matching tariff found for this route and amount. Leave blank or type a fee manually.",
+                                fontSize = 11.sp,
+                                color = WarningAmber
+                            )
+                        }
+                    }
 
                     if (transferAmountForFee > 0.0 && allSuggestions.isNotEmpty()) {
                         HorizontalDivider(color = Color(0xFF334155))
@@ -2161,6 +2736,7 @@ fun ComprehensiveEntryDialog(
                                             } else {
                                                 match.totalFee.toString()
                                             }
+                                            selectedFeeRailOverride = match.schedule.rail
                                         }
                                         .testTag("fee_suggestion_${match.schedule.rail.id}")
                                 ) {
@@ -2201,7 +2777,11 @@ fun ComprehensiveEntryDialog(
                         }
                     } else if (transferAmountForFee <= 0.0) {
                         Text(
-                            text = "Tip: Enter a transfer amount first to see suggested Vodacom M-Pesa & CRDB Bank fees automatically.",
+                            text = if (isExpenseFeeContext) {
+                                "Tip: Enter an amount and choose a payment type to see matching Vodacom M-Pesa & CRDB Bank fees."
+                            } else {
+                                "Tip: Enter a transfer amount first to see suggested Vodacom M-Pesa & CRDB Bank fees automatically."
+                            },
                             fontSize = 11.5.sp,
                             color = Color(0xFF93C5FD)
                         )
@@ -2213,7 +2793,8 @@ fun ComprehensiveEntryDialog(
                     onClick = {
                         val cleaned = tempFeeStr.trim()
                         val feeVal = cleaned.toDoubleOrNull() ?: 0.0
-                        transferFeeStr = if (feeVal > 0.0) formatAmountWithCommas(cleaned) else ""
+                        transferFeeStr = if (cleaned.isEmpty() || feeVal == 0.0) "0" else formatAmountWithCommas(cleaned)
+                        feeManuallyEdited = true
                         showFeeDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -2228,11 +2809,13 @@ fun ComprehensiveEntryDialog(
             dismissButton = {
                 TextButton(
                     onClick = {
-                        transferFeeStr = ""
+                        transferFeeStr = "0"
+                        feeManuallyEdited = true
                         showFeeDialog = false
-                    }
+                    },
+                    modifier = Modifier.testTag("set_fee_zero_button")
                 ) {
-                    Text("Clear Fee", color = ExpenseRedDarkSurface)
+                    Text("Set to 0", color = ExpenseRedDarkSurface)
                 }
             }
         )
@@ -2414,6 +2997,37 @@ fun ComprehensiveEntryDialog(
             pastFeedEntries = pastFeedEntries,
             onDismiss = { showCustomizeDescriptionWordsDialog = false },
             onWordUpdated = { wordCustomizationRefreshTrigger++ }
+        )
+    }
+
+    // ================= DISCARD UNSAVED GROUP ROWS WARNING =================
+    if (showDiscardGroupConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardGroupConfirm = false },
+            title = { Text("Discard unsaved items?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("You have unsaved rows in Group Recording. Closing now will discard them.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDiscardGroupConfirm = false
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("group_discard_confirm_button")
+                ) {
+                    Text("Discard")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDiscardGroupConfirm = false },
+                    modifier = Modifier.testTag("group_discard_cancel_button")
+                ) {
+                    Text("Keep Editing")
+                }
+            }
         )
     }
 }

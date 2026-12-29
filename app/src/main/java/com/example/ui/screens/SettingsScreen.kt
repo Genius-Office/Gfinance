@@ -79,6 +79,7 @@ fun SettingsScreen(
     val allocationPlan by viewModel.allocationPlan.collectAsState()
     val transferRateGuides by viewModel.transferRateGuides.collectAsState()
     val tariffSchedules by viewModel.tariffSchedules.collectAsState()
+    val tariffFeeSettings by viewModel.tariffFeeSettings.collectAsState()
     val appMode by viewModel.appMode.collectAsState()
 
     val context = LocalContext.current
@@ -234,6 +235,11 @@ fun SettingsScreen(
                                 viewModel = viewModel
                             )
                         }
+                        SettingsSection.DATA_ENTRY_SETTINGS -> {
+                            DataEntrySettingsDetailView(
+                                viewModel = viewModel
+                            )
+                        }
                         SettingsSection.WIDGET_CUSTOMIZATION -> {
                             WidgetSettingsDetailView(
                                 viewModel = viewModel
@@ -341,6 +347,8 @@ fun SettingsScreen(
                             TransferRatesGuideAiDetailView(
                                 transferRateGuides = transferRateGuides,
                                 tariffSchedules = tariffSchedules,
+                                tariffFeeSettings = tariffFeeSettings,
+                                onUpdateTariffFeeSettings = { update -> viewModel.updateTariffFeeSettings(update) },
                                 currencySymbol = currencySymbol,
                                 baseCurrency = baseCurrency,
                                 onAddGuide = { showAddRateGuideDialog = true },
@@ -364,9 +372,15 @@ fun SettingsScreen(
                                 activity = context as? FragmentActivity
                             )
                         }
+                        SettingsSection.APPEARANCE_LAYOUT -> {
+                            AppearanceLayoutDetailView(
+                                viewModel = viewModel
+                            )
+                        }
                         SettingsSection.ANIMATIONS_AND_VISUAL_EFFECTS -> {
                             AnimationsVisualEffectsDetailView(
-                                viewModel = viewModel
+                                viewModel = viewModel,
+                                onOpenLayoutSettings = { currentSectionName = SettingsSection.APPEARANCE_LAYOUT.name }
                             )
                         }
                         SettingsSection.ENTRY_REMINDERS -> {

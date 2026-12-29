@@ -2,6 +2,9 @@ package com.example.data.repository
 
 import androidx.room.withTransaction
 import com.example.data.local.*
+import com.example.domain.CategoryRegistry
+import com.example.domain.CurrencyService
+import com.example.domain.TransactionFeeHelper
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 import org.json.JSONArray
@@ -153,6 +156,43 @@ class FinanceRepository(
         customCategoryDao.deleteCategory(category)
     }
 
+    /**
+     * Ensures the "Transaction Fees" expense category and its "<Source Account> Fees"
+     * subcategory exist in custom_categories without ever creating duplicates.
+     * Also migrates/recognizes the exact name case-insensitively.
+     */
+    suspend fun ensureTransactionFeeCategory(subcategory: String): CustomCategoryEntity {
+        val catName = CategoryRegistry.TRANSACTION_FEE_CATEGORY
+        val cleanedSub = subcategory.trim()
+        val allCats = customCategoryDao.getAllCategoriesList()
+        val existing = allCats.firstOrNull {
+            it.type.equals("EXPENSE", ignoreCase = true) &&
+                it.name.equals(catName, ignoreCase = true)
+        }
+        return if (existing == null) {
+            val initialSubs = listOfNotNull(cleanedSub.takeIf { it.isNotBlank() })
+            val entity = CustomCategoryEntity(
+                name = catName,
+                type = "EXPENSE",
+                subcategoriesCsv = initialSubs.joinToString(", ")
+            )
+            val newId = customCategoryDao.insertCategory(entity)
+            entity.copy(id = newId)
+        } else {
+            val currentSubs = existing.subcategoriesCsv
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+            if (cleanedSub.isNotBlank() && currentSubs.none { it.equals(cleanedSub, ignoreCase = true) }) {
+                val updated = existing.copy(subcategoriesCsv = (currentSubs + cleanedSub).joinToString(", "))
+                customCategoryDao.updateCategory(updated)
+                updated
+            } else {
+                existing
+            }
+        }
+    }
+
     // Allocation Buckets
     val allAllocationBuckets: Flow<List<AllocationBucketEntity>> = allocationBucketDao.getAllBuckets()
 
@@ -247,6 +287,10 @@ class FinanceRepository(
         return transactionDao.getTransactionById(id)
     }
 
+    suspend fun getTransactionBySourceId(sourceId: String): TransactionEntity? {
+        return transactionDao.getTransactionBySourceId(sourceId)
+    }
+
     suspend fun insertTransaction(transaction: TransactionEntity): Long {
         return transactionDao.insertTransaction(transaction)
     }
@@ -257,6 +301,495 @@ class FinanceRepository(
 
     suspend fun deleteTransaction(transaction: TransactionEntity) {
         transactionDao.deleteTransaction(transaction)
+    }
+
+    suspend fun getTransactionsByGroupId(groupId: String): List<TransactionEntity> {
+        return transactionDao.getTransactionsByGroupId(groupId)
+    }
+
+    suspend fun countTransactionsWithReceipt(receiptPath: String): Int {
+        return transactionDao.countTransactionsWithReceipt(receiptPath)
+    }
+
+    data class AtomicBalanceDelta(val accountId: Long, val delta: Double, val note: String)
+
+    data class AtomicRecordResult(
+        val parentId: Long,
+        val feeTransactionId: Long?,
+        val balanceDeltas: List<AtomicBalanceDelta>
+    )
+
+    data class AtomicDeleteResult(
+        val deletedParent: TransactionEntity,
+        val deletedFee: TransactionEntity?,
+        val balanceDeltas: List<AtomicBalanceDelta>
+    )
+
+    private fun convertAmount(amount: Double, fromCurrency: String, toCurrency: String): Double =
+        if (fromCurrency.equals(toCurrency, ignoreCase = true)) amount
+        else CurrencyService.convert(amount, fromCurrency, toCurrency)
+
+    /**
+     * Records a parent transaction (TRANSFER, EXPENSE, or INCOME) and any linked fee
+     * expense inside a single Room database transaction, updating balances once and
+     * auto-creating "Transaction Fees / <Account> Fees" without duplicates.
+     */
+    suspend fun recordTransactionWithFeeAtomically(
+        parent: TransactionEntity,
+        feeAmount: Double = 0.0
+    ): AtomicRecordResult = database.withTransaction {
+        val deltas = mutableListOf<AtomicBalanceDelta>()
+        val typeUpper = parent.type.uppercase(Locale.ROOT)
+        val feeAccountId = parent.fromAccountId ?: parent.toAccountId
+        val shouldSplitFee = feeAmount > 0.0 &&
+            feeAccountId != null &&
+            (typeUpper == "TRANSFER" || typeUpper == "EXPENSE")
+
+        val sanitizedParent = if (shouldSplitFee) {
+            parent.copy(transferRateOrFee = 0.0)
+        } else {
+            parent
+        }
+
+        val fromAcc = sanitizedParent.fromAccountId?.let { accountDao.getAccountById(it) }
+        val toAcc = sanitizedParent.toAccountId?.let { accountDao.getAccountById(it) }
+
+        val parentId = transactionDao.insertTransaction(sanitizedParent)
+        var insertedFeeId: Long? = null
+
+        when (typeUpper) {
+            "TRANSFER" -> {
+                if (fromAcc != null) {
+                    val principalDebit = convertAmount(sanitizedParent.amount, sanitizedParent.currency, fromAcc.currency)
+                    val feeDebit = if (shouldSplitFee) convertAmount(feeAmount, sanitizedParent.currency, fromAcc.currency) else convertAmount(sanitizedParent.transferRateOrFee, sanitizedParent.currency, fromAcc.currency)
+                    val totalDebit = principalDebit + feeDebit
+                    accountDao.updateBalance(fromAcc.id, fromAcc.currentBalance - totalDebit)
+                    deltas.add(AtomicBalanceDelta(fromAcc.id, -totalDebit, "Transfer out to ${toAcc?.name ?: "account"}"))
+                }
+                if (toAcc != null) {
+                    val credit = convertAmount(sanitizedParent.amount, sanitizedParent.currency, toAcc.currency)
+                    accountDao.updateBalance(toAcc.id, toAcc.currentBalance + credit)
+                    deltas.add(AtomicBalanceDelta(toAcc.id, credit, "Transfer in from ${fromAcc?.name ?: "account"}"))
+                }
+            }
+            "EXPENSE" -> {
+                val payingAcc = fromAcc ?: toAcc
+                if (payingAcc != null) {
+                    val principalDebit = convertAmount(sanitizedParent.amount, sanitizedParent.currency, payingAcc.currency)
+                    val feeDebit = if (shouldSplitFee) convertAmount(feeAmount, sanitizedParent.currency, payingAcc.currency) else convertAmount(sanitizedParent.transferRateOrFee, sanitizedParent.currency, payingAcc.currency)
+                    val totalDebit = principalDebit + feeDebit
+                    accountDao.updateBalance(payingAcc.id, payingAcc.currentBalance - totalDebit)
+                    deltas.add(AtomicBalanceDelta(payingAcc.id, -totalDebit, "Expense debit: ${sanitizedParent.title}"))
+                }
+            }
+            "INCOME" -> {
+                val receivingAcc = toAcc ?: fromAcc
+                if (receivingAcc != null) {
+                    val credit = convertAmount(sanitizedParent.amount, sanitizedParent.currency, receivingAcc.currency)
+                    accountDao.updateBalance(receivingAcc.id, receivingAcc.currentBalance + credit)
+                    deltas.add(AtomicBalanceDelta(receivingAcc.id, credit, "Income deposit: ${sanitizedParent.title}"))
+                }
+            }
+        }
+
+        if (shouldSplitFee && feeAccountId != null) {
+            val sourceAccName = (if (feeAccountId == fromAcc?.id) fromAcc?.name else toAcc?.name).orEmpty()
+            val feeSub = TransactionFeeHelper.feeSubcategoryForAccount(sourceAccName)
+            ensureTransactionFeeCategory(feeSub)
+            val feeTx = TransactionFeeHelper.createLinkedFeeExpense(
+                parentId = parentId,
+                parentTitle = sanitizedParent.title,
+                parentType = sanitizedParent.type,
+                feeAmount = feeAmount,
+                currency = sanitizedParent.currency,
+                fromAccountId = feeAccountId,
+                fromAccountName = sourceAccName,
+                toAccountName = toAcc?.name,
+                dateMillis = sanitizedParent.dateMillis,
+                isAutoParsed = sanitizedParent.isAutoParsed
+            )
+            insertedFeeId = transactionDao.insertTransaction(feeTx)
+        }
+
+        AtomicRecordResult(
+            parentId = parentId,
+            feeTransactionId = insertedFeeId,
+            balanceDeltas = deltas
+        )
+    }
+
+    /**
+     * Updates a transaction and its linked fee expense inside a single Room database
+     * transaction, keeping balances and "Transaction Fees / <Account> Fees" synchronized.
+     */
+    suspend fun updateTransactionWithFeeAtomically(
+        updatedParent: TransactionEntity,
+        feeUpdate: Double? = null
+    ): List<AtomicBalanceDelta> = database.withTransaction {
+        val deltas = mutableListOf<AtomicBalanceDelta>()
+        val oldTx = transactionDao.getTransactionById(updatedParent.id)
+        val existingFeeTx = transactionDao.getTransactionBySourceId(TransactionFeeHelper.linkedSourceId(updatedParent.id))
+        val newTypeUpper = updatedParent.type.uppercase(Locale.ROOT)
+        val newFeeAccountId = updatedParent.fromAccountId ?: updatedParent.toAccountId
+        val requestedFee = when {
+            newTypeUpper == "INCOME" -> 0.0
+            feeUpdate != null -> feeUpdate.coerceAtLeast(0.0)
+            updatedParent.transferRateOrFee > 0.0 -> updatedParent.transferRateOrFee
+            existingFeeTx != null -> existingFeeTx.amount
+            else -> 0.0
+        }
+        val shouldSplitFee = requestedFee > 0.0 &&
+            newFeeAccountId != null &&
+            (newTypeUpper == "TRANSFER" || newTypeUpper == "EXPENSE")
+        val parentToSave = if (shouldSplitFee || updatedParent.transferRateOrFee > 0.0) {
+            updatedParent.copy(transferRateOrFee = 0.0)
+        } else updatedParent
+
+        // 1. Revert old parent balance effects
+        if (oldTx != null) {
+            when (oldTx.type.uppercase(Locale.ROOT)) {
+                "EXPENSE" -> {
+                    val accId = oldTx.fromAccountId ?: oldTx.toAccountId
+                    accId?.let { id ->
+                        accountDao.getAccountById(id)?.let { acc ->
+                            val restore = convertAmount(oldTx.amount + oldTx.transferRateOrFee, oldTx.currency, acc.currency)
+                            accountDao.updateBalance(id, acc.currentBalance + restore)
+                            deltas.add(AtomicBalanceDelta(id, restore, "Revert previous expense: ${oldTx.title}"))
+                        }
+                    }
+                }
+                "INCOME" -> {
+                    val accId = oldTx.toAccountId ?: oldTx.fromAccountId
+                    accId?.let { id ->
+                        accountDao.getAccountById(id)?.let { acc ->
+                            val revert = convertAmount(oldTx.amount, oldTx.currency, acc.currency)
+                            accountDao.updateBalance(id, acc.currentBalance - revert)
+                            deltas.add(AtomicBalanceDelta(id, -revert, "Revert previous income: ${oldTx.title}"))
+                        }
+                    }
+                }
+                "TRANSFER" -> {
+                    oldTx.fromAccountId?.let { id ->
+                        accountDao.getAccountById(id)?.let { acc ->
+                            val restore = convertAmount(oldTx.amount + oldTx.transferRateOrFee, oldTx.currency, acc.currency)
+                            accountDao.updateBalance(id, acc.currentBalance + restore)
+                            deltas.add(AtomicBalanceDelta(id, restore, "Revert previous transfer from ${acc.name}"))
+                        }
+                    }
+                    oldTx.toAccountId?.let { id ->
+                        accountDao.getAccountById(id)?.let { acc ->
+                            val revert = convertAmount(oldTx.amount, oldTx.currency, acc.currency)
+                            accountDao.updateBalance(id, acc.currentBalance - revert)
+                            deltas.add(AtomicBalanceDelta(id, -revert, "Revert previous transfer to ${acc.name}"))
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Revert existing linked fee balance effect
+        if (existingFeeTx != null) {
+            val oldFeeAccId = existingFeeTx.fromAccountId ?: existingFeeTx.toAccountId
+            oldFeeAccId?.let { id ->
+                accountDao.getAccountById(id)?.let { acc ->
+                    val restoreFee = convertAmount(existingFeeTx.amount, existingFeeTx.currency, acc.currency)
+                    accountDao.updateBalance(id, acc.currentBalance + restoreFee)
+                    deltas.add(AtomicBalanceDelta(id, restoreFee, "Revert previous fee: ${existingFeeTx.title}"))
+                }
+            }
+        }
+
+        // 3. Persist updated parent
+        transactionDao.updateTransaction(parentToSave)
+
+        // 4. Apply new parent balance effects
+        when (newTypeUpper) {
+            "EXPENSE" -> {
+                val accId = parentToSave.fromAccountId ?: parentToSave.toAccountId
+                accId?.let { id ->
+                    accountDao.getAccountById(id)?.let { acc ->
+                        val deduct = convertAmount(parentToSave.amount + parentToSave.transferRateOrFee, parentToSave.currency, acc.currency)
+                        accountDao.updateBalance(id, acc.currentBalance - deduct)
+                        deltas.add(AtomicBalanceDelta(id, -deduct, "Updated expense: ${parentToSave.title}"))
+                    }
+                }
+            }
+            "INCOME" -> {
+                val accId = parentToSave.toAccountId ?: parentToSave.fromAccountId
+                accId?.let { id ->
+                    accountDao.getAccountById(id)?.let { acc ->
+                        val add = convertAmount(parentToSave.amount, parentToSave.currency, acc.currency)
+                        accountDao.updateBalance(id, acc.currentBalance + add)
+                        deltas.add(AtomicBalanceDelta(id, add, "Updated income: ${parentToSave.title}"))
+                    }
+                }
+            }
+            "TRANSFER" -> {
+                parentToSave.fromAccountId?.let { id ->
+                    accountDao.getAccountById(id)?.let { acc ->
+                        val deduct = convertAmount(parentToSave.amount + parentToSave.transferRateOrFee, parentToSave.currency, acc.currency)
+                        accountDao.updateBalance(id, acc.currentBalance - deduct)
+                        deltas.add(AtomicBalanceDelta(id, -deduct, "Updated transfer from ${acc.name}"))
+                    }
+                }
+                parentToSave.toAccountId?.let { id ->
+                    accountDao.getAccountById(id)?.let { acc ->
+                        val add = convertAmount(parentToSave.amount, parentToSave.currency, acc.currency)
+                        accountDao.updateBalance(id, acc.currentBalance + add)
+                        deltas.add(AtomicBalanceDelta(id, add, "Updated transfer to ${acc.name}"))
+                    }
+                }
+            }
+        }
+
+        // 5. Synchronize linked fee expense
+        if (shouldSplitFee && newFeeAccountId != null) {
+            val feeAcc = accountDao.getAccountById(newFeeAccountId)
+            val fromName = feeAcc?.name.orEmpty()
+            val toAccName = parentToSave.toAccountId?.let { accountDao.getAccountById(it)?.name }
+            ensureTransactionFeeCategory(TransactionFeeHelper.feeSubcategoryForAccount(fromName))
+
+            val feeEntity = TransactionFeeHelper.createLinkedFeeExpense(
+                parentId = parentToSave.id,
+                parentTitle = parentToSave.title,
+                parentType = parentToSave.type,
+                feeAmount = requestedFee,
+                currency = parentToSave.currency,
+                fromAccountId = newFeeAccountId,
+                fromAccountName = fromName,
+                toAccountName = toAccName,
+                dateMillis = parentToSave.dateMillis,
+                isAutoParsed = parentToSave.isAutoParsed
+            )
+            if (existingFeeTx != null) {
+                transactionDao.updateTransaction(feeEntity.copy(id = existingFeeTx.id, updatedAt = System.currentTimeMillis()))
+            } else {
+                transactionDao.insertTransaction(feeEntity)
+            }
+            if (feeAcc != null) {
+                val deductFee = convertAmount(requestedFee, parentToSave.currency, feeAcc.currency)
+                accountDao.updateBalance(newFeeAccountId, feeAcc.currentBalance - deductFee)
+                deltas.add(AtomicBalanceDelta(newFeeAccountId, -deductFee, "Transaction fee: ${parentToSave.title}"))
+            }
+        } else if (existingFeeTx != null) {
+            // Fee was explicitly cleared to 0 or changed to INCOME -> remove linked fee
+            transactionDao.deleteTransaction(existingFeeTx)
+        }
+
+        deltas
+    }
+
+    /**
+     * Deletes a transaction and any linked fee expense inside a single Room database
+     * transaction, restoring both account balances. Returns the deleted rows so the
+     * caller can offer Undo.
+     */
+    suspend fun deleteTransactionWithFeeAtomically(
+        transaction: TransactionEntity
+    ): AtomicDeleteResult = database.withTransaction {
+        val deltas = mutableListOf<AtomicBalanceDelta>()
+        val freshParent = transactionDao.getTransactionById(transaction.id) ?: transaction
+        val linkedFee = transactionDao.getTransactionBySourceId(TransactionFeeHelper.linkedSourceId(freshParent.id))
+
+        when (freshParent.type.uppercase(Locale.ROOT)) {
+            "EXPENSE" -> {
+                val accId = freshParent.fromAccountId ?: freshParent.toAccountId
+                accId?.let { id ->
+                    accountDao.getAccountById(id)?.let { acc ->
+                        val restore = convertAmount(freshParent.amount + freshParent.transferRateOrFee, freshParent.currency, acc.currency)
+                        accountDao.updateBalance(id, acc.currentBalance + restore)
+                        deltas.add(AtomicBalanceDelta(id, restore, "Revert deleted expense: ${freshParent.title}"))
+                    }
+                }
+            }
+            "INCOME" -> {
+                val accId = freshParent.toAccountId ?: freshParent.fromAccountId
+                accId?.let { id ->
+                    accountDao.getAccountById(id)?.let { acc ->
+                        val revert = convertAmount(freshParent.amount, freshParent.currency, acc.currency)
+                        accountDao.updateBalance(id, acc.currentBalance - revert)
+                        deltas.add(AtomicBalanceDelta(id, -revert, "Revert deleted income: ${freshParent.title}"))
+                    }
+                }
+            }
+            "TRANSFER" -> {
+                freshParent.fromAccountId?.let { id ->
+                    accountDao.getAccountById(id)?.let { acc ->
+                        val restore = convertAmount(freshParent.amount + freshParent.transferRateOrFee, freshParent.currency, acc.currency)
+                        accountDao.updateBalance(id, acc.currentBalance + restore)
+                        deltas.add(AtomicBalanceDelta(id, restore, "Revert deleted transfer from ${acc.name}"))
+                    }
+                }
+                freshParent.toAccountId?.let { id ->
+                    accountDao.getAccountById(id)?.let { acc ->
+                        val revert = convertAmount(freshParent.amount, freshParent.currency, acc.currency)
+                        accountDao.updateBalance(id, acc.currentBalance - revert)
+                        deltas.add(AtomicBalanceDelta(id, -revert, "Revert deleted transfer to ${acc.name}"))
+                    }
+                }
+            }
+        }
+
+        if (linkedFee != null) {
+            val feeAccId = linkedFee.fromAccountId ?: linkedFee.toAccountId
+            feeAccId?.let { id ->
+                accountDao.getAccountById(id)?.let { acc ->
+                    val restoreFee = convertAmount(linkedFee.amount, linkedFee.currency, acc.currency)
+                    accountDao.updateBalance(id, acc.currentBalance + restoreFee)
+                    deltas.add(AtomicBalanceDelta(id, restoreFee, "Revert deleted transaction fee: ${linkedFee.title}"))
+                }
+            }
+            transactionDao.deleteTransaction(linkedFee)
+        }
+
+        transactionDao.deleteTransaction(freshParent)
+
+        AtomicDeleteResult(
+            deletedParent = freshParent,
+            deletedFee = linkedFee,
+            balanceDeltas = deltas
+        )
+    }
+
+    /**
+     * Re-inserts a previously deleted transaction (and its optional linked fee) inside
+     * a single Room database transaction and re-applies both balance changes. Used for Undo.
+     */
+    suspend fun restoreTransactionWithFeeAtomically(
+        parent: TransactionEntity,
+        linkedFee: TransactionEntity?
+    ): List<AtomicBalanceDelta> = database.withTransaction {
+        val deltas = mutableListOf<AtomicBalanceDelta>()
+        transactionDao.insertTransaction(parent)
+
+        when (parent.type.uppercase(Locale.ROOT)) {
+            "EXPENSE" -> {
+                val accId = parent.fromAccountId ?: parent.toAccountId
+                accId?.let { id ->
+                    accountDao.getAccountById(id)?.let { acc ->
+                        val deduct = convertAmount(parent.amount + parent.transferRateOrFee, parent.currency, acc.currency)
+                        accountDao.updateBalance(id, acc.currentBalance - deduct)
+                        deltas.add(AtomicBalanceDelta(id, -deduct, "Restored expense: ${parent.title}"))
+                    }
+                }
+            }
+            "INCOME" -> {
+                val accId = parent.toAccountId ?: parent.fromAccountId
+                accId?.let { id ->
+                    accountDao.getAccountById(id)?.let { acc ->
+                        val add = convertAmount(parent.amount, parent.currency, acc.currency)
+                        accountDao.updateBalance(id, acc.currentBalance + add)
+                        deltas.add(AtomicBalanceDelta(id, add, "Restored income: ${parent.title}"))
+                    }
+                }
+            }
+            "TRANSFER" -> {
+                parent.fromAccountId?.let { id ->
+                    accountDao.getAccountById(id)?.let { acc ->
+                        val deduct = convertAmount(parent.amount + parent.transferRateOrFee, parent.currency, acc.currency)
+                        accountDao.updateBalance(id, acc.currentBalance - deduct)
+                        deltas.add(AtomicBalanceDelta(id, -deduct, "Restored transfer from ${acc.name}"))
+                    }
+                }
+                parent.toAccountId?.let { id ->
+                    accountDao.getAccountById(id)?.let { acc ->
+                        val add = convertAmount(parent.amount, parent.currency, acc.currency)
+                        accountDao.updateBalance(id, acc.currentBalance + add)
+                        deltas.add(AtomicBalanceDelta(id, add, "Restored transfer to ${acc.name}"))
+                    }
+                }
+            }
+        }
+
+        if (linkedFee != null) {
+            ensureTransactionFeeCategory(linkedFee.subcategory)
+            transactionDao.insertTransaction(linkedFee)
+            val feeAccId = linkedFee.fromAccountId ?: linkedFee.toAccountId
+            feeAccId?.let { id ->
+                accountDao.getAccountById(id)?.let { acc ->
+                    val deductFee = convertAmount(linkedFee.amount, linkedFee.currency, acc.currency)
+                    accountDao.updateBalance(id, acc.currentBalance - deductFee)
+                    deltas.add(AtomicBalanceDelta(id, -deductFee, "Restored transaction fee: ${linkedFee.title}"))
+                }
+            }
+        }
+
+        deltas
+    }
+
+    /**
+     * Inserts each expense item as its own independent TransactionEntity inside one
+     * Room database transaction, plus an optional single fee expense for the whole group.
+     * Deducts each amount once from [accountId] so all rows succeed together or none do.
+     */
+    suspend fun recordGroupExpensesAtomically(
+        entries: List<TransactionEntity>,
+        accountId: Long?,
+        groupFeeEntry: TransactionEntity? = null
+    ): List<Long> = database.withTransaction {
+        val insertedIds = mutableListOf<Long>()
+        var totalDeducted = 0.0
+        for (entry in entries) {
+            val id = transactionDao.insertTransaction(entry)
+            insertedIds.add(id)
+            totalDeducted += entry.amount
+        }
+        if (groupFeeEntry != null && groupFeeEntry.amount > 0.0) {
+            ensureTransactionFeeCategory(groupFeeEntry.subcategory)
+            transactionDao.insertTransaction(groupFeeEntry)
+            totalDeducted += groupFeeEntry.amount
+        }
+        if (accountId != null && accountId > 0L && totalDeducted > 0.0) {
+            val account = accountDao.getAccountById(accountId)
+            if (account != null) {
+                accountDao.updateBalance(accountId, account.currentBalance - totalDeducted)
+            }
+        }
+        insertedIds
+    }
+
+    /**
+     * Removes every entry sharing [groupId] inside a single transaction and restores
+     * each entry's amount to its source account. Returns removed entries so callers
+     * can safely clean up unreferenced receipt files outside the transaction.
+     */
+    suspend fun undoGroupExpensesAtomically(groupId: String): List<TransactionEntity> = database.withTransaction {
+        val items = transactionDao.getTransactionsByGroupId(groupId)
+        if (items.isEmpty()) return@withTransaction emptyList()
+
+        // Refund per account in case user edited one item's account before undo (defensive)
+        val refundByAccount = mutableMapOf<Long, Double>()
+        items.forEach { item ->
+            val accId = item.fromAccountId ?: item.accountId
+            if (accId != null && accId > 0L && item.type == "EXPENSE") {
+                refundByAccount[accId] = (refundByAccount[accId] ?: 0.0) + item.amount
+            }
+        }
+        transactionDao.deleteTransactionsByGroupId(groupId)
+        refundByAccount.forEach { (accId, refund) ->
+            val account = accountDao.getAccountById(accId)
+            if (account != null) {
+                accountDao.updateBalance(accId, account.currentBalance + refund)
+            }
+        }
+        items
+    }
+
+    /**
+     * Replaces an existing auto-detected expense with separate split entries inside a
+     * single database transaction. Total split amounts must match [original.amount];
+     * linked fee entries remain separate and untouched.
+     */
+    suspend fun splitDetectedExpenseAtomically(
+        original: TransactionEntity,
+        splitEntries: List<TransactionEntity>
+    ): List<Long> = database.withTransaction {
+        transactionDao.deleteTransaction(original)
+        val insertedIds = mutableListOf<Long>()
+        splitEntries.forEach { entry ->
+            insertedIds.add(transactionDao.insertTransaction(entry))
+        }
+        insertedIds
     }
 
     suspend fun clearTransactions() {
@@ -744,6 +1277,7 @@ class FinanceRepository(
             obj.put("counterpartyNumber", t.counterpartyNumber)
             obj.put("possibleDuplicateOf", t.possibleDuplicateOf ?: JSONObject.NULL)
             obj.put("confidence", t.confidence)
+            obj.put("groupId", t.groupId ?: JSONObject.NULL)
             txArray.put(obj)
         }
         root.put("transactions", txArray)
@@ -1102,7 +1636,8 @@ class FinanceRepository(
                             counterpartyName = obj.optString("counterpartyName", ""),
                             counterpartyNumber = obj.optString("counterpartyNumber", ""),
                             possibleDuplicateOf = optNullableLong(obj, "possibleDuplicateOf"),
-                            confidence = obj.optDouble("confidence", 1.0)
+                            confidence = obj.optDouble("confidence", 1.0),
+                            groupId = optNullableString(obj, "groupId")?.ifBlank { null }
                         )
                     )
                     totalRestored++
@@ -1680,7 +2215,10 @@ class FinanceRepository(
         dashboardPrefsJson: JSONObject? = null,
         driveConfigJson: JSONObject? = null,
         pinnedRuleId: Long? = null,
-        customFrameworksJson: JSONArray? = null
+        customFrameworksJson: JSONArray? = null,
+        appearanceLayoutJson: JSONObject? = null,
+        tariffFeeSettingsJson: JSONObject? = null,
+        tariffSchedulesJson: JSONArray? = null
     ): String {
         val root = JSONObject()
         root.put("app", "GFinance")
@@ -1707,6 +2245,9 @@ class FinanceRepository(
         if (driveConfigJson != null) settingsObj.put("googleDriveConfig", driveConfigJson)
         if (pinnedRuleId != null && pinnedRuleId > 0) settingsObj.put("pinnedRuleId", pinnedRuleId)
         if (customFrameworksJson != null) settingsObj.put("customFrameworks", customFrameworksJson)
+        if (appearanceLayoutJson != null) settingsObj.put("appearanceLayoutConfig", appearanceLayoutJson)
+        if (tariffFeeSettingsJson != null) settingsObj.put("tariffFeeSettings", tariffFeeSettingsJson)
+        if (tariffSchedulesJson != null) settingsObj.put("tariffSchedules", tariffSchedulesJson)
         root.put("settings", settingsObj)
 
         return root.toString(2)

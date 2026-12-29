@@ -18,6 +18,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -31,6 +33,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -295,8 +298,10 @@ fun MainAppScaffold(
     val sharedSmsSender by viewModel.sharedSmsSender.collectAsState()
     val sharedSmsReceivedAt by viewModel.sharedSmsReceivedAt.collectAsState()
     val userMessage by viewModel.userMessage.collectAsState()
+    val undoBannerEvent by viewModel.undoBannerEvent.collectAsState()
     val appMode by viewModel.appMode.collectAsState()
     val widgetConfig by viewModel.widgetConfig.collectAsState()
+    val appearanceLayoutConfig by viewModel.appearanceLayoutConfig.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showHelpPortal by remember { mutableStateOf(false) }
@@ -354,15 +359,31 @@ fun MainAppScaffold(
         }
     }
 
-    // Material 3 clean 5-destination primary NavigationBar (prevents 7-tab 9sp cramping)
-    val primaryNavScreens = remember {
-        listOf(
-            Screen.Home,
-            Screen.Transactions,
-            Screen.Budgets,
-            Screen.GoalsHabits,
-            Screen.Settings
+    LaunchedEffect(undoBannerEvent?.id) {
+        val event = undoBannerEvent ?: return@LaunchedEffect
+        snackbarHostState.currentSnackbarData?.dismiss()
+        val result = snackbarHostState.showSnackbar(
+            message = event.message,
+            actionLabel = event.actionLabel,
+            withDismissAction = true,
+            duration = SnackbarDuration.Long
         )
+        if (result == SnackbarResult.ActionPerformed) {
+            event.onUndo()
+        }
+        viewModel.clearUndoBanner()
+    }
+
+    val primaryNavScreens = remember(appearanceLayoutConfig.normalizedTabCount) {
+        buildList {
+            add(Screen.Home)
+            add(Screen.Transactions)
+            add(Screen.Budgets)
+            add(Screen.GoalsHabits)
+            if (appearanceLayoutConfig.showPlannerTab) add(Screen.Journal)
+            if (appearanceLayoutConfig.showAdvisoryTab) add(Screen.Advisory)
+            add(Screen.Settings)
+        }
     }
 
     CompositionLocalProvider(LocalAppMode provides appMode) {
@@ -424,37 +445,42 @@ fun MainAppScaffold(
                                     }
                                 },
                                 actions = {
-                                    // Direct 1-tap access to Planner & AI Advisory from TopAppBar
-                                    IconButton(
-                                        onClick = {
-                                            journalInitialTag = "ALL"
-                                            navigateTo(AppDestination.Journal("ALL"))
-                                        },
-                                        modifier = Modifier.testTag("nav_journal")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.EventNote,
-                                            contentDescription = LanguageService.getString("nav_journal", currentLanguage),
-                                            tint = if (currentScreen == Screen.Journal) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            }
-                                        )
+                                    // Show Planner in top bar ONLY when it is not a bottom tab
+                                    if (!appearanceLayoutConfig.showPlannerTab) {
+                                        IconButton(
+                                            onClick = {
+                                                journalInitialTag = "ALL"
+                                                navigateTo(AppDestination.Journal("ALL"))
+                                            },
+                                            modifier = Modifier.testTag("top_bar_nav_journal")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.EventNote,
+                                                contentDescription = LanguageService.getString("nav_journal", currentLanguage),
+                                                tint = if (currentScreen == Screen.Journal) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
+                                            )
+                                        }
                                     }
-                                    IconButton(
-                                        onClick = { navigateTo(AppDestination.Advisory()) },
-                                        modifier = Modifier.testTag("nav_advisory")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.AutoAwesome,
-                                            contentDescription = LanguageService.getString("nav_advisory", currentLanguage),
-                                            tint = if (currentScreen == Screen.Advisory) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            }
-                                        )
+                                    // Show AI Advisory in top bar ONLY when it is not a bottom tab
+                                    if (!appearanceLayoutConfig.showAdvisoryTab) {
+                                        IconButton(
+                                            onClick = { navigateTo(AppDestination.Advisory()) },
+                                            modifier = Modifier.testTag("top_bar_nav_advisory")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.AutoAwesome,
+                                                contentDescription = LanguageService.getString("nav_advisory", currentLanguage),
+                                                tint = if (currentScreen == Screen.Advisory) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
+                                            )
+                                        }
                                     }
                                     if (appMode == AppMode.LEARNER) {
                                         IconButton(
@@ -509,63 +535,158 @@ fun MainAppScaffold(
                         }
                     },
                     bottomBar = {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            contentColor = MaterialTheme.colorScheme.primary,
-                            tonalElevation = 4.dp,
-                            modifier = Modifier.testTag("bottom_nav_bar")
-                        ) {
-                            primaryNavScreens.forEach { screen ->
-                                val isSelected = currentScreen == screen ||
-                                        (screen == Screen.GoalsHabits && (currentScreen == Screen.Journal || currentScreen == Screen.Advisory))
-                                val screenTitle = when (screen) {
-                                    Screen.Home -> LanguageService.getString("nav_dashboard", currentLanguage)
-                                    Screen.Transactions -> LanguageService.getString("nav_records", currentLanguage)
-                                    Screen.Budgets -> LanguageService.getString("nav_budgets", currentLanguage)
-                                    Screen.GoalsHabits -> LanguageService.getString("nav_milestones", currentLanguage)
-                                    Screen.Settings -> LanguageService.getString("nav_settings", currentLanguage)
-                                    else -> screen.title
-                                }
-                                NavigationBarItem(
-                                    selected = isSelected,
-                                    onClick = {
-                                        if (currentScreen != screen) {
-                                            val dest = when (screen) {
-                                                Screen.Home -> AppDestination.Home()
-                                                Screen.Transactions -> AppDestination.Transactions(0)
-                                                Screen.Budgets -> AppDestination.Budgets(1)
-                                                Screen.GoalsHabits -> AppDestination.GoalsHabits(0)
-                                                Screen.Settings -> AppDestination.Settings()
-                                                else -> AppDestination.Home()
+                        val tabCount = primaryNavScreens.size
+                        fun screenLabelFor(screen: Screen, compact: Boolean): String = when (screen) {
+                            Screen.Home -> LanguageService.getString("nav_dashboard", currentLanguage)
+                                .let { if (compact && it.length > 7) "Home" else it }
+                            Screen.Transactions -> LanguageService.getString("nav_records", currentLanguage)
+                                .let { if (compact && it.length > 8) "Records" else it }
+                            Screen.Budgets -> LanguageService.getString("nav_budgets", currentLanguage)
+                                .let { if (compact && it.length > 8) "Budget" else it }
+                            Screen.GoalsHabits -> LanguageService.getString("nav_milestones", currentLanguage)
+                                .let { if (compact && it.length > 8) "Goals" else it }
+                            Screen.Journal -> if (compact) "Planner" else "Planner"
+                            Screen.Advisory -> if (compact) "AI" else "AI Advisory"
+                            Screen.Settings -> LanguageService.getString("nav_settings", currentLanguage)
+                                .let { if (compact && it.length > 8) "More" else it }
+                        }
+                        fun destFor(screen: Screen): AppDestination = when (screen) {
+                            Screen.Home -> AppDestination.Home()
+                            Screen.Transactions -> AppDestination.Transactions(0)
+                            Screen.Budgets -> AppDestination.Budgets(1)
+                            Screen.GoalsHabits -> AppDestination.GoalsHabits(0)
+                            Screen.Journal -> {
+                                journalInitialTag = "ALL"
+                                AppDestination.Journal("ALL")
+                            }
+                            Screen.Advisory -> AppDestination.Advisory()
+                            Screen.Settings -> AppDestination.Settings()
+                        }
+                        fun isTabSelected(screen: Screen): Boolean =
+                            currentScreen == screen ||
+                                (screen == Screen.GoalsHabits &&
+                                    ((!appearanceLayoutConfig.showPlannerTab && currentScreen == Screen.Journal) ||
+                                        (!appearanceLayoutConfig.showAdvisoryTab && currentScreen == Screen.Advisory)))
+
+                        if (tabCount <= 5) {
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                contentColor = MaterialTheme.colorScheme.primary,
+                                tonalElevation = 4.dp,
+                                modifier = Modifier.testTag("bottom_nav_bar")
+                            ) {
+                                primaryNavScreens.forEach { screen ->
+                                    val isSelected = isTabSelected(screen)
+                                    val screenTitle = screenLabelFor(screen, compact = false)
+                                    NavigationBarItem(
+                                        selected = isSelected,
+                                        onClick = {
+                                            if (currentScreen != screen) {
+                                                navigateTo(destFor(screen))
                                             }
-                                            navigateTo(dest)
+                                        },
+                                        icon = {
+                                            Icon(
+                                                imageVector = screen.icon,
+                                                contentDescription = screenTitle,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = screenTitle,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                        ),
+                                        modifier = Modifier.testTag("nav_${screen.route}")
+                                    )
+                                }
+                            }
+                        } else {
+                            // Compact adaptive bottom bar for 6 or 7 tabs: stays legible on small screens and large fonts
+                            val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                            val labelFontSize = when {
+                                tabCount >= 7 && fontScale > 1.15f -> 9.sp
+                                tabCount >= 7 -> 10.sp
+                                fontScale > 1.15f -> 10.sp
+                                else -> 10.5.sp
+                            }
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 4.dp,
+                                shadowElevation = 2.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .testTag("bottom_nav_bar")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 64.dp)
+                                        .padding(horizontal = 2.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    primaryNavScreens.forEach { screen ->
+                                        val isSelected = isTabSelected(screen)
+                                        val screenTitle = screenLabelFor(screen, compact = true)
+                                        val tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 56.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    if (currentScreen != screen) {
+                                                        navigateTo(destFor(screen))
+                                                    }
+                                                }
+                                                .padding(vertical = 4.dp, horizontal = 1.dp)
+                                                .testTag("nav_${screen.route}")
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(
+                                                        if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                                        else Color.Transparent
+                                                    )
+                                                    .padding(horizontal = if (tabCount >= 7) 8.dp else 12.dp, vertical = 4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = screen.icon,
+                                                    contentDescription = screenTitle,
+                                                    tint = tint,
+                                                    modifier = Modifier.size(if (tabCount >= 7) 20.dp else 21.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = screenTitle,
+                                                fontSize = labelFontSize,
+                                                lineHeight = (labelFontSize.value + 1.5f).sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = tint,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = screen.icon,
-                                            contentDescription = screenTitle,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = screenTitle,
-                                            fontSize = 11.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                    ),
-                                    modifier = Modifier.testTag("nav_${screen.route}")
-                                )
+                                    }
+                                }
                             }
                         }
                     },
@@ -764,10 +885,12 @@ fun MainAppScaffold(
     if (showQuickEntryFromWidget) {
         val accounts by viewModel.accounts.collectAsState()
         val baseCurrency by viewModel.baseCurrency.collectAsState()
+        val dataEntryConfig by viewModel.dataEntryConfig.collectAsState()
         QuickEntryDialog(
             widgetConfig = widgetConfig,
             accounts = accounts,
             baseCurrency = baseCurrency,
+            dataEntryConfig = dataEntryConfig,
             onSave = { amount, type, title, category, subcategory, fromAccountId, toAccountId, note, description, dateMillis ->
                 val combinedNotes = when {
                     note.isNotBlank() && description.isNotBlank() -> "$note • $description"

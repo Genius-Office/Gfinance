@@ -46,7 +46,8 @@ fun AutoEntryCorrectionDialog(
         toAccountId: Long?,
         notes: String,
         description: String
-    ) -> Unit
+    ) -> Unit,
+    onRequestSplit: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     var type by remember { mutableStateOf(transaction.type.uppercase()) }
@@ -765,6 +766,27 @@ fun AutoEntryCorrectionDialog(
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF06281E)
                         )
+                    }
+                }
+                if (onRequestSplit != null && transaction.type.equals("EXPENSE", ignoreCase = true)) {
+                    OutlinedButton(
+                        onClick = onRequestSplit,
+                        border = BorderStroke(1.dp, mintAccent.copy(alpha = 0.65f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = mintAccent),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 6.dp)
+                            .heightIn(min = 48.dp)
+                            .testTag("auto_entry_split_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CallSplit,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Split Expense into Separate Entries")
                     }
                 }
             }

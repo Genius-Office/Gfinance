@@ -1904,6 +1904,8 @@ fun CategoriesSubcategoriesDetailView(
 fun TransferRatesGuideAiDetailView(
     transferRateGuides: List<TransferRateGuideEntity>,
     tariffSchedules: List<TariffSchedule>,
+    tariffFeeSettings: TariffFeeSettings = TariffFeeSettings(),
+    onUpdateTariffFeeSettings: (TariffFeeSettings.() -> TariffFeeSettings) -> Unit = {},
     currencySymbol: String,
     baseCurrency: String,
     onAddGuide: () -> Unit,
@@ -1953,6 +1955,8 @@ fun TransferRatesGuideAiDetailView(
                 item {
                     OfficialTransferTariffsSection(
                         schedules = tariffSchedules,
+                        tariffFeeSettings = tariffFeeSettings,
+                        onUpdateFeeSettings = onUpdateTariffFeeSettings,
                         currencySymbol = currencySymbol,
                         baseCurrency = baseCurrency,
                         onSaveTier = onSaveTariffTier,

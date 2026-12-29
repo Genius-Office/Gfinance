@@ -10,9 +10,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -31,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.example.domain.AppMode
 import com.example.domain.BudgetEvaluator
 import com.example.domain.CurrencyService
+import com.example.domain.DashboardItemId
 import com.example.domain.DateCountdownUtil
 import com.example.domain.LocalAppMode
 import com.example.ui.DashboardPreferences
@@ -38,6 +42,7 @@ import com.example.ui.FinanceViewModel
 import com.example.ui.components.GracedFooter
 import com.example.ui.components.MilestoneGoalCard
 import com.example.ui.components.SimpleDonutChart
+import com.example.ui.screens.settings.DashboardCustomizerContent
 import com.example.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -66,6 +71,7 @@ fun HomeScreen(
     val notes by viewModel.notes.collectAsState()
     val baseCurrency by viewModel.baseCurrency.collectAsState()
     val dashboardPrefs by viewModel.dashboardPrefs.collectAsState()
+    val appearanceLayoutConfig by viewModel.appearanceLayoutConfig.collectAsState()
     val allocationPlan by viewModel.allocationPlan.collectAsState()
     val allocationGroups by viewModel.allocationGroups.collectAsState()
 
@@ -200,7 +206,32 @@ fun HomeScreen(
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    // Show Planner & AI Advisory shortcuts in Home header ONLY when not shown as bottom tabs
+                    if (!appearanceLayoutConfig.showPlannerTab) {
+                        IconButton(
+                            onClick = onNavigateToJournalReminders,
+                            modifier = Modifier.testTag("home_top_nav_journal")
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.EventNote,
+                                contentDescription = "Planner",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (!appearanceLayoutConfig.showAdvisoryTab) {
+                        IconButton(
+                            onClick = onNavigateToAdvisory,
+                            modifier = Modifier.testTag("home_top_nav_advisory")
+                        ) {
+                            Icon(
+                                Icons.Default.AutoAwesome,
+                                contentDescription = "AI Advisory",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     // Help & Knowledge Centre Guide (Only in Learner Mode)
                     if (LocalAppMode.current == AppMode.LEARNER) {
                         IconButton(
@@ -230,8 +261,62 @@ fun HomeScreen(
             }
         }
 
+        if (dashboardPrefs.areAllHidden()) {
+            item(key = "dashboard_empty_state") {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dashboard_all_hidden_card"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, financeColors.cardBorder)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DashboardCustomize,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Text(
+                            text = "Your dashboard is empty",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "All cards and shortcuts are hidden. Your data is safe and unchanged.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = { showCustomizeDialog = true },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("empty_dashboard_customize_button")
+                        ) {
+                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Customize Dashboard", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+
+        val orderedDashboardIds = dashboardPrefs.normalizedOrder().mapNotNull { DashboardItemId.fromId(it) }
+        orderedDashboardIds.forEach { dashboardItemId ->
+            if (!dashboardPrefs.isVisible(dashboardItemId)) return@forEach
+            when (dashboardItemId) {
+                DashboardItemId.EXECUTIVE_SUMMARY -> {
         // Executive Financial Health Card (Monthly Snapshot)
-        item {
+        item(key = "card_executive_summary") {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -439,9 +524,12 @@ fun HomeScreen(
             }
         }
 
+                }
+
+                DashboardItemId.BUDGET_ALERTS -> {
         // Budget Alerts Section (Toggleable visibility)
-        if (dashboardPrefs.showBudgetAlerts && budgetAlerts.isNotEmpty()) {
-            item {
+        if (budgetAlerts.isNotEmpty()) {
+            item(key = "card_budget_alerts") {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -537,9 +625,11 @@ fun HomeScreen(
             }
         }
 
+                }
+
+                DashboardItemId.SPENDING_CHART -> {
         // Customizable Section 1: Spending Breakdown Donut Chart
-        if (dashboardPrefs.showCharts) {
-            item {
+        item(key = "card_spending_chart") {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -603,11 +693,11 @@ fun HomeScreen(
                     }
                 }
             }
-        }
+                }
 
+                DashboardItemId.INCOME_EVALUATOR -> {
         // Customizable Section 2: Quick Income Evaluator Card
-        if (dashboardPrefs.showIncomeEvaluator) {
-            item {
+        item(key = "card_income_evaluator") {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -722,11 +812,11 @@ fun HomeScreen(
                     }
                 }
             }
-        }
+                }
 
+                DashboardItemId.HABITS -> {
         // Customizable Section 3: Active Habits & Lifestyle Streaks
-        if (dashboardPrefs.showHabits) {
-            item {
+        item(key = "card_habits") {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -810,12 +900,12 @@ fun HomeScreen(
                     }
                 }
             }
-        }
+                }
 
+                DashboardItemId.GOALS -> {
         // Customizable Section 4: Goals Progress
-        if (dashboardPrefs.showGoals) {
-            if (goals.isNotEmpty()) {
-                item {
+        if (goals.isNotEmpty()) {
+            item(key = "card_goals") {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -851,11 +941,12 @@ fun HomeScreen(
                     }
                 }
             }
-        }
+                }
 
+                DashboardItemId.REMINDERS -> {
         // Customizable Section 5: Next Expense Reminders
-        if (dashboardPrefs.showReminders && pendingReminders.isNotEmpty()) {
-            item {
+        if (pendingReminders.isNotEmpty()) {
+            item(key = "card_reminders") {
                 Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1014,45 +1105,83 @@ fun HomeScreen(
                 }
         }
 
+                }
+
+                DashboardItemId.SHORTCUT_PLANNER -> item(key = "shortcut_planner") {
+                    DashboardShortcutCard(
+                        title = "Planner & Reminders",
+                        subtitle = "Bills, notes and scheduled money events",
+                        icon = Icons.AutoMirrored.Filled.EventNote,
+                        onClick = onNavigateToJournalReminders,
+                        testTag = "dashboard_shortcut_planner"
+                    )
+                }
+                DashboardItemId.SHORTCUT_ADVISORY -> item(key = "shortcut_advisory") {
+                    DashboardShortcutCard(
+                        title = "AI Advisory",
+                        subtitle = "Insights and spending guidance",
+                        icon = Icons.Default.AutoAwesome,
+                        onClick = onNavigateToAdvisory,
+                        testTag = "dashboard_shortcut_advisory"
+                    )
+                }
+                DashboardItemId.SHORTCUT_RECORDS -> item(key = "shortcut_records") {
+                    DashboardShortcutCard(
+                        title = "Transaction Records",
+                        subtitle = "Browse, edit and search entries",
+                        icon = Icons.Default.ReceiptLong,
+                        onClick = onNavigateToTransactions,
+                        testTag = "dashboard_shortcut_records"
+                    )
+                }
+                DashboardItemId.SHORTCUT_BUDGETS -> item(key = "shortcut_budgets") {
+                    DashboardShortcutCard(
+                        title = "Monthly Budgets",
+                        subtitle = "Category limits and progress",
+                        icon = Icons.Default.TrackChanges,
+                        onClick = onNavigateToBudgets,
+                        testTag = "dashboard_shortcut_budgets"
+                    )
+                }
+            }
+        }
+
         // #GRACED Signature Footer
         item {
             GracedFooter()
         }
     }
 
-    // Dashboard Customization Dialog
+    // Dashboard Customization Dialog (reuses drag-and-drop DashboardCustomizerContent)
     if (showCustomizeDialog) {
         AlertDialog(
             onDismissRequest = { showCustomizeDialog = false },
             title = { Text("Customize Dashboard", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Choose which components appear on your primary screen:", style = MaterialTheme.typography.bodySmall)
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Spending Breakdown Charts")
-                        Switch(checked = dashboardPrefs.showCharts, onCheckedChange = { viewModel.updatePreferences { copy(showCharts = it) } })
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Income Evaluator Quick Tool")
-                        Switch(checked = dashboardPrefs.showIncomeEvaluator, onCheckedChange = { viewModel.updatePreferences { copy(showIncomeEvaluator = it) } })
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Habits & Lifestyle Streaks")
-                        Switch(checked = dashboardPrefs.showHabits, onCheckedChange = { viewModel.updatePreferences { copy(showHabits = it) } })
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Goals & Milestones Progress")
-                        Switch(checked = dashboardPrefs.showGoals, onCheckedChange = { viewModel.updatePreferences { copy(showGoals = it) } })
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Next Expense Reminders")
-                        Switch(checked = dashboardPrefs.showReminders, onCheckedChange = { viewModel.updatePreferences { copy(showReminders = it) } })
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Budget Overspending Alerts")
-                        Switch(checked = dashboardPrefs.showBudgetAlerts, onCheckedChange = { viewModel.updatePreferences { copy(showBudgetAlerts = it) } })
-                    }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 440.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "Show, hide, or drag cards and shortcuts into any order. Hiding never deletes your data.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    DashboardCustomizerContent(
+                        prefs = dashboardPrefs,
+                        onToggleVisibility = { itemId, visible ->
+                            viewModel.updatePreferences { withVisibility(itemId, visible) }
+                        },
+                        onMoveItem = { fromIndex, toIndex ->
+                            viewModel.updatePreferences { withMovedOrder(fromIndex, toIndex) }
+                        },
+                        onResetToDefault = {
+                            viewModel.resetDashboardPreferencesToDefault()
+                        }
+                    )
                 }
             },
             confirmButton = {
@@ -1061,5 +1190,72 @@ fun HomeScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun DashboardShortcutCard(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = colorScheme.surface,
+        border = BorderStroke(1.dp, financeColors.cardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = colorScheme.primary.copy(alpha = 0.14f),
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = "Open $title",
+                tint = colorScheme.onSurfaceVariant
+            )
+        }
     }
 }

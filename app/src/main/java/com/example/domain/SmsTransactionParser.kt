@@ -841,8 +841,8 @@ object SmsTransactionParser {
             val fmt = if (isoMatcher.group(2)!!.count { it == ':' } == 2) "yyyy-MM-dd HH:mm:ss" else "yyyy-MM-dd HH:mm"
             parseWithEat(dtStr, fmt)?.let { return it }
         }
-        // 2. dd/MM/yyyy [at] HH:mm[:ss] [am/pm]
-        val dmy4Matcher = Pattern.compile("""(?i)\b(\d{1,2}/\d{1,2}/\d{4})\s*(?:at\s+)?(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?)\b""").matcher(text)
+        // 2. dd/MM/yyyy [at|saa] HH:mm[:ss] [am/pm]
+        val dmy4Matcher = Pattern.compile("""(?i)\b(\d{1,2}/\d{1,2}/\d{4})\s*(?:(?:at|saa)\s+)?(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?)\b""").matcher(text)
         if (dmy4Matcher.find()) {
             val datePart = dmy4Matcher.group(1)!!
             val timePart = dmy4Matcher.group(2)!!.replace(Regex("""\s+"""), " ").uppercase(Locale.US)
@@ -856,8 +856,8 @@ object SmsTransactionParser {
             }
             parseWithEat("$datePart $timePart", fmt)?.let { return it }
         }
-        // 3. dd/MM/yy [at] HH:mm[:ss] [am/pm]
-        val dmy2Matcher = Pattern.compile("""(?i)\b(\d{1,2}/\d{1,2}/\d{2})\s*(?:at\s+)?(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?)\b""").matcher(text)
+        // 3. dd/MM/yy [at|saa] HH:mm[:ss] [am/pm]
+        val dmy2Matcher = Pattern.compile("""(?i)\b(\d{1,2}/\d{1,2}/\d{2})\s*(?:(?:at|saa)\s+)?(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?)\b""").matcher(text)
         if (dmy2Matcher.find()) {
             val datePart = dmy2Matcher.group(1)!!
             val timePart = dmy2Matcher.group(2)!!.replace(Regex("""\s+"""), " ").uppercase(Locale.US)
@@ -1365,6 +1365,34 @@ object SmsTransactionParser {
                     possibleDuplicateOf = existing.id,
                     reason = "Possible duplicate of #${existing.id}"
                 )
+            }
+        }
+
+        // 4. Group Recording total match: if an outgoing SMS matches the sum of recent entries
+        // sharing a non-blank groupId on the same account/currency within the time window,
+        // flag it red as a possible duplicate rather than counting it twice silently.
+        if (direction == "OUT") {
+            val grouped = recentWindow
+                .filter { tx ->
+                    !tx.groupId.isNullOrBlank() &&
+                        tx.type.equals("EXPENSE", ignoreCase = true) &&
+                        tx.currency.equals(currency, ignoreCase = true) &&
+                        abs(dateMillis - tx.dateMillis) <= SIXTY_MINUTES_MS &&
+                        (ownAccountId == null || tx.fromAccountId == null || tx.fromAccountId == ownAccountId)
+                }
+                .groupBy { it.groupId!! }
+
+            for ((_, members) in grouped) {
+                if (members.size < 2) continue
+                val groupSum = members.sumOf { it.amount }
+                if (abs(groupSum - amount) < 0.01) {
+                    val anchor = members.first()
+                    return DuplicateCheckOutcome(
+                        action = SmsParseAction.ADD,
+                        possibleDuplicateOf = anchor.id,
+                        reason = "Matches total of ${members.size} grouped entries"
+                    )
+                }
             }
         }
 

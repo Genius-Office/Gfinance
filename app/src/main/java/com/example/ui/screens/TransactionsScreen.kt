@@ -224,6 +224,7 @@ fun TransactionsScreen(
 
     // Quick Entry Dialog from Weekly date tap / Calendar date tap (Requirements 14 & 15)
     val widgetConfig by viewModel.widgetConfig.collectAsState()
+    val dataEntryConfig by viewModel.dataEntryConfig.collectAsState()
     var showQuickEntryDialog by remember { mutableStateOf(false) }
     var quickEntryPresetDateMillis by remember { mutableStateOf<Long?>(null) }
 
@@ -1710,6 +1711,8 @@ fun TransactionsScreen(
         )
     }
 
+    var transactionToSplit by remember { mutableStateOf<com.example.data.local.TransactionEntity?>(null) }
+
     // Edit transaction dialog
     if (transactionToEdit != null) {
         val editingItem = transactionToEdit!!
@@ -1718,6 +1721,12 @@ fun TransactionsScreen(
                 transaction = editingItem,
                 accounts = accounts,
                 onDismiss = { transactionToEdit = null },
+                onRequestSplit = if (editingItem.type.equals("EXPENSE", ignoreCase = true)) {
+                    {
+                        transactionToSplit = editingItem
+                        transactionToEdit = null
+                    }
+                } else null,
                 onSave = { updatedTitle, updatedAmount, updatedType, updatedCategory, updatedSubcat, fromAccId, toAccId, updatedNotes, updatedDesc ->
                     viewModel.correctAndVerifyAutoEntry(
                         transactionId = editingItem.id,
@@ -1736,47 +1745,222 @@ fun TransactionsScreen(
                 }
             )
         } else {
+            val editContext = LocalContext.current
             var editTitle by remember(editingItem.id) { mutableStateOf(editingItem.title) }
             var editAmountStr by remember(editingItem.id) { mutableStateOf(editingItem.amount.toString()) }
             var editCategory by remember(editingItem.id) { mutableStateOf(editingItem.category) }
             var editSubcategory by remember(editingItem.id) { mutableStateOf(editingItem.subcategory) }
             var editNotes by remember(editingItem.id) { mutableStateOf(editingItem.notes) }
+            var editDateMillis by remember(editingItem.id) { mutableLongStateOf(editingItem.dateMillis) }
+            val editTariffFeeSettings by viewModel.tariffFeeSettings.collectAsState()
+            val linkedFeeTx = remember(editingItem.id, transactions) {
+                val key = com.example.domain.TransactionFeeHelper.linkedSourceId(editingItem.id)
+                transactions.firstOrNull { it.sourceId == key }
+            }
+            val initialFeeVal = linkedFeeTx?.amount ?: editingItem.transferRateOrFee
+            var editFeeStr by remember(editingItem.id, linkedFeeTx?.id, linkedFeeTx?.amount) {
+                mutableStateOf(
+                    when {
+                        initialFeeVal <= 0.0 -> ""
+                        initialFeeVal % 1.0 == 0.0 -> initialFeeVal.toLong().toString()
+                        else -> initialFeeVal.toString()
+                    }
+                )
+            }
+            var editFeeModified by remember(editingItem.id) { mutableStateOf(false) }
+            val showEditFeeField = editingItem.type.equals("TRANSFER", ignoreCase = true) ||
+                (editingItem.type.equals("EXPENSE", ignoreCase = true) &&
+                    (editTariffFeeSettings.expenseEntryFeesEnabled || initialFeeVal > 0.0))
+            var editAccountId by remember(editingItem.id) {
+                mutableStateOf(
+                    if (editingItem.type.equals("INCOME", ignoreCase = true)) editingItem.toAccountId ?: editingItem.fromAccountId ?: editingItem.accountId
+                    else editingItem.fromAccountId ?: editingItem.accountId ?: editingItem.toAccountId
+                )
+            }
+            var showEditAccountMenu by remember { mutableStateOf(false) }
+            var showEditCategoryMenu by remember { mutableStateOf(false) }
+            val editDateFmt = remember { java.text.SimpleDateFormat("dd/MM/yyyy (EEE)", java.util.Locale.US) }
+            val editCategories = remember(editingItem.type) {
+                if (editingItem.type.equals("INCOME", ignoreCase = true)) com.example.domain.CategoryRegistry.getOrderedIncomeCategories(editContext)
+                else com.example.domain.CategoryRegistry.getOrderedExpenseCategories(editContext)
+            }
 
             AlertDialog(
                 onDismissRequest = { transactionToEdit = null },
                 title = { Text("Edit Transaction", fontWeight = FontWeight.Bold) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         OutlinedTextField(
                             value = editTitle,
                             onValueChange = { editTitle = it },
-                            label = { Text("Title / Description") },
-                            modifier = Modifier.fillMaxWidth()
+                            label = { Text("Description") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("edit_tx_title_input")
                         )
                         OutlinedTextField(
                             value = editAmountStr,
                             onValueChange = { editAmountStr = com.example.ui.components.formatAmountWithCommas(it) },
                             label = { Text("Amount (${editingItem.currency})") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.fillMaxWidth()
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("edit_tx_amount_input")
                         )
-                        OutlinedTextField(
-                            value = editCategory,
-                            onValueChange = { editCategory = it },
-                            label = { Text("Category") },
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        if (showEditFeeField) {
+                            OutlinedTextField(
+                                value = editFeeStr,
+                                onValueChange = { input ->
+                                    editFeeStr = com.example.ui.components.formatAmountWithCommas(input)
+                                    editFeeModified = true
+                                },
+                                label = { Text("Transaction Fee (${editingItem.currency})") },
+                                placeholder = { Text("0") },
+                                supportingText = {
+                                    Text(
+                                        if (editFeeModified) "Updated fee will sync its Transaction Fees entry."
+                                        else "Saved fee is kept even if Tariff rates changed."
+                                    )
+                                },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("edit_tx_fee_input")
+                            )
+                        }
+                        // Account Picker
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            OutlinedCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showEditAccountMenu = true }
+                                    .testTag("edit_tx_account_selector"),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Account", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(
+                                            accounts.find { it.id == editAccountId }?.name ?: "Select Account",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(Icons.Default.ArrowDropDown, contentDescription = "Select account")
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showEditAccountMenu,
+                                onDismissRequest = { showEditAccountMenu = false }
+                            ) {
+                                accounts.forEach { acc ->
+                                    DropdownMenuItem(
+                                        text = { Text("${acc.name} (${acc.currency})", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        onClick = {
+                                            editAccountId = acc.id
+                                            showEditAccountMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        // Category Picker
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            OutlinedCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showEditCategoryMenu = true }
+                                    .testTag("edit_tx_category_selector"),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Category", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(
+                                            editCategory.ifBlank { "Select Category" },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(Icons.Default.ArrowDropDown, contentDescription = "Select category")
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showEditCategoryMenu,
+                                onDismissRequest = { showEditCategoryMenu = false }
+                            ) {
+                                editCategories.forEach { cat ->
+                                    DropdownMenuItem(
+                                        text = { Text(cat, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        onClick = {
+                                            editCategory = cat
+                                            showEditCategoryMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
                         OutlinedTextField(
                             value = editSubcategory,
                             onValueChange = { editSubcategory = it },
                             label = { Text("Subcategory") },
-                            modifier = Modifier.fillMaxWidth()
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("edit_tx_subcategory_input")
                         )
+                        // Date Picker
+                        OutlinedCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val cal = Calendar.getInstance().apply { timeInMillis = editDateMillis }
+                                    android.app.DatePickerDialog(
+                                        editContext,
+                                        { _, y, m, d ->
+                                            val c = Calendar.getInstance().apply {
+                                                timeInMillis = editDateMillis
+                                                set(Calendar.YEAR, y)
+                                                set(Calendar.MONTH, m)
+                                                set(Calendar.DAY_OF_MONTH, d)
+                                            }
+                                            editDateMillis = c.timeInMillis
+                                        },
+                                        cal.get(Calendar.YEAR),
+                                        cal.get(Calendar.MONTH),
+                                        cal.get(Calendar.DAY_OF_MONTH)
+                                    ).show()
+                                }
+                                .testTag("edit_tx_date_selector"),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text("Date", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(editDateFmt.format(Date(editDateMillis)), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                }
+                                Icon(Icons.Default.CalendarToday, contentDescription = "Pick date", modifier = Modifier.size(18.dp))
+                            }
+                        }
                         OutlinedTextField(
                             value = editNotes,
                             onValueChange = { editNotes = it },
-                            label = { Text("Notes") },
-                            modifier = Modifier.fillMaxWidth()
+                            label = { Text("Note") },
+                            modifier = Modifier.fillMaxWidth().testTag("edit_tx_notes_input")
                         )
                     }
                 },
@@ -1784,20 +1968,31 @@ fun TransactionsScreen(
                     Button(
                         onClick = {
                             val parsedAmount = com.example.ui.components.parseFormattedAmount(editAmountStr).let { if (it > 0) it else editingItem.amount }
+                            val isInc = editingItem.type.equals("INCOME", ignoreCase = true)
                             val updated = editingItem.copy(
                                 title = editTitle.ifBlank { editingItem.title },
                                 amount = parsedAmount,
                                 category = editCategory.ifBlank { editingItem.category },
                                 subcategory = editSubcategory,
-                                notes = editNotes
+                                notes = editNotes,
+                                dateMillis = editDateMillis,
+                                fromAccountId = if (isInc) editingItem.fromAccountId else editAccountId,
+                                toAccountId = if (isInc) editAccountId else editingItem.toAccountId,
+                                accountId = editAccountId,
+                                updatedAt = System.currentTimeMillis()
                             )
-                            viewModel.updateTransaction(updated)
+                            val parsedFeeUpdate = if (editFeeModified && showEditFeeField) {
+                                if (editFeeStr.isBlank()) 0.0
+                                else com.example.ui.components.parseFormattedAmount(editFeeStr).coerceAtLeast(0.0)
+                            } else null
+                            viewModel.updateTransaction(updated, feeUpdate = parsedFeeUpdate)
                             transactionToEdit = null
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ForestGreenPrimary,
                             contentColor = PureWhite
-                        )
+                        ),
+                        modifier = Modifier.testTag("edit_tx_save_button")
                     ) {
                         Text("Save Changes", color = PureWhite)
                     }
@@ -1807,6 +2002,20 @@ fun TransactionsScreen(
                 }
             )
         }
+    }
+
+    if (transactionToSplit != null) {
+        val itemToSplit = transactionToSplit!!
+        com.example.ui.components.SplitDetectedExpenseDialog(
+            transaction = itemToSplit,
+            onDismiss = { transactionToSplit = null },
+            onConfirmSplit = { splits ->
+                viewModel.splitDetectedExpense(itemToSplit, splits) { ok, msg ->
+                    viewModel.showMessage(msg)
+                    if (ok) transactionToSplit = null
+                }
+            }
+        )
     }
 
     // Clear all transactions confirmation dialog
@@ -2040,6 +2249,7 @@ fun TransactionsScreen(
             widgetConfig = widgetConfig,
             accounts = accounts,
             baseCurrency = baseCurrency,
+            dataEntryConfig = dataEntryConfig,
             onSave = { amount, type, title, category, subcategory, fromAccountId, toAccountId, note, description, dateMillis ->
                 val combinedNotes = when {
                     note.isNotBlank() && description.isNotBlank() -> "$note • $description"

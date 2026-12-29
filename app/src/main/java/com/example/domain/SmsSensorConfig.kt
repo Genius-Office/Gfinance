@@ -35,7 +35,8 @@ data class SmsRecentTransaction(
     val rawText: String = "",
     val isPendingReview: Boolean = false,
     val title: String = "",
-    val notes: String = ""
+    val notes: String = "",
+    val groupId: String? = null
 )
 
 data class SmsCategoryCatalog(

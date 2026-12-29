@@ -25,6 +25,12 @@ enum class SettingsSection(
         icon = Icons.Default.Tune,
         testTag = "setting_item_app_mode"
     ),
+    DATA_ENTRY_SETTINGS(
+        title = "Data Entry Settings",
+        subtitle = "Section layout, defaults, suggestions, quick amounts & Group Recording",
+        icon = Icons.Default.PlaylistAddCheck,
+        testTag = "setting_item_data_entry_settings"
+    ),
     WIDGET_CUSTOMIZATION(
         title = "Widget & Quick Entry Button",
         subtitle = "Green floating button, transparency, finance & lifestyle icons, default account & category",
@@ -72,6 +78,12 @@ enum class SettingsSection(
         subtitle = "App Lock, PIN code, Biometric authentication & security timeout",
         icon = Icons.Default.Lock,
         testTag = "setting_item_security_app_lock"
+    ),
+    APPEARANCE_LAYOUT(
+        title = "Appearance & Layout",
+        subtitle = "Bottom tab count (5, 6 or 7), dashboard cards, shortcuts & drag order",
+        icon = Icons.Default.DashboardCustomize,
+        testTag = "setting_item_appearance_layout"
     ),
     ANIMATIONS_AND_VISUAL_EFFECTS(
         title = "Animations & Motion",

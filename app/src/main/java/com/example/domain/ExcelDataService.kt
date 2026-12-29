@@ -274,7 +274,7 @@ object ExcelDataService {
         val txHeaders = listOf(
             "Tx ID", "Date Time", "Title / Merchant", "Type", "Amount",
             "Currency", "Category", "Subcategory", "Account", "Transfer Fee",
-            "Notes", "Auto Parsed"
+            "Notes", "Auto Parsed", "Group ID"
         )
         appendHeaderRow(sb, txHeaders)
 
@@ -304,6 +304,7 @@ object ExcelDataService {
             appendCell(sb, String.format(Locale.US, "%.2f", tx.transferRateOrFee), "Number")
             appendCell(sb, tx.notes, "String")
             appendCell(sb, if (tx.isAutoParsed) "YES" else "NO", "String")
+            appendCell(sb, tx.groupId ?: "", "String")
             sb.append("""      </Row>""").append("\n")
         }
         sb.append("""    </Table>""").append("\n")
@@ -460,7 +461,7 @@ object ExcelDataService {
     ): String {
         val accountMap = accounts.associateBy { it.id }
         val sb = StringBuilder()
-        sb.append("Date,Time,Transaction ID,Title,Amount,Currency,Type,Category,Subcategory,Account,Transfer Fee,Notes,Auto Parsed\n")
+        sb.append("Date,Time,Transaction ID,Title,Amount,Currency,Type,Category,Subcategory,Account,Transfer Fee,Notes,Auto Parsed,Group ID\n")
         transactions.forEach { tx ->
             val dateStr = shortDateFormat.get()!!.format(Date(tx.dateMillis))
             val timeStr = timeOnlyFormat.get()!!.format(Date(tx.dateMillis))
@@ -481,7 +482,8 @@ object ExcelDataService {
                 escapeCsv(accName),
                 String.format(Locale.US, "%.2f", tx.transferRateOrFee),
                 escapeCsv(tx.notes),
-                if (tx.isAutoParsed) "YES" else "NO"
+                if (tx.isAutoParsed) "YES" else "NO",
+                escapeCsv(tx.groupId ?: "")
             )
             sb.append(row.joinToString(",")).append("\n")
         }

@@ -42,6 +42,7 @@ private val settingsCategoryGroups = listOf(
             SettingsSection.DEFAULT_BASE_CURRENCY,
             SettingsSection.LANGUAGE_SETTINGS,
             SettingsSection.APP_MODE,
+            SettingsSection.APPEARANCE_LAYOUT,
             SettingsSection.ANIMATIONS_AND_VISUAL_EFFECTS
         )
     ),
@@ -57,6 +58,7 @@ private val settingsCategoryGroups = listOf(
     SettingsCategoryGroup(
         title = "AUTOMATION & WIDGETS",
         sections = listOf(
+            SettingsSection.DATA_ENTRY_SETTINGS,
             SettingsSection.WIDGET_CUSTOMIZATION,
             SettingsSection.AUTO_ENTRIES_SMS_SENSOR,
             SettingsSection.ENTRY_REMINDERS

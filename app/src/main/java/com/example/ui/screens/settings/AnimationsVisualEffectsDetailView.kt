@@ -29,6 +29,7 @@ import com.example.ui.theme.*
 @Composable
 fun AnimationsVisualEffectsDetailView(
     viewModel: FinanceViewModel,
+    onOpenLayoutSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val isAnimationsEnabled by viewModel.isAnimationsEnabled.collectAsState()
@@ -55,6 +56,62 @@ fun AnimationsVisualEffectsDetailView(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        if (onOpenLayoutSettings != null) {
+            item {
+                val layoutConfig by viewModel.appearanceLayoutConfig.collectAsState()
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = colorScheme.surface,
+                    border = BorderStroke(1.dp, financeColors.cardBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onOpenLayoutSettings)
+                        .testTag("appearance_open_layout_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = colorScheme.primary.copy(alpha = 0.14f),
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.DashboardCustomize,
+                                    contentDescription = null,
+                                    tint = colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Layout: Bottom Tabs & Dashboard",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${layoutConfig.normalizedTabCount} bottom tabs • Customize & reorder dashboard cards",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = "Open Layout settings",
+                            tint = colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
         // Appearance / Theme Mode Selector Card
         item {
             Card(

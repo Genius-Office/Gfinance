@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -46,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,6 +63,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.domain.TariffFeeSettings
 import com.example.domain.TariffMatchResult
 import com.example.domain.TariffProvider
 import com.example.domain.TariffSchedule
@@ -92,6 +95,8 @@ private fun formatInputNumber(value: Double): String {
 @Composable
 fun OfficialTransferTariffsSection(
     schedules: List<TariffSchedule>,
+    tariffFeeSettings: TariffFeeSettings = TariffFeeSettings(),
+    onUpdateFeeSettings: (TariffFeeSettings.() -> TariffFeeSettings) -> Unit = {},
     currencySymbol: String,
     baseCurrency: String,
     onSaveTier: (scheduleId: String, tier: TariffTier) -> Unit,
@@ -153,6 +158,97 @@ fun OfficialTransferTariffsSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Automatic Fee Rules Card (both OFF by default)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, financeColors.cardBorder),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("tariff_fee_switches_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ReceiptLong,
+                        contentDescription = null,
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "TRANSACTION FEE OPTIONS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = "Auto-fill fees",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            color = colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Fill matching Tariff fee automatically on transfers & eligible expense payments. Manual edits are always kept.",
+                            fontSize = 11.5.sp,
+                            color = colorScheme.onSurfaceVariant,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    Switch(
+                        checked = tariffFeeSettings.autoFillFees,
+                        onCheckedChange = { checked ->
+                            onUpdateFeeSettings { copy(autoFillFees = checked) }
+                        },
+                        modifier = Modifier.testTag("switch_auto_fill_fees")
+                    )
+                }
+
+                HorizontalDivider(color = financeColors.cardBorder)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = "Fees on expense entries",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            color = colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Show an optional fee field on expenses (and one shared fee in Group Recording).",
+                            fontSize = 11.5.sp,
+                            color = colorScheme.onSurfaceVariant,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    Switch(
+                        checked = tariffFeeSettings.expenseEntryFeesEnabled,
+                        onCheckedChange = { checked ->
+                            onUpdateFeeSettings { copy(expenseEntryFeesEnabled = checked) }
+                        },
+                        modifier = Modifier.testTag("switch_expense_entry_fees")
+                    )
+                }
+            }
+        }
+
         // Header + Reset Button
         Row(
             modifier = Modifier.fillMaxWidth(),

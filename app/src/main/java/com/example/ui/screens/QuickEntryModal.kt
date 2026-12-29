@@ -50,6 +50,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.AccountEntity
 import com.example.domain.CategoryRegistry
+import com.example.domain.DataEntryConfig
+import com.example.domain.OptionalEntryField
 import com.example.domain.WidgetConfig
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
@@ -98,7 +100,8 @@ fun QuickEntryContent(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     onHeaderDrag: ((Offset) -> Unit)? = null,
-    initialDateMillis: Long? = null
+    initialDateMillis: Long? = null,
+    dataEntryConfig: DataEntryConfig = DataEntryConfig()
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -131,10 +134,17 @@ fun QuickEntryContent(
     }
     var descriptionText by remember { mutableStateOf("") }
 
-    // Accounts
-    var selectedAccount by remember(accounts, widgetConfig.defaultAccountId) {
+    // Accounts (prefer DataEntryConfig default/last-used -> WidgetConfig default -> first account)
+    var selectedAccount by remember(accounts, widgetConfig.defaultAccountId, dataEntryConfig.defaultAccountId, dataEntryConfig.lastUsedAccountId) {
+        val preferredId = when {
+            dataEntryConfig.defaultAccountId > 0L -> dataEntryConfig.defaultAccountId
+            dataEntryConfig.canSuggestAccounts() && dataEntryConfig.lastUsedAccountId > 0L -> dataEntryConfig.lastUsedAccountId
+            widgetConfig.defaultAccountId > 0L -> widgetConfig.defaultAccountId
+            else -> 0L
+        }
         mutableStateOf(
-            accounts.find { it.id == widgetConfig.defaultAccountId }
+            accounts.find { it.id == preferredId }
+                ?: accounts.find { it.id == widgetConfig.defaultAccountId }
                 ?: accounts.firstOrNull()
         )
     }
@@ -206,8 +216,9 @@ fun QuickEntryContent(
         }
     }
 
-    // ~1-Second Saved Confirmation Animation State
+    // ~1-Second Saved Confirmation Animation State & double-save guard
     var showSavedAnimation by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
     // Inline confirmation pill for "Save & Add Another" rapid entry flow
     var showInlineSavedPill by remember { mutableStateOf(false) }
 
@@ -227,6 +238,7 @@ fun QuickEntryContent(
 
     // Validation & Save Logic
     fun validateAndSave(addAnother: Boolean = false) {
+        if (isSaving) return
         val cleanAmountStr = amountText.replace(",", "").trim()
         val parsedAmount = cleanAmountStr.toDoubleOrNull()
         if (parsedAmount == null || parsedAmount <= 0.0) {
@@ -285,10 +297,12 @@ fun QuickEntryContent(
             )
         }
 
+        isSaving = true
         if (addAnother) {
             amountText = ""
             amountError = false
             descriptionText = ""
+            isSaving = false
             noteText = if (widgetConfig.useDefaultNote && widgetConfig.defaultNote.isNotBlank()) {
                 widgetConfig.defaultNote
             } else {
@@ -606,48 +620,45 @@ fun QuickEntryContent(
             }
 
             // -------------------------------------------------------------
-            // 4. QUICK AMOUNT PRESETS (+1,000, +5,000, +10,000, +20,000, +50,000)
-            // Tapping presets accumulates cleanly without interrupting with dropdowns
+            // 4. QUICK AMOUNT PRESETS (driven by Data Entry Settings)
             // -------------------------------------------------------------
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("quick_entry_presets_row"),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                val presets = listOf(
-                    1000L to "+1,000",
-                    5000L to "+5,000",
-                    10000L to "+10,000",
-                    20000L to "+20,000",
-                    50000L to "+50,000"
-                )
-                presets.forEach { (value, label) ->
-                    Surface(
-                        shape = RoundedCornerShape(9.dp),
-                        color = financeColors.positiveContainer,
-                        border = BorderStroke(1.dp, financeColors.positive.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .clickable {
-                                val cur = amountText.replace(",", "").toDoubleOrNull() ?: 0.0
-                                val next = cur + value
-                                amountText = if (next % 1.0 == 0.0) next.toLong().toString() else String.format(Locale.US, "%.2f", next)
-                                amountError = false
+            if (widgetConfig.showQuickAmountPresets && dataEntryConfig.canSuggestAmounts()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quick_entry_presets_row"),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    val presets = dataEntryConfig.quickAmounts.take(5).map { v ->
+                        v to "+${String.format(Locale.US, "%,d", v)}"
+                    }
+                    presets.forEach { (value, label) ->
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = financeColors.positiveContainer,
+                            border = BorderStroke(1.dp, financeColors.positive.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .clickable {
+                                    val cur = amountText.replace(",", "").toDoubleOrNull() ?: 0.0
+                                    val next = cur + value
+                                    amountText = if (next % 1.0 == 0.0) next.toLong().toString() else String.format(Locale.US, "%.2f", next)
+                                    amountError = false
+                                }
+                                .testTag("preset_$value")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = label,
+                                    fontSize = 10.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (financeColors.isDark) MintAccent else DarkGreenContainer
+                                )
                             }
-                            .testTag("preset_$value")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = label,
-                                fontSize = 10.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontWeight = FontWeight.Bold,
-                                color = if (financeColors.isDark) MintAccent else DarkGreenContainer
-                            )
                         }
                     }
                 }
@@ -1079,132 +1090,148 @@ fun QuickEntryContent(
             }
 
             // -------------------------------------------------------------
-            // 7. NOTE FIELD (free text input - no dead dropdown arrow)
+            // 7 & 8. OPTIONAL FIELDS (Order & Visibility from Data Entry Settings)
             // -------------------------------------------------------------
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = fieldBg,
-                border = BorderStroke(1.dp, borderCol),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { focusRequesterNote.requestFocus() }
-                    .testTag("quick_entry_note_card")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Description,
-                        contentDescription = null,
-                        tint = accentPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Note",
-                            fontSize = 10.5.sp,
-                            color = secondaryText
-                        )
-                        Spacer(modifier = Modifier.height(1.dp))
-                        BasicTextField(
-                            value = noteText,
-                            onValueChange = { noteText = it },
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                fontSize = 13.sp,
-                                color = primaryText,
-                                fontWeight = FontWeight.Normal
-                            ),
-                            keyboardOptions = KeyboardOptions(
-                                imeAction = ImeAction.Next
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onNext = { focusRequesterDescription.requestFocus() }
-                            ),
-                            cursorBrush = SolidColor(accentPrimary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequesterNote)
-                                .testTag("quick_entry_note_input"),
-                            decorationBox = { innerTextField ->
-                                if (noteText.isBlank()) {
-                                    Text(
-                                        text = "Add a short note (optional)",
-                                        fontSize = 13.sp,
-                                        color = secondaryText
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        )
-                    }
+            val quickOptionalOrder = remember(dataEntryConfig.fieldOrder, dataEntryConfig.visibleFields) {
+                dataEntryConfig.orderedVisibleFields().filter {
+                    it == OptionalEntryField.NOTE || it == OptionalEntryField.DESCRIPTION
                 }
             }
-
-            // -------------------------------------------------------------
-            // 8. DESCRIPTION FIELD (free text input - no dead dropdown arrow)
-            // -------------------------------------------------------------
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = fieldBg,
-                border = BorderStroke(1.dp, borderCol),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { focusRequesterDescription.requestFocus() }
-                    .testTag("quick_entry_description_card")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Article,
-                        contentDescription = null,
-                        tint = accentPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Description",
-                            fontSize = 11.sp,
-                            color = secondaryText
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        BasicTextField(
-                            value = descriptionText,
-                            onValueChange = { descriptionText = it },
-                            maxLines = 2,
-                            textStyle = TextStyle(
-                                fontSize = 13.5.sp,
-                                color = primaryText,
-                                fontWeight = FontWeight.Normal
-                            ),
-                            keyboardOptions = KeyboardOptions(
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = { focusManager.clearFocus() }
-                            ),
-                            cursorBrush = SolidColor(accentPrimary),
+            quickOptionalOrder.forEach { field ->
+                when (field) {
+                    OptionalEntryField.NOTE -> {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = fieldBg,
+                            border = BorderStroke(1.dp, borderCol),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .focusRequester(focusRequesterDescription)
-                                .testTag("quick_entry_description_input"),
-                            decorationBox = { innerTextField ->
-                                if (descriptionText.isBlank()) {
+                                .clickable { focusRequesterNote.requestFocus() }
+                                .testTag("quick_entry_note_card")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Description,
+                                    contentDescription = null,
+                                    tint = accentPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Add more details (optional)",
-                                        fontSize = 13.5.sp,
+                                        text = "Note",
+                                        fontSize = 10.5.sp,
                                         color = secondaryText
                                     )
+                                    Spacer(modifier = Modifier.height(1.dp))
+                                    BasicTextField(
+                                        value = noteText,
+                                        onValueChange = { noteText = it },
+                                        singleLine = true,
+                                        textStyle = TextStyle(
+                                            fontSize = 13.sp,
+                                            color = primaryText,
+                                            fontWeight = FontWeight.Normal
+                                        ),
+                                        keyboardOptions = KeyboardOptions(
+                                            imeAction = ImeAction.Next
+                                        ),
+                                        keyboardActions = KeyboardActions(
+                                            onNext = {
+                                                if (dataEntryConfig.isFieldVisible(OptionalEntryField.DESCRIPTION)) {
+                                                    focusRequesterDescription.requestFocus()
+                                                } else {
+                                                    focusManager.clearFocus()
+                                                }
+                                            }
+                                        ),
+                                        cursorBrush = SolidColor(accentPrimary),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .focusRequester(focusRequesterNote)
+                                            .testTag("quick_entry_note_input"),
+                                        decorationBox = { innerTextField ->
+                                            if (noteText.isBlank()) {
+                                                Text(
+                                                    text = "Add a short note (optional)",
+                                                    fontSize = 13.sp,
+                                                    color = secondaryText
+                                                )
+                                            }
+                                            innerTextField()
+                                        }
+                                    )
                                 }
-                                innerTextField()
                             }
-                        )
+                        }
                     }
+                    OptionalEntryField.DESCRIPTION -> {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = fieldBg,
+                            border = BorderStroke(1.dp, borderCol),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { focusRequesterDescription.requestFocus() }
+                                .testTag("quick_entry_description_card")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Article,
+                                    contentDescription = null,
+                                    tint = accentPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Description",
+                                        fontSize = 11.sp,
+                                        color = secondaryText
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    BasicTextField(
+                                        value = descriptionText,
+                                        onValueChange = { descriptionText = it },
+                                        maxLines = 2,
+                                        textStyle = TextStyle(
+                                            fontSize = 13.5.sp,
+                                            color = primaryText,
+                                            fontWeight = FontWeight.Normal
+                                        ),
+                                        keyboardOptions = KeyboardOptions(
+                                            imeAction = ImeAction.Done
+                                        ),
+                                        keyboardActions = KeyboardActions(
+                                            onDone = { focusManager.clearFocus() }
+                                        ),
+                                        cursorBrush = SolidColor(accentPrimary),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .focusRequester(focusRequesterDescription)
+                                            .testTag("quick_entry_description_input"),
+                                        decorationBox = { innerTextField ->
+                                            if (descriptionText.isBlank()) {
+                                                Text(
+                                                    text = "Add more details (optional)",
+                                                    fontSize = 13.5.sp,
+                                                    color = secondaryText
+                                                )
+                                            }
+                                            innerTextField()
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    else -> {}
                 }
             }
 
@@ -1494,7 +1521,8 @@ fun QuickEntryDialog(
         dateMillis: Long
     ) -> Unit,
     onDismiss: () -> Unit,
-    initialDateMillis: Long? = null
+    initialDateMillis: Long? = null,
+    dataEntryConfig: DataEntryConfig = DataEntryConfig()
 ) {
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
@@ -1540,6 +1568,7 @@ fun QuickEntryDialog(
                     onSaveFull = onSave,
                     onDismiss = onDismiss,
                     initialDateMillis = initialDateMillis,
+                    dataEntryConfig = dataEntryConfig,
                     onHeaderDrag = { dragAmount ->
                         val newX = (QuickEntrySessionState.offsetX + dragAmount.x).coerceIn(-maxDragX, maxDragX)
                         val newY = (QuickEntrySessionState.offsetY + dragAmount.y).coerceIn(-maxDragY, maxDragY)
