@@ -1382,6 +1382,36 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     private val _importMappingProfiles = MutableStateFlow(importPreferencesStore.loadProfiles())
     val importMappingProfiles: StateFlow<List<com.example.domain.importer.ImportMappingProfile>> = _importMappingProfiles.asStateFlow()
 
+    // =========================================================================
+    // INTERACTIVE AI ADVISORY CHAT & ROUTINE STATE
+    // =========================================================================
+    private val advisoryPrefsStore = com.example.domain.advisory.AdvisoryPreferencesStore(application)
+    private val geminiAdvisoryService = com.example.domain.advisory.GeminiAdvisoryService(application)
+
+    private val _advisorySettings = MutableStateFlow(advisoryPrefsStore.loadSettings())
+    val advisorySettings: StateFlow<com.example.domain.advisory.AdvisoryConsentAndSettings> = _advisorySettings.asStateFlow()
+
+    private val _advisorySelectedPeriod = MutableStateFlow(com.example.domain.advisory.AdvisoryPeriod.THIS_MONTH)
+    val advisorySelectedPeriod: StateFlow<com.example.domain.advisory.AdvisoryPeriod> = _advisorySelectedPeriod.asStateFlow()
+
+    private val _advisoryConversations = MutableStateFlow(
+        advisoryPrefsStore.loadConversations().ifEmpty {
+            listOf(com.example.domain.advisory.AdvisoryConversation())
+        }
+    )
+    val advisoryConversations: StateFlow<List<com.example.domain.advisory.AdvisoryConversation>> = _advisoryConversations.asStateFlow()
+
+    private val _activeAdvisoryConversationId = MutableStateFlow(_advisoryConversations.value.first().id)
+    val activeAdvisoryConversationId: StateFlow<String> = _activeAdvisoryConversationId.asStateFlow()
+
+    private val _isAdvisoryGenerating = MutableStateFlow(false)
+    val isAdvisoryGenerating: StateFlow<Boolean> = _isAdvisoryGenerating.asStateFlow()
+
+    private val _activeRoutineSession = MutableStateFlow<com.example.domain.advisory.RoutineCheckInSession?>(null)
+    val activeRoutineSession: StateFlow<com.example.domain.advisory.RoutineCheckInSession?> = _activeRoutineSession.asStateFlow()
+
+    private var advisoryChatJob: Job? = null
+
     // Allocation Strategy Buckets
     val allocationBuckets: StateFlow<List<AllocationBucketEntity>> = repository.allAllocationBuckets
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -4802,5 +4832,804 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         )
         if (!ok) showMessage("Could not share Excel template.")
         return ok
+    }
+
+    // =========================================================================
+    // INTERACTIVE AI ADVISORY CHAT ACTIONS
+    // =========================================================================
+
+    fun updateAdvisorySettings(
+        transform: (com.example.domain.advisory.AdvisoryConsentAndSettings) -> com.example.domain.advisory.AdvisoryConsentAndSettings
+    ) {
+        val updated = transform(_advisorySettings.value)
+        _advisorySettings.value = updated
+        advisoryPrefsStore.saveSettings(updated)
+    }
+
+    fun setAdvisoryPeriod(period: com.example.domain.advisory.AdvisoryPeriod) {
+        _advisorySelectedPeriod.value = period
+    }
+
+    fun startNewAdvisoryChat() {
+        advisoryChatJob?.cancel()
+        _isAdvisoryGenerating.value = false
+        _activeRoutineSession.value = null
+        val fresh = com.example.domain.advisory.AdvisoryConversation()
+        val updated = listOf(fresh) + _advisoryConversations.value
+        _advisoryConversations.value = updated
+        _activeAdvisoryConversationId.value = fresh.id
+        advisoryPrefsStore.saveConversations(updated)
+    }
+
+    fun selectAdvisoryConversation(conversationId: String) {
+        advisoryChatJob?.cancel()
+        _isAdvisoryGenerating.value = false
+        _activeRoutineSession.value = null
+        if (_advisoryConversations.value.any { it.id == conversationId }) {
+            _activeAdvisoryConversationId.value = conversationId
+        }
+    }
+
+    fun deleteAdvisoryConversation(conversationId: String) {
+        val remaining = _advisoryConversations.value.filterNot { it.id == conversationId }
+        val finalList = remaining.ifEmpty { listOf(com.example.domain.advisory.AdvisoryConversation()) }
+        _advisoryConversations.value = finalList
+        if (_activeAdvisoryConversationId.value == conversationId) {
+            _activeAdvisoryConversationId.value = finalList.first().id
+        }
+        advisoryPrefsStore.saveConversations(finalList)
+        showMessage("Chat deleted")
+    }
+
+    fun deleteAllAdvisoryChats() {
+        advisoryChatJob?.cancel()
+        _isAdvisoryGenerating.value = false
+        _activeRoutineSession.value = null
+        advisoryPrefsStore.clearAllConversations()
+        val fresh = com.example.domain.advisory.AdvisoryConversation()
+        _advisoryConversations.value = listOf(fresh)
+        _activeAdvisoryConversationId.value = fresh.id
+        showMessage("All AI chat history cleared")
+    }
+
+    fun stopAdvisoryGeneration() {
+        advisoryChatJob?.cancel()
+        advisoryChatJob = null
+        _isAdvisoryGenerating.value = false
+        mutateActiveConversation { conv ->
+            conv.copy(
+                messages = conv.messages.map { m ->
+                    if (m.isStreaming) m.copy(isStreaming = false, text = m.text.ifBlank { "Stopped." }) else m
+                }
+            )
+        }
+    }
+
+    private fun buildAdvisoryContext(
+        conversationTipShown: Boolean = false,
+        excludedDeepIds: Set<Long> = emptySet()
+    ): com.example.domain.advisory.AdvisoryQueryContext {
+        return com.example.domain.advisory.AdvisoryQueryContext(
+            allTransactions = transactions.value,
+            accounts = accounts.value,
+            budgets = budgets.value,
+            goals = goals.value,
+            habits = habits.value,
+            nextExpenses = nextExpenses.value,
+            tariffSchedules = tariffSchedules.value,
+            baseCurrency = baseCurrency.value,
+            appLanguage = currentLanguage.value,
+            selectedPeriod = _advisorySelectedPeriod.value,
+            settings = _advisorySettings.value,
+            conversationTipAlreadyShown = conversationTipShown,
+            excludedDeepReviewIds = excludedDeepIds
+        )
+    }
+
+    private fun mutateActiveConversation(
+        transform: (com.example.domain.advisory.AdvisoryConversation) -> com.example.domain.advisory.AdvisoryConversation
+    ) {
+        val activeId = _activeAdvisoryConversationId.value
+        val updated = _advisoryConversations.value.map { conv ->
+            if (conv.id == activeId) transform(conv).copy(updatedAtMillis = System.currentTimeMillis()) else conv
+        }
+        _advisoryConversations.value = updated
+        advisoryPrefsStore.saveConversations(updated)
+    }
+
+    fun sendAdvisoryMessage(rawText: String, deepReviewRequested: Boolean = false) {
+        val trimmed = rawText.trim()
+        if (trimmed.isBlank()) return
+        if (!_advisorySettings.value.aiEnabled) {
+            showMessage("AI Advisory is currently turned OFF in Privacy Settings.")
+            return
+        }
+
+        // Check if user wants to launch the personalized Daily Routine Check-In
+        val lower = trimmed.lowercase(Locale.ROOT)
+        if (lower.contains("daily expense check-in") || lower.contains("routine check-in") ||
+            lower.contains("ukaguzi wa matumizi ya leo") || lower.contains("anza ukaguzi")
+        ) {
+            startDailyRoutineCheckIn(isSwahiliHint = com.example.domain.advisory.AdvisoryPrivacySanitizer.isSwahiliMessage(trimmed, currentLanguage.value))
+            return
+        }
+
+        // If a Daily Routine Check-In is currently active, route user's reply to it!
+        val activeRoutine = _activeRoutineSession.value
+        if (activeRoutine != null && !activeRoutine.isFinished) {
+            val isStop = lower in setOf("stop", "done", "finish", "end", "maliza", "basi", "tosha")
+            if (isStop) {
+                finishRoutineCheckInEarly()
+            } else {
+                val isSkip = lower in setOf("no", "skip", "hapana", "sijaenda", "sikula", "0", "none")
+                val parsedNum = Regex("""(\d{1,3}(?:,\d{3})+|\d+(?:\.\d{1,2})?)""").find(trimmed)
+                    ?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
+                answerRoutineStep(userText = trimmed, amount = parsedNum, skipped = isSkip || (parsedNum == null || parsedNum <= 0.0))
+            }
+            return
+        }
+
+        val userMsg = com.example.domain.advisory.AdvisoryChatMessage(
+            role = com.example.domain.advisory.ChatRole.USER,
+            text = trimmed
+        )
+        val placeholderId = java.util.UUID.randomUUID().toString()
+        val placeholderMsg = com.example.domain.advisory.AdvisoryChatMessage(
+            id = placeholderId,
+            role = com.example.domain.advisory.ChatRole.ASSISTANT,
+            text = "",
+            isStreaming = true,
+            isDeepReview = deepReviewRequested
+        )
+
+        val currentConv = _advisoryConversations.value.firstOrNull { it.id == _activeAdvisoryConversationId.value }
+        val tipShown = currentConv?.coachingTipShown ?: false
+
+        mutateActiveConversation { conv ->
+            val newTitle = if (conv.messages.isEmpty()) trimmed.take(42) else conv.title
+            conv.copy(title = newTitle, messages = conv.messages + userMsg + placeholderMsg)
+        }
+
+        advisoryChatJob?.cancel()
+        _isAdvisoryGenerating.value = true
+        advisoryChatJob = viewModelScope.launch {
+            try {
+                val ctx = buildAdvisoryContext(conversationTipShown = tipShown)
+                val response = geminiAdvisoryService.respondToUserMessage(
+                    userMessage = trimmed,
+                    ctx = ctx,
+                    deepReviewRequested = deepReviewRequested,
+                    store = advisoryPrefsStore,
+                    onStreamChunk = { partial ->
+                        mutateActiveConversation { conv ->
+                            conv.copy(
+                                messages = conv.messages.map { m ->
+                                    if (m.id == placeholderId) m.copy(text = partial, isStreaming = true) else m
+                                }
+                            )
+                        }
+                    }
+                )
+
+                val finalMsg = response.copy(id = placeholderId, isStreaming = false)
+                mutateActiveConversation { conv ->
+                    conv.copy(
+                        coachingTipShown = conv.coachingTipShown || !finalMsg.coachingTip.isNullOrBlank(),
+                        messages = conv.messages.map { m -> if (m.id == placeholderId) finalMsg else m }
+                    )
+                }
+
+                // Honor "Add without confirmation" ONLY when explicitly enabled by user (OFF by default!)
+                if (_advisorySettings.value.autoAddWithoutConfirmation && finalMsg.draftEntries.isNotEmpty()) {
+                    finalMsg.draftEntries.forEach { draft ->
+                        approveChatDraftEntry(placeholderId, draft, isAutoAdded = true)
+                    }
+                }
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                // Handled gracefully by Stop button
+            } catch (e: Exception) {
+                mutateActiveConversation { conv ->
+                    conv.copy(
+                        messages = conv.messages.map { m ->
+                            if (m.id == placeholderId) m.copy(
+                                isStreaming = false,
+                                text = "I ran into a hiccup (${e.localizedMessage ?: "unknown error"}), but your data is completely safe. Try again or switch to offline summary."
+                            ) else m
+                        }
+                    )
+                }
+            } finally {
+                _isAdvisoryGenerating.value = false
+            }
+        }
+    }
+
+    // ---- Daily Routine / Personalized Question Flow ----
+
+    fun startDailyRoutineCheckIn(isSwahiliHint: Boolean? = null) {
+        val isSw = isSwahiliHint ?: (currentLanguage.value == AppLanguage.SWAHILI)
+        val session = com.example.domain.advisory.AdvisoryDataTools.buildDailyRoutineSession(
+            allTransactions = transactions.value,
+            accounts = com.example.domain.advisory.AdvisoryPrivacySanitizer.filterAllowedAccounts(accounts.value, _advisorySettings.value),
+            settings = _advisorySettings.value,
+            baseCurrency = baseCurrency.value,
+            isSwahili = isSw
+        )
+        _activeRoutineSession.value = session
+        val firstQ = session.currentStep ?: return
+        val intro = if (isSw) {
+            "Karibu kwenye ukaguzi mfupi wa matumizi ya leo! Nitakuuliza maswali machache kulingana na mazoea yako ya kawaida — unaweza kujibu kiasi, 'Hapana' kuruka, au 'Maliza' wakati wowote.\n\n1/${session.steps.size}: ${firstQ.questionText}"
+        } else {
+            "Let's do a quick, friendly check-in for today's expenses based on your usual patterns. Reply with an amount, 'Skip' / 'No', or 'Done' anytime to review & confirm!\n\n1/${session.steps.size}: ${firstQ.questionText}"
+        }
+        mutateActiveConversation { conv ->
+            conv.copy(
+                title = if (conv.messages.isEmpty()) session.title else conv.title,
+                messages = conv.messages + com.example.domain.advisory.AdvisoryChatMessage(
+                    role = com.example.domain.advisory.ChatRole.ASSISTANT,
+                    text = intro
+                )
+            )
+        }
+    }
+
+    fun answerRoutineStep(userText: String, amount: Double?, skipped: Boolean) {
+        val session = _activeRoutineSession.value ?: return
+        val idx = session.currentStepIndex
+        if (idx !in session.steps.indices) return
+
+        val updatedSteps = session.steps.mapIndexed { i, step ->
+            if (i == idx) step.copy(answerAmount = if (skipped) null else amount, answered = true, skipped = skipped)
+            else step
+        }
+        val nextIdx = idx + 1
+        val finished = nextIdx >= updatedSteps.size
+        val nextSession = session.copy(steps = updatedSteps, currentStepIndex = nextIdx, isFinished = finished)
+
+        val userMsg = com.example.domain.advisory.AdvisoryChatMessage(
+            role = com.example.domain.advisory.ChatRole.USER,
+            text = userText
+        )
+
+        if (!finished) {
+            _activeRoutineSession.value = nextSession
+            val nextQ = updatedSteps[nextIdx]
+            val promptMsg = com.example.domain.advisory.AdvisoryChatMessage(
+                role = com.example.domain.advisory.ChatRole.ASSISTANT,
+                text = "${nextIdx + 1}/${updatedSteps.size}: ${nextQ.questionText}"
+            )
+            mutateActiveConversation { conv -> conv.copy(messages = conv.messages + userMsg + promptMsg) }
+        } else {
+            mutateActiveConversation { conv -> conv.copy(messages = conv.messages + userMsg) }
+            completeRoutineWithSummary(nextSession)
+        }
+    }
+
+    fun finishRoutineCheckInEarly() {
+        val session = _activeRoutineSession.value ?: return
+        completeRoutineWithSummary(session.copy(isFinished = true))
+    }
+
+    private fun completeRoutineWithSummary(session: com.example.domain.advisory.RoutineCheckInSession) {
+        _activeRoutineSession.value = null
+        val answered = session.steps.filter { it.answered && !it.skipped && (it.answerAmount ?: 0.0) > 0.0 }
+        val currency = baseCurrency.value
+        val isSw = session.languageIsSwahili
+
+        if (answered.isEmpty()) {
+            val text = if (isSw) {
+                "Sawa kabisa! Hakuna matumizi ya kuongeza kutoka kwenye ukaguzi huu. Tukutane tena baadaye!"
+            } else {
+                "All good! No expenses were recorded from this check-in. You're always welcome to log entries whenever you're ready."
+            }
+            mutateActiveConversation { conv ->
+                conv.copy(messages = conv.messages + com.example.domain.advisory.AdvisoryChatMessage(role = com.example.domain.advisory.ChatRole.ASSISTANT, text = text))
+            }
+            return
+        }
+
+        val drafts = answered.map { step ->
+            com.example.domain.advisory.ChatDraftEntry(
+                title = step.defaultTitle,
+                amount = step.answerAmount!!,
+                currency = currency,
+                type = "EXPENSE",
+                category = step.category,
+                subcategory = step.subcategory,
+                accountId = step.defaultAccountId,
+                accountName = step.defaultAccountName,
+                notes = "Daily Routine Check-In (${step.patternReason})"
+            )
+        }
+        val total = drafts.sumOf { it.amount }
+        val byAcc = drafts.groupBy { it.accountName }.entries.joinToString(", ") { (acc, list) ->
+            "$acc: ${CurrencyService.format(list.sumOf { it.amount }, currency)}"
+        }
+        val summaryText = if (isSw) {
+            "Muhtasari wa matumizi yako ya leo (${drafts.size} miamala):\n• Jumla: ${CurrencyService.format(total, currency)}\n• Akaunti: $byAcc\n\nKagua rasimu hapa chini na bonyeza Hifadhi kuziingiza moja kwa moja kwenye miamala yako."
+        } else {
+            "Today's Check-In Summary (${drafts.size} entries):\n• Total spent: ${CurrencyService.format(total, currency)}\n• Accounts: $byAcc\n\nReview the pre-filled drafts below (using your usual payment accounts) and tap Save to add them straight to Records."
+        }
+        mutateActiveConversation { conv ->
+            conv.copy(
+                messages = conv.messages + com.example.domain.advisory.AdvisoryChatMessage(
+                    role = com.example.domain.advisory.ChatRole.ASSISTANT,
+                    text = summaryText,
+                    draftEntries = drafts
+                )
+            )
+        }
+    }
+
+    // ---- Deep Review Live Exclusion & Recalculation ----
+
+    fun removeDeepReviewItemAndRecalculate(messageId: String, transactionId: Long) {
+        val conv = _advisoryConversations.value.firstOrNull { it.id == _activeAdvisoryConversationId.value } ?: return
+        val targetMsg = conv.messages.firstOrNull { it.id == messageId } ?: return
+        val updatedExcluded = (targetMsg.evidence?.excludedIds ?: emptySet()) + transactionId
+        val ctx = buildAdvisoryContext(conversationTipShown = true, excludedDeepIds = updatedExcluded)
+        val isSw = com.example.domain.advisory.AdvisoryPrivacySanitizer.isSwahiliMessage(targetMsg.text, currentLanguage.value)
+        val days = if (targetMsg.evidence?.periodLabel?.contains("90") == true) 90 else 30
+        val recalculated = geminiAdvisoryService.buildDietReviewMessage(ctx, days, isSw)
+
+        mutateActiveConversation { c ->
+            c.copy(
+                messages = c.messages.map { m ->
+                    if (m.id == messageId) recalculated.copy(id = messageId, timestampMillis = m.timestampMillis) else m
+                }
+            )
+        }
+    }
+
+    // ---- Approval-Gated Chat Draft Entry & Plan Actions ----
+
+    fun approveChatDraftEntry(
+        messageId: String,
+        draft: com.example.domain.advisory.ChatDraftEntry,
+        isAutoAdded: Boolean = false
+    ) {
+        if (draft.isSaved || draft.isCancelled) return
+        viewModelScope.launch {
+            val accId = draft.accountId ?: accounts.value.firstOrNull()?.id
+            val tx = TransactionEntity(
+                title = draft.title,
+                amount = draft.amount,
+                currency = draft.currency,
+                type = draft.type,
+                category = draft.category,
+                subcategory = draft.subcategory,
+                dateMillis = draft.dateMillis,
+                notes = draft.notes,
+                isAutoParsed = isAutoAdded,
+                fromAccountId = if (draft.type == "INCOME") null else accId,
+                toAccountId = when (draft.type) {
+                    "INCOME" -> accId
+                    "TRANSFER" -> draft.toAccountId
+                    else -> null
+                },
+                accountId = accId,
+                needsCheck = isAutoAdded && draft.isUncertain,
+                checkNote = if (isAutoAdded && draft.isUncertain) "Auto-added from AI chat (please double-check)" else ""
+            )
+            val result = repository.recordTransactionWithFeeAtomically(tx, feeAmount = draft.estimatedFee)
+            result.balanceDeltas.forEach { d ->
+                syncAccountChangeToLinkedGoals(d.accountId, d.delta, d.note, draft.dateMillis)
+            }
+            val savedTx = repository.getTransactionById(result.parentId)
+
+            mutateActiveConversation { conv ->
+                conv.copy(
+                    messages = conv.messages.map { m ->
+                        if (m.id == messageId) {
+                            m.copy(
+                                draftEntries = m.draftEntries.map { d ->
+                                    if (d.draftId == draft.draftId) d.copy(isSaved = true, savedTransactionId = result.parentId) else d
+                                }
+                            )
+                        } else m
+                    }
+                )
+            }
+
+            if (savedTx != null) {
+                _undoBannerEvent.value = UndoBannerEvent(
+                    message = "Saved '${draft.title}' (${CurrencyService.format(draft.amount, draft.currency)})",
+                    actionLabel = "Undo",
+                    onUndo = { deleteTransaction(savedTx) }
+                )
+            }
+            refreshAiReport()
+        }
+    }
+
+    fun editChatDraftEntry(messageId: String, updatedDraft: com.example.domain.advisory.ChatDraftEntry) {
+        mutateActiveConversation { conv ->
+            conv.copy(
+                messages = conv.messages.map { m ->
+                    if (m.id == messageId) {
+                        m.copy(draftEntries = m.draftEntries.map { d -> if (d.draftId == updatedDraft.draftId) updatedDraft else d })
+                    } else m
+                }
+            )
+        }
+    }
+
+    fun cancelChatDraftEntry(messageId: String, draftId: String) {
+        mutateActiveConversation { conv ->
+            conv.copy(
+                messages = conv.messages.map { m ->
+                    if (m.id == messageId) {
+                        m.copy(draftEntries = m.draftEntries.map { d -> if (d.draftId == draftId) d.copy(isCancelled = true) else d })
+                    } else m
+                }
+            )
+        }
+    }
+
+    fun approveChatDraftPlan(messageId: String, plan: com.example.domain.advisory.ChatDraftPlan) {
+        if (plan.isSaved) return
+        viewModelScope.launch {
+            when (plan.kind) {
+                com.example.domain.advisory.DraftPlanKind.GOAL,
+                com.example.domain.advisory.DraftPlanKind.MILESTONE -> {
+                    repository.insertGoal(
+                        GoalEntity(
+                            title = plan.title,
+                            targetAmount = plan.targetAmount,
+                            currentAmount = 0.0,
+                            targetDateMillis = plan.targetDateMillis,
+                            type = "SAVINGS",
+                            period = "MONTHLY",
+                            notes = plan.notes
+                        )
+                    )
+                    showMessage("Goal '${plan.title}' created!")
+                }
+                com.example.domain.advisory.DraftPlanKind.BUDGET -> {
+                    val monthKey = SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
+                    repository.insertBudget(
+                        BudgetEntity(
+                            category = plan.category.ifBlank { plan.title },
+                            monthlyLimit = plan.targetAmount,
+                            monthYearKey = monthKey,
+                            alertThresholdPercent = 80
+                        )
+                    )
+                    showMessage("Budget for '${plan.category.ifBlank { plan.title }}' set!")
+                }
+                com.example.domain.advisory.DraftPlanKind.CHALLENGE -> {
+                    repository.insertGoal(
+                        GoalEntity(
+                            title = plan.title,
+                            targetAmount = plan.targetAmount,
+                            currentAmount = 0.0,
+                            targetDateMillis = plan.targetDateMillis,
+                            type = "LIFE_GOAL",
+                            period = "MONTHLY",
+                            notes = plan.notes
+                        )
+                    )
+                    repository.insertHabit(
+                        HabitEntity(
+                            title = plan.title,
+                            category = "FINANCIAL",
+                            targetDaysPerWeek = 7,
+                            description = plan.notes,
+                            colorHex = "#047857"
+                        )
+                    )
+                    showMessage("Challenge '${plan.title}' linked to Milestones & Habits!")
+                }
+            }
+            mutateActiveConversation { conv ->
+                conv.copy(
+                    messages = conv.messages.map { m ->
+                        if (m.id == messageId) {
+                            m.copy(draftPlans = m.draftPlans.map { p -> if (p.draftId == plan.draftId) p.copy(isSaved = true) else p })
+                        } else m
+                    }
+                )
+            }
+        }
+    }
+
+    fun applyVagueCategorySuggestion(messageId: String, suggestion: com.example.domain.advisory.VagueEntrySuggestion) {
+        viewModelScope.launch {
+            val tx = repository.getTransactionById(suggestion.transactionId) ?: return@launch
+            repository.updateTransaction(
+                tx.copy(
+                    category = suggestion.suggestedCategory,
+                    subcategory = suggestion.suggestedSubcategory,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            mutateActiveConversation { conv ->
+                conv.copy(
+                    messages = conv.messages.map { m ->
+                        if (m.id == messageId) {
+                            m.copy(
+                                vagueSuggestions = m.vagueSuggestions.map { s ->
+                                    if (s.transactionId == suggestion.transactionId) s.copy(isApplied = true) else s
+                                }
+                            )
+                        } else m
+                    }
+                )
+            }
+            showMessage("Categorized '${suggestion.currentTitle}' -> ${suggestion.suggestedCategory}")
+        }
+    }
+
+    fun respondToToneUpgrade(
+        messageId: String,
+        accept: Boolean,
+        proposedTone: com.example.domain.advisory.AdvisorToneMode
+    ) {
+        updateAdvisorySettings { current ->
+            if (accept) {
+                current.copy(
+                    toneMode = proposedTone,
+                    informalToneDeclined = false,
+                    rememberedPreferences = (current.rememberedPreferences + com.example.domain.advisory.AdvisorMemoryItem(
+                        summary = "Prefers ${proposedTone.label} conversation tone"
+                    )).distinctBy { it.summary }
+                )
+            } else {
+                current.copy(
+                    toneMode = com.example.domain.advisory.AdvisorToneMode.FORMAL,
+                    informalToneDeclined = true
+                )
+            }
+        }
+        mutateActiveConversation { conv ->
+            conv.copy(
+                messages = conv.messages.map { m ->
+                    if (m.id == messageId && m.toneUpgradePrompt != null) {
+                        m.copy(toneUpgradePrompt = m.toneUpgradePrompt.copy(resolved = true))
+                    } else m
+                }
+            )
+        }
+        showMessage(if (accept) "Switched tone to ${proposedTone.label}" else "Keeping formal advisor tone")
+    }
+
+    fun rateAdvisoryMessage(messageId: String, rating: Int) {
+        mutateActiveConversation { conv ->
+            conv.copy(
+                messages = conv.messages.map { m ->
+                    if (m.id == messageId) m.copy(feedbackRating = rating) else m
+                }
+            )
+        }
+    }
+
+    fun addAdvisorMemory(summary: String) {
+        val clean = summary.trim()
+        if (clean.isBlank()) return
+        updateAdvisorySettings { s ->
+            s.copy(rememberedPreferences = s.rememberedPreferences + com.example.domain.advisory.AdvisorMemoryItem(summary = clean))
+        }
+    }
+
+    fun deleteAdvisorMemory(memoryId: String) {
+        updateAdvisorySettings { s ->
+            s.copy(rememberedPreferences = s.rememberedPreferences.filterNot { it.id == memoryId })
+        }
+    }
+
+    // =========================================================================
+    // SELECTIVE DATA RESET & FRESH START SYSTEM
+    // =========================================================================
+
+    private val resetManager by lazy {
+        com.example.domain.reset.ResetManager(
+            context = getApplication(),
+            database = database,
+            repository = repository
+        )
+    }
+
+    private val _resetSelection = MutableStateFlow(com.example.domain.reset.ResetSelectionState())
+    val resetSelection: StateFlow<com.example.domain.reset.ResetSelectionState> = _resetSelection.asStateFlow()
+
+    private val _resetInventory = MutableStateFlow<Map<com.example.domain.reset.ResetDepartment, com.example.domain.reset.DepartmentInventory>>(emptyMap())
+    val resetInventory: StateFlow<Map<com.example.domain.reset.ResetDepartment, com.example.domain.reset.DepartmentInventory>> = _resetInventory.asStateFlow()
+
+    private val _resetDependencies = MutableStateFlow<List<com.example.domain.reset.ResetDependencyWarning>>(emptyList())
+    val resetDependencies: StateFlow<List<com.example.domain.reset.ResetDependencyWarning>> = _resetDependencies.asStateFlow()
+
+    private val _resetPlan = MutableStateFlow<com.example.domain.reset.ResetPlan?>(null)
+    val resetPlan: StateFlow<com.example.domain.reset.ResetPlan?> = _resetPlan.asStateFlow()
+
+    private val _resetProgress = MutableStateFlow<com.example.domain.reset.ResetProgressState?>(null)
+    val resetProgress: StateFlow<com.example.domain.reset.ResetProgressState?> = _resetProgress.asStateFlow()
+
+    private val _resetExecutionReport = MutableStateFlow<com.example.domain.reset.ResetExecutionReport?>(null)
+    val resetExecutionReport: StateFlow<com.example.domain.reset.ResetExecutionReport?> = _resetExecutionReport.asStateFlow()
+
+    private val _resetAuditHistory = MutableStateFlow<List<com.example.domain.reset.ResetAuditEntry>>(emptyList())
+    val resetAuditHistory: StateFlow<List<com.example.domain.reset.ResetAuditEntry>> = _resetAuditHistory.asStateFlow()
+
+    private val _isResetInventoryLoading = MutableStateFlow(false)
+    val isResetInventoryLoading: StateFlow<Boolean> = _isResetInventoryLoading.asStateFlow()
+
+    fun refreshResetWorkspace() {
+        viewModelScope.launch {
+            _isResetInventoryLoading.value = true
+            try {
+                _resetInventory.value = resetManager.inspectInventory(unifiedBackupManager)
+                _resetDependencies.value = resetManager.analyzeDependencies(_resetSelection.value)
+                _resetAuditHistory.value = resetManager.auditStore.loadEntries()
+            } finally {
+                _isResetInventoryLoading.value = false
+            }
+        }
+    }
+
+    fun toggleResetAllDepartments(checked: Boolean) {
+        _resetSelection.value = _resetSelection.value.toggleResetAll(checked)
+        reanalyzeResetDependencies()
+    }
+
+    fun toggleResetDepartment(department: com.example.domain.reset.ResetDepartment, checked: Boolean) {
+        _resetSelection.value = _resetSelection.value.toggleDepartment(department, checked)
+        reanalyzeResetDependencies()
+    }
+
+    fun updateResetSubOption(
+        resetLanguageAndTheme: Boolean? = null,
+        deleteLocalBackupFiles: Boolean? = null,
+        deleteCloudBackupFiles: Boolean? = null,
+        clearResetHistoryOnFullReset: Boolean? = null
+    ) {
+        val cur = _resetSelection.value
+        _resetSelection.value = cur.copy(
+            resetLanguageAndTheme = resetLanguageAndTheme ?: cur.resetLanguageAndTheme,
+            deleteLocalBackupFiles = deleteLocalBackupFiles ?: cur.deleteLocalBackupFiles,
+            deleteCloudBackupFiles = deleteCloudBackupFiles ?: cur.deleteCloudBackupFiles,
+            clearResetHistoryOnFullReset = clearResetHistoryOnFullReset ?: cur.clearResetHistoryOnFullReset
+        )
+    }
+
+    fun chooseResetDependencyResolution(
+        type: com.example.domain.reset.ResetDependencyType,
+        choice: com.example.domain.reset.DependencyResolutionChoice,
+        relatedDepartment: com.example.domain.reset.ResetDepartment
+    ) {
+        _resetSelection.value = _resetSelection.value.withDependencyResolution(type, choice, relatedDepartment)
+        reanalyzeResetDependencies()
+    }
+
+    private fun reanalyzeResetDependencies() {
+        viewModelScope.launch {
+            _resetDependencies.value = resetManager.analyzeDependencies(_resetSelection.value)
+        }
+    }
+
+    fun prepareResetPlan(onReady: (com.example.domain.reset.ResetPlan) -> Unit = {}) {
+        viewModelScope.launch {
+            val plan = resetManager.buildResetPlan(_resetSelection.value, unifiedBackupManager)
+            _resetPlan.value = plan
+            _resetInventory.value = plan.inventories
+            _resetDependencies.value = plan.dependencies
+            onReady(plan)
+        }
+    }
+
+    fun executeApprovedReset(onCompleted: (com.example.domain.reset.ResetExecutionReport) -> Unit = {}) {
+        val plan = _resetPlan.value ?: return
+        viewModelScope.launch {
+            _resetProgress.value = com.example.domain.reset.ResetProgressState(0, 10, "Starting reset...")
+            val report = resetManager.executeReset(
+                plan = plan,
+                unifiedBackupManager = unifiedBackupManager,
+                onProgress = { progress -> _resetProgress.value = progress }
+            )
+            _resetProgress.value = null
+            _resetExecutionReport.value = report
+            if (report.success) {
+                refreshAllModulesAfterReset(plan, report)
+            }
+            _resetAuditHistory.value = resetManager.auditStore.loadEntries()
+            onCompleted(report)
+        }
+    }
+
+    fun clearResetHistoryLog() {
+        resetManager.auditStore.clearHistory()
+        _resetAuditHistory.value = emptyList()
+        showMessage("Reset activity history cleared")
+    }
+
+    fun clearResetFlowState() {
+        _resetSelection.value = com.example.domain.reset.ResetSelectionState()
+        _resetDependencies.value = emptyList()
+        _resetPlan.value = null
+        _resetProgress.value = null
+        _resetExecutionReport.value = null
+    }
+
+    private fun refreshAllModulesAfterReset(
+        plan: com.example.domain.reset.ResetPlan,
+        report: com.example.domain.reset.ResetExecutionReport
+    ) {
+        val resetSet = report.departmentsReset.toSet()
+
+        if (com.example.domain.reset.ResetDepartment.TRANSACTION_ENTRIES in resetSet) {
+            _undoBannerEvent.value = null
+            _sharedTextToParse.value = null
+            _aiReport.value = null
+        }
+
+        if (com.example.domain.reset.ResetDepartment.ACCOUNTS in resetSet) {
+            _accountOrderIds.value = emptyList()
+            _accountGroupOrder.value = listOf(
+                "In hand", "buz & savings ✨📠", "Network 💰", "Network",
+                "Banks", "Savings / Investments", "Investments", "Savings", "Cash", "Liabilities", "Other"
+            )
+        }
+
+        if (com.example.domain.reset.ResetDepartment.BUDGETS_AND_ALLOCATION in resetSet) {
+            val freshFrameworks = loadFrameworks()
+            _frameworks.value = freshFrameworks
+            _isUserCustomEvaluatorIncome.value = false
+            _allocationPlan.value = IncomeAllocationPlan(
+                totalIncome = 0.0,
+                selectedFramework = loadSelectedFramework(freshFrameworks)
+            )
+            _expenseGroups.value = ExpenseGroup.decodeGroups(null)
+            _expenseCategoryGroupMap.value = ExpenseGroup.decodeCategoryMap(null)
+        }
+
+        if (com.example.domain.reset.ResetDepartment.PLANNER_AND_REMINDERS in resetSet) {
+            _pinnedRuleId.value = null
+        }
+
+        if (com.example.domain.reset.ResetDepartment.PERSONAL_PREFERENCES in resetSet) {
+            _dashboardPrefs.value = loadDashboardPreferences()
+            _appearanceLayoutConfig.value = appearanceLayoutPrefs.load()
+            _isAnimationsEnabled.value = animationPrefsStore.getBoolean("animations_enabled", true)
+            _appMode.value = AppMode.LEARNER
+            _widgetConfig.value = widgetPrefs.loadConfig()
+            _dataEntryConfig.value = DataEntryPreferences.load(getApplication())
+            _journalSortOption.value = JournalSortOption.DEFAULT
+            _nextExpenseSortOption.value = NextExpenseSortOption.DEFAULT
+            _accountOrderIds.value = emptyList()
+            _expenseGroups.value = ExpenseGroup.decodeGroups(null)
+            _expenseCategoryGroupMap.value = ExpenseGroup.decodeCategoryMap(null)
+            if (plan.selection.resetLanguageAndTheme) {
+                _themePreference.value = ThemePreference.SYSTEM
+            }
+        }
+
+        if (com.example.domain.reset.ResetDepartment.SMS_AUTO_DETECTION in resetSet) {
+            _smsSensorConfig.value = smsSensorPrefs.loadConfig()
+            _tariffSchedules.value = tariffPrefs.loadSchedules()
+            _tariffFeeSettings.value = tariffPrefs.loadFeeSettings()
+        }
+
+        if (com.example.domain.reset.ResetDepartment.IMPORT_HISTORY in resetSet) {
+            _importMappingProfiles.value = importPreferencesStore.loadProfiles()
+        }
+
+        if (com.example.domain.reset.ResetDepartment.BACKUP_AND_RESTORE_INFO in resetSet) {
+            _lastBackupTimestamp.value = syncPrefs.getLong("last_backup_timestamp", 0L)
+            _isCloudSyncEnabled.value = syncPrefs.getBoolean("cloud_sync_enabled", true)
+            unifiedBackupManager.refreshBackups()
+            refreshDriveBackupHistory()
+        }
+
+        if (com.example.domain.reset.ResetDepartment.AI_ADVISORY_HISTORY in resetSet) {
+            _advisorySettings.value = advisoryPrefsStore.loadSettings()
+            val freshConv = com.example.domain.advisory.AdvisoryConversation(title = "Financial Chat")
+            _advisoryConversations.value = listOf(freshConv)
+            _activeAdvisoryConversationId.value = freshConv.id
+            _activeRoutineSession.value = null
+            _aiReport.value = null
+        }
+
+        viewModelScope.launch {
+            _resetInventory.value = resetManager.inspectInventory(unifiedBackupManager)
+        }
     }
 }

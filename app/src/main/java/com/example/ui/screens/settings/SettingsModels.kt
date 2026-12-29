@@ -102,5 +102,11 @@ enum class SettingsSection(
         subtitle = "Export and import your financial data, create backups & safeguard records",
         icon = Icons.Default.Backup,
         testTag = "setting_item_backup_restore"
+    ),
+    RESET_AND_FRESH_START(
+        title = "Reset & Fresh Start",
+        subtitle = "Clear selected personal financial data and application records to start afresh. Choose exactly what you want to reset.",
+        icon = Icons.Default.RestartAlt,
+        testTag = "setting_item_reset_fresh_start"
     )
 }

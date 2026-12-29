@@ -1,22 +1,14 @@
 package com.example.domain
 
-import com.example.BuildConfig
 import com.example.data.local.BudgetEntity
 import com.example.data.local.GoalEntity
 import com.example.data.local.HabitEntity
 import com.example.data.local.TransactionEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 data class ExpertAdvice(
     val expertName: String,
@@ -37,11 +29,6 @@ data class AiFinancialReport(
 )
 
 object AiAdvisoryEngine {
-
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .build()
 
     private val monthKeyFormat = object : ThreadLocal<SimpleDateFormat>() {
         override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM", Locale.US)
@@ -109,17 +96,8 @@ object AiAdvisoryEngine {
             b.monthlyLimit > 0.0 && spentThisMonth >= b.monthlyLimit * (b.alertThresholdPercent / 100.0)
         }
 
-        // Try Gemini AI if API key is configured
-        var aiSummary: String? = null
-        val apiKey = try {
-            BuildConfig::class.java.getField("GEMINI_API_KEY").get(null) as? String
-        } catch (_: Exception) {
-            null
-        }
-
-        if (!apiKey.isNullOrBlank() && apiKey != "MY_GEMINI_API_KEY") {
-            aiSummary = fetchGeminiAdvisory(apiKey, totalIncome, totalExpenses, savingsRate, overspentBudgets)
-        }
+        // Pure on-device synthesis (cloud Gemini chat runs strictly via Firebase AI Logic in GeminiAdvisoryService — never via raw API keys)
+        val aiSummary: String? = null
 
         // Deep expert perspectives synthesized
         val expertList = mutableListOf<ExpertAdvice>()
@@ -313,59 +291,5 @@ object AiAdvisoryEngine {
         }
 
         return suggestions
-    }
-
-    private suspend fun fetchGeminiAdvisory(
-        apiKey: String,
-        income: Double,
-        expenses: Double,
-        savingsRate: Int,
-        overspent: List<BudgetEntity>
-    ): String? = withContext(Dispatchers.IO) {
-        try {
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
-            val prompt = """
-                You are the senior financial AI advisor inside "GFINANCE".
-                Analyze these financial statistics:
-                Total Monthly Income: $income
-                Total Monthly Expenses: $expenses
-                Net Savings Rate: $savingsRate%
-                Overspent Budget Categories (Current Month): ${overspent.joinToString { it.category }.ifBlank { "None" }}
-                
-                Provide a punchy, inspiring 2-sentence executive financial diagnosis and one high-leverage tactical recommendation.
-            """.trimIndent()
-
-            val jsonBody = JSONObject().apply {
-                put("contents", JSONArray().put(
-                    JSONObject().put("parts", JSONArray().put(
-                        JSONObject().put("text", prompt)
-                    ))
-                ))
-            }
-
-            val request = Request.Builder()
-                .url(url)
-                .post(jsonBody.toString().toRequestBody("application/json".toMediaType()))
-                .build()
-
-            httpClient.newCall(request).execute().use { response ->
-                if (response.isSuccessful) {
-                    val respStr = response.body?.string() ?: return@withContext null
-                    val root = JSONObject(respStr)
-                    val candidates = root.optJSONArray("candidates")
-                    if (candidates != null && candidates.length() > 0) {
-                        val candidate = candidates.getJSONObject(0)
-                        val content = candidate.optJSONObject("content")
-                        val parts = content?.optJSONArray("parts")
-                        if (parts != null && parts.length() > 0) {
-                            return@withContext parts.getJSONObject(0).optString("text")
-                        }
-                    }
-                }
-            }
-            null
-        } catch (_: Exception) {
-            null
-        }
     }
 }
