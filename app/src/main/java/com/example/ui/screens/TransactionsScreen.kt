@@ -2060,103 +2060,15 @@ fun TransactionsScreen(
         )
     }
 
-    // Excel / CSV Import Dialog (supports picking Excel files or pasting spreadsheet data)
+    // Intelligent 8-Stage Financial Data Import Wizard (.mmbak, .xlsx, .xls, .csv, .json)
     if (showImportDialog) {
-        var csvInput by remember {
-            mutableStateOf(
-                """Date,Title,Amount,Type,Category,Subcategory,Account
-2026-09-15,Starbucks Coffee,5.40,EXPENSE,Food & Beverages,Coffee & Snacks,Cash
-2026-09-16,Performance Bonus,1200.00,INCOME,Bonuses,Performance Incentive,CRDB Bank
-2026-09-17,Shell Gasoline,45.00,EXPENSE,Transportation,Fuel & Gas,M-Pesa
-2026-09-18,Index Fund Transfer,250.00,INVESTMENT,Investments,Index Funds & ETFs,Equity Portfolio"""
-            )
-        }
-
-        AlertDialog(
-            onDismissRequest = { showImportDialog = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.TableChart, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Add Excel Expenses to Personal Info", fontWeight = FontWeight.Bold)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Extract entries from an Excel sheet or statement (.xlsx, .xls, .csv). Any missing categories, subcategories, or accounts will be created automatically in your personal info.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Button(
-                        onClick = { importFileLauncher.launch("*/*") },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ForestGreenPrimary,
-                            contentColor = PureWhite
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("select_excel_file_button")
-                    ) {
-                        Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Select Excel File (.xlsx, .xls, .csv)", fontWeight = FontWeight.Bold, color = PureWhite)
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
-                        Text(
-                            text = " OR PASTE SPREADSHEET TEXT ",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
-                    }
-
-                    OutlinedTextField(
-                        value = csvInput,
-                        onValueChange = { csvInput = it },
-                        label = { Text("CSV / Spreadsheet Data") },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(130.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        textStyle = LocalTextStyle.current.copy(fontSize = 11.5.sp)
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val bytes = csvInput.toByteArray(Charsets.UTF_8)
-                        val result = com.example.domain.ExcelDataService.parseImportFile(
-                            inputStream = java.io.ByteArrayInputStream(bytes),
-                            fileName = "Pasted_Spreadsheet.csv",
-                            defaultCurrency = baseCurrency,
-                            existingAccounts = accounts
-                        )
-                        showImportDialog = false
-                        importParseResult = result
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NavyPrimary,
-                        contentColor = PureWhite
-                    )
-                ) {
-                    Text("Extract & Review Entries", color = PureWhite)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showImportDialog = false }) { Text("Cancel") }
-            }
+        com.example.ui.screens.importer.FinancialImportWizardDialog(
+            viewModel = viewModel,
+            onDismiss = { showImportDialog = false }
         )
     }
 
-    // Modal: Excel / Sheet Import Preview & Confirmation
+    // Legacy Modal: Excel / Sheet Import Preview & Confirmation (kept for compatibility)
     importParseResult?.let { parseResult ->
         ImportPreviewDialog(
             parseResult = parseResult,

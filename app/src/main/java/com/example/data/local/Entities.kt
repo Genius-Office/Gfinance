@@ -102,7 +102,8 @@ data class AccountEntity(
         Index(value = ["categoryId"]),
         Index(value = ["category"]),
         Index(value = ["type"]),
-        Index(value = ["groupId"])
+        Index(value = ["groupId"]),
+        Index(value = ["importBatchId"])
     ]
 )
 data class TransactionEntity(
@@ -138,7 +139,39 @@ data class TransactionEntity(
     val counterpartyNumber: String = "",
     val possibleDuplicateOf: Long? = null,
     val confidence: Double = 1.0,
-    val groupId: String? = null
+    val groupId: String? = null,
+    val importBatchId: String? = null
+)
+
+@Entity(
+    tableName = "import_batches",
+    indices = [
+        Index(value = ["batchUuid"], unique = true),
+        Index(value = ["fileSha256"]),
+        Index(value = ["importedAtMillis"])
+    ]
+)
+data class ImportBatchEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    val batchUuid: String,
+    val fileName: String,
+    val fileFormat: String,
+    val fileSizeBytes: Long = 0L,
+    val fileSha256: String = "",
+    val importedAtMillis: Long = System.currentTimeMillis(),
+    val totalRowsRead: Int = 0,
+    val importedCount: Int = 0,
+    val expensesCount: Int = 0,
+    val incomeCount: Int = 0,
+    val transfersCount: Int = 0,
+    val skippedCount: Int = 0,
+    val duplicatesSkippedCount: Int = 0,
+    val accountsCreatedCount: Int = 0,
+    val categoriesCreatedCount: Int = 0,
+    val subcategoriesCreatedCount: Int = 0,
+    val status: String = "COMPLETED", // "COMPLETED", "ROLLED_BACK"
+    val notes: String = ""
 )
 
 @Entity(

@@ -72,6 +72,8 @@ fun LocalBackupDetailView(
     val cloudSyncError by viewModel.cloudSyncError.collectAsState()
     val backupOAuthClientId by viewModel.backupOAuthClientId.collectAsState()
     val hasBackupPassphrase by viewModel.hasBackupPassphrase.collectAsState()
+    val importBatches by viewModel.importBatches.collectAsState()
+    var showIntelligentImportWizard by remember { mutableStateOf(false) }
 
     // Pure in-memory sort of ALL snapshots (Cloud + Device) — zero File.exists() on Main thread
     val allSnapshots = remember(availableBackups) {
@@ -786,6 +788,119 @@ fun LocalBackupDetailView(
             }
         }
 
+        // 3B. INTELLIGENT FINANCIAL DATA IMPORT & MIGRATION (.MMBAK, .XLSX, .XLS, .CSV, .JSON)
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.2.dp, colorScheme.primary.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("intelligent_import_hub_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = colorScheme.primaryContainer,
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesomeMotion,
+                                        contentDescription = null,
+                                        tint = colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Intelligent Financial Data Import",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Import .mmbak, Excel (.xlsx/.xls), CSV & JSON with interactive account & category reconciliation",
+                                    fontSize = 11.5.sp,
+                                    color = colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        if (importBatches.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = "${importBatches.size} Batches",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { showIntelligentImportWizard = true },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForestGreenPrimary,
+                                contentColor = PureWhite
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .height(46.dp)
+                                .testTag("launch_intelligent_import_button")
+                        ) {
+                            Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Import Wizard", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val ok = viewModel.shareOfficialExcelTemplate(context)
+                                if (ok) {
+                                    Toast.makeText(context, "Excel template (.xlsx) ready to share or save", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, colorScheme.primary),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.primary),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .testTag("backup_download_template_button")
+                        ) {
+                            Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Template", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        }
+                    }
+                }
+            }
+        }
+
         // 4. LOCAL & MANUAL FILE ACTIONS (Create Local Snapshot, SAF Export, SAF Import)
         item {
             Card(
@@ -1435,6 +1550,13 @@ fun LocalBackupDetailView(
                     Text("Cancel")
                 }
             }
+        )
+    }
+
+    if (showIntelligentImportWizard) {
+        com.example.ui.screens.importer.FinancialImportWizardDialog(
+            viewModel = viewModel,
+            onDismiss = { showIntelligentImportWizard = false }
         )
     }
 }
