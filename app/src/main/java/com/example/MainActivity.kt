@@ -776,6 +776,8 @@ fun MainAppScaffold(
                                     isActive = true,
                                     onBack = { navigateBack() },
                                     onNavigateToHome = {
+                                        onboardingPrefs.edit().putBoolean("cloud_restore_prompt_dismissed", true).apply()
+                                        showLostDevicePrompt = false
                                         backStack.clear()
                                         backStack.add(AppDestination.Home())
                                     }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -1409,7 +1410,7 @@ fun CategoriesSubcategoriesDetailView(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                     Icon(
-                                        if (selectedTab == 0) Icons.Default.Category else Icons.Default.TrendingUp,
+                                        if (selectedTab == 0) Icons.Default.Category else Icons.AutoMirrored.Filled.TrendingUp,
                                         contentDescription = null,
                                         tint = if (selectedTab == 0) financeColors.warning else financeColors.positive,
                                         modifier = Modifier.size(18.dp)

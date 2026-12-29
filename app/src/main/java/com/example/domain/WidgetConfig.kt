@@ -1,6 +1,8 @@
 package com.example.domain
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -79,10 +81,10 @@ object WidgetIconRegistry {
         WidgetIconItem("plus", "Quick Add (+)", WidgetIconCategory.FINANCE, Icons.Default.Add, "Universal quick addition"),
         WidgetIconItem("paid", "Cash & Paid ($)", WidgetIconCategory.FINANCE, Icons.Default.Paid, "Direct payment and cash transactions"),
         WidgetIconItem("wallet", "Wallet", WidgetIconCategory.FINANCE, Icons.Default.AccountBalanceWallet, "Personal wallet balance"),
-        WidgetIconItem("receipt", "Expense Receipt", WidgetIconCategory.FINANCE, Icons.Default.ReceiptLong, "Bills, invoices, and expense slips"),
+        WidgetIconItem("receipt", "Expense Receipt", WidgetIconCategory.FINANCE, Icons.AutoMirrored.Filled.ReceiptLong, "Bills, invoices, and expense slips"),
         WidgetIconItem("savings", "Piggy Bank / Savings", WidgetIconCategory.FINANCE, Icons.Default.Savings, "Emergency fund & personal savings"),
         WidgetIconItem("bank", "Bank Account", WidgetIconCategory.FINANCE, Icons.Default.AccountBalance, "Commercial bank transfers & checking"),
-        WidgetIconItem("growth", "Growth & Income", WidgetIconCategory.FINANCE, Icons.Default.TrendingUp, "Salary, investment returns & gains"),
+        WidgetIconItem("growth", "Growth & Income", WidgetIconCategory.FINANCE, Icons.AutoMirrored.Filled.TrendingUp, "Salary, investment returns & gains"),
         WidgetIconItem("card", "Credit Card", WidgetIconCategory.FINANCE, Icons.Default.CreditCard, "Card payments & credit charges"),
         WidgetIconItem("money", "Currency / Coin", WidgetIconCategory.FINANCE, Icons.Default.MonetizationOn, "Physical currency and coins"),
 

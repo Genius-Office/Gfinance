@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -1129,7 +1130,7 @@ fun HomeScreen(
                     DashboardShortcutCard(
                         title = "Transaction Records",
                         subtitle = "Browse, edit and search entries",
-                        icon = Icons.Default.ReceiptLong,
+                        icon = Icons.AutoMirrored.Filled.ReceiptLong,
                         onClick = onNavigateToTransactions,
                         testTag = "dashboard_shortcut_records"
                     )

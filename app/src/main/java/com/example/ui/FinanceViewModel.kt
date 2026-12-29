@@ -1014,8 +1014,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
 
-                if (shouldSplitFee && finalFrom != null) {
-                    val fromName = accs.find { it.id == finalFrom }?.name.orEmpty()
+                val splitFinalFrom = if (shouldSplitFee) finalFrom else null
+                if (splitFinalFrom != null) {
+                    val fromName = accs.find { it.id == splitFinalFrom }?.name.orEmpty()
                     val toName = finalTo?.let { id -> accs.find { it.id == id }?.name }
                     repository.ensureTransactionFeeCategory(TransactionFeeHelper.feeSubcategoryForAccount(fromName))
                     repository.insertTransaction(
@@ -1025,7 +1026,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                             parentType = tx.type,
                             feeAmount = convertedFee,
                             currency = finalCurr,
-                            fromAccountId = finalFrom,
+                            fromAccountId = splitFinalFrom,
                             fromAccountName = fromName,
                             toAccountName = toName,
                             dateMillis = tx.dateMillis,

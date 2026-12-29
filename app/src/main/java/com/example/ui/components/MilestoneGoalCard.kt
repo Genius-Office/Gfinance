@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -140,7 +141,7 @@ fun MilestoneGoalCard(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = when (goal.type.uppercase()) {
-                                    "INVESTMENT" -> Icons.Default.TrendingUp
+                                    "INVESTMENT" -> Icons.AutoMirrored.Filled.TrendingUp
                                     "LIFE_GOAL" -> Icons.Default.Flag
                                     "EMERGENCY" -> Icons.Default.Shield
                                     "EDUCATION" -> Icons.Default.School
@@ -290,7 +291,7 @@ fun MilestoneGoalCard(
                                     text = { Text("Update Progress / Deposit") },
                                     leadingIcon = {
                                         Icon(
-                                            Icons.Default.TrendingUp,
+                                            Icons.AutoMirrored.Filled.TrendingUp,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary
                                         )
