@@ -1374,6 +1374,14 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     val customCategories: StateFlow<List<CustomCategoryEntity>> = repository.allCustomCategories
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // Intelligent Financial Import History & Profiles
+    val importBatches: StateFlow<List<ImportBatchEntity>> = repository.allImportBatches
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val importPreferencesStore = com.example.domain.importer.ImportPreferencesStore(application)
+    private val _importMappingProfiles = MutableStateFlow(importPreferencesStore.loadProfiles())
+    val importMappingProfiles: StateFlow<List<com.example.domain.importer.ImportMappingProfile>> = _importMappingProfiles.asStateFlow()
+
     // Allocation Strategy Buckets
     val allocationBuckets: StateFlow<List<AllocationBucketEntity>> = repository.allAllocationBuckets
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -4588,5 +4596,211 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 onComplete(false, err)
             }
         }
+    }
+
+    // =========================================================================
+    // INTELLIGENT 8-STAGE FINANCIAL DATA IMPORT & MIGRATION WIZARD ACTIONS
+    // =========================================================================
+
+    fun analyzeFinancialImportUri(
+        context: Context,
+        uri: Uri,
+        passphrase: String? = null,
+        onResult: (com.example.domain.importer.ParsedImportDocument?, String?) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val cursor = context.contentResolver.query(uri, null, null, null, null)
+                val fileName = cursor?.use {
+                    if (it.moveToFirst()) {
+                        val idx = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) it.getString(idx) else null
+                    } else null
+                } ?: uri.lastPathSegment?.substringAfterLast("/") ?: "financial_import"
+
+                val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0
+                    var read: Int
+                    while (stream.read(buf).also { read = it } != -1) {
+                        total += read
+                        if (total > com.example.domain.importer.FinancialImportParsers.MAX_IMPORT_BYTES) {
+                            throw IllegalArgumentException("File exceeds the 50 MB import safety limit.")
+                        }
+                        out.write(buf, 0, read)
+                    }
+                    out.toByteArray()
+                } ?: throw IllegalArgumentException("Could not open selected file.")
+
+                val sha = com.example.domain.importer.ImportNormalizer.computeSha256(bytes)
+                val previousBatch = repository.findCompletedImportBatchBySha256(sha)
+                val parsed = com.example.domain.importer.FinancialImportParsers.parseDocument(
+                    context = context,
+                    fileName = fileName,
+                    bytes = bytes,
+                    defaultCurrency = baseCurrency.value,
+                    passphrase = passphrase,
+                    accountEmail = backupSystemConfig.value.googleAccountEmail,
+                    previouslyImportedBatch = previousBatch
+                )
+                withContext(Dispatchers.Main) {
+                    onResult(parsed, null)
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    onResult(null, e.localizedMessage ?: "Failed to inspect selected file.")
+                }
+            }
+        }
+    }
+
+    fun analyzeFinancialImportBytes(
+        context: Context,
+        fileName: String,
+        bytes: ByteArray,
+        passphrase: String? = null,
+        onResult: (com.example.domain.importer.ParsedImportDocument?, String?) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val sha = com.example.domain.importer.ImportNormalizer.computeSha256(bytes)
+                val previousBatch = repository.findCompletedImportBatchBySha256(sha)
+                val parsed = com.example.domain.importer.FinancialImportParsers.parseDocument(
+                    context = context,
+                    fileName = fileName,
+                    bytes = bytes,
+                    defaultCurrency = baseCurrency.value,
+                    passphrase = passphrase,
+                    accountEmail = backupSystemConfig.value.googleAccountEmail,
+                    previouslyImportedBatch = previousBatch
+                )
+                withContext(Dispatchers.Main) {
+                    onResult(parsed, null)
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    onResult(null, e.localizedMessage ?: "Failed to parse pasted content.")
+                }
+            }
+        }
+    }
+
+    fun buildImportReconciliation(
+        document: com.example.domain.importer.ParsedImportDocument,
+        onResult: (com.example.domain.importer.ReconciliationState) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.Default) {
+            val existingAccs = repository.getAllAccountsList()
+            val existingCustom = customCategories.value
+            val accMemory = importPreferencesStore.loadAccountMemory()
+            val catMemory = importPreferencesStore.loadCategoryMemory()
+            val state = com.example.domain.importer.ImportReconciliationEngine.buildReconciliationState(
+                document = document,
+                existingAccounts = existingAccs,
+                existingCustomCategories = existingCustom,
+                rememberedAccountMappings = accMemory,
+                rememberedCategoryMappings = catMemory,
+                defaultCurrency = baseCurrency.value
+            )
+            withContext(Dispatchers.Main) {
+                onResult(state)
+            }
+        }
+    }
+
+    fun validateImportDrafts(
+        drafts: List<com.example.domain.importer.ImportTransactionDraft>,
+        reconciliation: com.example.domain.importer.ReconciliationState,
+        onResult: (List<com.example.domain.importer.ImportTransactionDraft>) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.Default) {
+            val existingTxs = repository.getAllTransactionsList()
+            val existingAccs = repository.getAllAccountsList()
+            val validated = com.example.domain.importer.ImportReconciliationEngine.validateAndDetectDuplicates(
+                drafts = drafts,
+                reconciliation = reconciliation,
+                existingTransactions = existingTxs,
+                existingAccounts = existingAccs
+            )
+            withContext(Dispatchers.Main) {
+                onResult(validated)
+            }
+        }
+    }
+
+    fun commitIntelligentImport(
+        metadata: com.example.domain.importer.ImportFileMetadata,
+        drafts: List<com.example.domain.importer.ImportTransactionDraft>,
+        reconciliation: com.example.domain.importer.ReconciliationState,
+        onComplete: (com.example.domain.importer.ImportExecutionReport) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val output = repository.executeIntelligentImport(
+                    metadata = metadata,
+                    drafts = drafts,
+                    reconciliation = reconciliation,
+                    defaultCurrency = baseCurrency.value
+                )
+                importPreferencesStore.saveAccountMemory(output.learnedAccountMappings)
+                importPreferencesStore.saveCategoryMemory(output.learnedCategoryMappings)
+                withContext(Dispatchers.Main) {
+                    refreshAiReport()
+                    showMessage("Imported ${output.report.importedCount} records successfully!")
+                    onComplete(output.report)
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    val msg = e.localizedMessage ?: "Import failed and was rolled back safely."
+                    showMessage(msg)
+                    onError(msg)
+                }
+            }
+        }
+    }
+
+    fun rollbackImportBatch(
+        batchUuid: String,
+        onComplete: (Int) -> Unit = {}
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val removed = repository.rollbackImportBatch(batchUuid)
+                withContext(Dispatchers.Main) {
+                    refreshAiReport()
+                    showMessage("Rolled back $removed imported transactions and restored account balances.")
+                    onComplete(removed)
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    showMessage("Rollback failed: ${e.localizedMessage}")
+                    onComplete(0)
+                }
+            }
+        }
+    }
+
+    fun saveImportMappingProfile(profile: com.example.domain.importer.ImportMappingProfile) {
+        importPreferencesStore.saveProfile(profile)
+        _importMappingProfiles.value = importPreferencesStore.loadProfiles()
+        showMessage("Saved mapping profile '${profile.name}'")
+    }
+
+    fun deleteImportMappingProfile(profileId: String) {
+        importPreferencesStore.deleteProfile(profileId)
+        _importMappingProfiles.value = importPreferencesStore.loadProfiles()
+    }
+
+    fun shareOfficialExcelTemplate(context: Context): Boolean {
+        val ok = com.example.domain.importer.GFinanceExcelTemplateGenerator.shareTemplateXlsx(
+            context = context,
+            accounts = accounts.value,
+            customCategories = customCategories.value,
+            baseCurrency = baseCurrency.value
+        )
+        if (!ok) showMessage("Could not share Excel template.")
+        return ok
     }
 }

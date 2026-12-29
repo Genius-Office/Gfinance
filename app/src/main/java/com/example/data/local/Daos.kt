@@ -23,6 +23,12 @@ interface TransactionDao {
     @Query("DELETE FROM transactions WHERE groupId = :groupId")
     suspend fun deleteTransactionsByGroupId(groupId: String)
 
+    @Query("SELECT * FROM transactions WHERE importBatchId = :batchId ORDER BY id ASC")
+    suspend fun getTransactionsByImportBatchId(batchId: String): List<TransactionEntity>
+
+    @Query("DELETE FROM transactions WHERE importBatchId = :batchId")
+    suspend fun deleteTransactionsByImportBatchId(batchId: String)
+
     @Query("SELECT COUNT(*) FROM transactions WHERE receiptPath = :receiptPath")
     suspend fun countTransactionsWithReceipt(receiptPath: String): Int
 
@@ -502,6 +508,30 @@ interface SettingsDao {
 
     @Query("DELETE FROM app_settings WHERE `key` = :key")
     suspend fun deleteSetting(key: String)
+}
+
+@Dao
+interface ImportBatchDao {
+    @Query("SELECT * FROM import_batches ORDER BY importedAtMillis DESC")
+    fun getAllBatches(): Flow<List<ImportBatchEntity>>
+
+    @Query("SELECT * FROM import_batches ORDER BY importedAtMillis DESC")
+    suspend fun getAllBatchesList(): List<ImportBatchEntity>
+
+    @Query("SELECT * FROM import_batches WHERE batchUuid = :batchUuid LIMIT 1")
+    suspend fun getBatchByUuid(batchUuid: String): ImportBatchEntity?
+
+    @Query("SELECT * FROM import_batches WHERE fileSha256 = :sha256 AND status = 'COMPLETED' ORDER BY importedAtMillis DESC LIMIT 1")
+    suspend fun findCompletedBatchBySha256(sha256: String): ImportBatchEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBatch(batch: ImportBatchEntity): Long
+
+    @Query("UPDATE import_batches SET status = :status, notes = :notes WHERE batchUuid = :batchUuid")
+    suspend fun updateBatchStatus(batchUuid: String, status: String, notes: String)
+
+    @Delete
+    suspend fun deleteBatch(batch: ImportBatchEntity)
 }
 
 

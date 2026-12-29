@@ -27,9 +27,10 @@ import kotlinx.coroutines.launch
         AllocationGroupEntity::class,
         AllocationSubdivisionEntity::class,
         TransferRateGuideEntity::class,
-        NextExpenseEntity::class
+        NextExpenseEntity::class,
+        ImportBatchEntity::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -48,6 +49,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun allocationGroupDao(): AllocationGroupDao
     abstract fun allocationSubdivisionDao(): AllocationSubdivisionDao
     abstract fun transferRateGuideDao(): TransferRateGuideDao
+    abstract fun importBatchDao(): ImportBatchDao
 
     companion object {
         @Volatile
@@ -82,7 +84,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
 
             if (!tableExists("transactions")) {
-                db.execSQL("CREATE TABLE IF NOT EXISTS `transactions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `type` TEXT NOT NULL, `category` TEXT NOT NULL, `subcategory` TEXT NOT NULL, `dateMillis` INTEGER NOT NULL, `notes` TEXT NOT NULL, `rawSharedText` TEXT, `isAutoParsed` INTEGER NOT NULL, `fromAccountId` INTEGER, `toAccountId` INTEGER, `transferRateOrFee` REAL NOT NULL, `accountId` INTEGER, `categoryId` INTEGER, `status` TEXT NOT NULL, `sourceId` TEXT, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `receiptPath` TEXT, `needsCheck` INTEGER NOT NULL, `checkNote` TEXT NOT NULL, `referenceCode` TEXT NOT NULL, `provider` TEXT NOT NULL, `balanceAfter` REAL, `balanceGap` REAL, `counterpartyName` TEXT NOT NULL, `counterpartyNumber` TEXT NOT NULL, `possibleDuplicateOf` INTEGER, `confidence` REAL NOT NULL, `groupId` TEXT)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `transactions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `type` TEXT NOT NULL, `category` TEXT NOT NULL, `subcategory` TEXT NOT NULL, `dateMillis` INTEGER NOT NULL, `notes` TEXT NOT NULL, `rawSharedText` TEXT, `isAutoParsed` INTEGER NOT NULL, `fromAccountId` INTEGER, `toAccountId` INTEGER, `transferRateOrFee` REAL NOT NULL, `accountId` INTEGER, `categoryId` INTEGER, `status` TEXT NOT NULL, `sourceId` TEXT, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `receiptPath` TEXT, `needsCheck` INTEGER NOT NULL, `checkNote` TEXT NOT NULL, `referenceCode` TEXT NOT NULL, `provider` TEXT NOT NULL, `balanceAfter` REAL, `balanceGap` REAL, `counterpartyName` TEXT NOT NULL, `counterpartyNumber` TEXT NOT NULL, `possibleDuplicateOf` INTEGER, `confidence` REAL NOT NULL, `groupId` TEXT, `importBatchId` TEXT)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_dateMillis` ON `transactions` (`dateMillis`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_fromAccountId` ON `transactions` (`fromAccountId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_toAccountId` ON `transactions` (`toAccountId`)")
@@ -91,12 +93,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_category` ON `transactions` (`category`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_type` ON `transactions` (`type`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_groupId` ON `transactions` (`groupId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_importBatchId` ON `transactions` (`importBatchId`)")
             } else {
                 val existingCols = getTableColumns("transactions")
                 val requiredCols = setOf("accountid", "categoryid", "status", "sourceid", "createdat", "updatedat", "transferrateorfee", "isautoparsed", "fromaccountid", "toaccountid", "rawsharedtext", "subcategory")
                 if (!existingCols.containsAll(requiredCols)) {
                     // Recreate transactions table to match Room schema exactly without unwanted default constraints
-                    db.execSQL("CREATE TABLE IF NOT EXISTS `transactions_temp_upgrade` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `type` TEXT NOT NULL, `category` TEXT NOT NULL, `subcategory` TEXT NOT NULL, `dateMillis` INTEGER NOT NULL, `notes` TEXT NOT NULL, `rawSharedText` TEXT, `isAutoParsed` INTEGER NOT NULL, `fromAccountId` INTEGER, `toAccountId` INTEGER, `transferRateOrFee` REAL NOT NULL, `accountId` INTEGER, `categoryId` INTEGER, `status` TEXT NOT NULL, `sourceId` TEXT, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `receiptPath` TEXT, `needsCheck` INTEGER NOT NULL, `checkNote` TEXT NOT NULL, `referenceCode` TEXT NOT NULL, `provider` TEXT NOT NULL, `balanceAfter` REAL, `balanceGap` REAL, `counterpartyName` TEXT NOT NULL, `counterpartyNumber` TEXT NOT NULL, `possibleDuplicateOf` INTEGER, `confidence` REAL NOT NULL, `groupId` TEXT)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `transactions_temp_upgrade` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `type` TEXT NOT NULL, `category` TEXT NOT NULL, `subcategory` TEXT NOT NULL, `dateMillis` INTEGER NOT NULL, `notes` TEXT NOT NULL, `rawSharedText` TEXT, `isAutoParsed` INTEGER NOT NULL, `fromAccountId` INTEGER, `toAccountId` INTEGER, `transferRateOrFee` REAL NOT NULL, `accountId` INTEGER, `categoryId` INTEGER, `status` TEXT NOT NULL, `sourceId` TEXT, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `receiptPath` TEXT, `needsCheck` INTEGER NOT NULL, `checkNote` TEXT NOT NULL, `referenceCode` TEXT NOT NULL, `provider` TEXT NOT NULL, `balanceAfter` REAL, `balanceGap` REAL, `counterpartyName` TEXT NOT NULL, `counterpartyNumber` TEXT NOT NULL, `possibleDuplicateOf` INTEGER, `confidence` REAL NOT NULL, `groupId` TEXT, `importBatchId` TEXT)")
 
                     val idCol = if (existingCols.contains("id")) "`id`" else "0"
                     val titleCol = if (existingCols.contains("title")) "`title`" else "''"
@@ -129,13 +132,13 @@ abstract class AppDatabase : RoomDatabase() {
                                 `sourceId`, `createdAt`, `updatedAt`, `receiptPath`,
                                 `needsCheck`, `checkNote`, `referenceCode`, `provider`,
                                 `balanceAfter`, `balanceGap`, `counterpartyName`, `counterpartyNumber`,
-                                `possibleDuplicateOf`, `confidence`, `groupId`
+                                `possibleDuplicateOf`, `confidence`, `groupId`, `importBatchId`
                             )
                             SELECT $idCol, $titleCol, $amountCol, $currencyCol, $typeCol, $categoryCol, $subcategoryCol,
                                    $dateMillisCol, $notesCol, $rawSharedTextCol, $isAutoParsedCol, $fromAccountIdCol,
                                    $toAccountIdCol, $transferRateOrFeeCol, $accountIdCol, $categoryIdCol, $statusCol,
                                    $sourceIdCol, $createdAtCol, $updatedAtCol, $receiptPathCol,
-                                   0, '', '', '', NULL, NULL, '', '', NULL, 1.0, NULL
+                                   0, '', '', '', NULL, NULL, '', '', NULL, 1.0, NULL, NULL
                             FROM `transactions`
                         """.trimIndent())
                         db.execSQL("DROP TABLE `transactions`")
@@ -152,6 +155,11 @@ abstract class AppDatabase : RoomDatabase() {
                             db.execSQL("ALTER TABLE `transactions` ADD COLUMN `groupId` TEXT")
                         } catch (_: Exception) {}
                     }
+                    if (!existingCols.contains("importbatchid")) {
+                        try {
+                            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `importBatchId` TEXT")
+                        } catch (_: Exception) {}
+                    }
                 }
                 // Ensure all expected indices exist
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_dateMillis` ON `transactions` (`dateMillis`)")
@@ -162,6 +170,7 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_category` ON `transactions` (`category`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_type` ON `transactions` (`type`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_groupId` ON `transactions` (`groupId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_importBatchId` ON `transactions` (`importBatchId`)")
             }
 
             if (!tableExists("accounts")) {
@@ -347,6 +356,12 @@ abstract class AppDatabase : RoomDatabase() {
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_allocation_subdivisions_groupId` ON `allocation_subdivisions` (`groupId`)")
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_journal_notes_tag_dueDateMillis` ON `journal_notes` (`tag`, `dueDateMillis`)")
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_next_expenses_nextDueDateMillis` ON `next_expenses` (`nextDueDateMillis`)")
+
+            // v17: import_batches table & indices for Intelligent Import History & Batch Rollback
+            db.execSQL("CREATE TABLE IF NOT EXISTS `import_batches` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `batchUuid` TEXT NOT NULL, `fileName` TEXT NOT NULL, `fileFormat` TEXT NOT NULL, `fileSizeBytes` INTEGER NOT NULL, `fileSha256` TEXT NOT NULL, `importedAtMillis` INTEGER NOT NULL, `totalRowsRead` INTEGER NOT NULL, `importedCount` INTEGER NOT NULL, `expensesCount` INTEGER NOT NULL, `incomeCount` INTEGER NOT NULL, `transfersCount` INTEGER NOT NULL, `skippedCount` INTEGER NOT NULL, `duplicatesSkippedCount` INTEGER NOT NULL, `accountsCreatedCount` INTEGER NOT NULL, `categoriesCreatedCount` INTEGER NOT NULL, `subcategoriesCreatedCount` INTEGER NOT NULL, `status` TEXT NOT NULL, `notes` TEXT NOT NULL)")
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_import_batches_batchUuid` ON `import_batches` (`batchUuid`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_import_batches_fileSha256` ON `import_batches` (`fileSha256`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_import_batches_importedAtMillis` ON `import_batches` (`importedAtMillis`)")
         }
 
         private fun hasCascadeForeignKey(
@@ -405,6 +420,27 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `allocation_subdivisions_v14_new` RENAME TO `allocation_subdivisions`")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_allocation_subdivisions_groupId` ON `allocation_subdivisions` (`groupId`)")
             }
+        }
+
+        internal val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensureAllTablesExist(db)
+            }
+        }
+        private val MIGRATION_15_17 = object : Migration(15, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_14_17 = object : Migration(14, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_13_17 = object : Migration(13, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_12_17 = object : Migration(12, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
+        }
+        private val MIGRATION_1_17 = object : Migration(1, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) { ensureAllTablesExist(db) }
         }
 
         internal val MIGRATION_15_16 = object : Migration(15, 16) {
@@ -626,7 +662,13 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_14_16,
                     MIGRATION_13_16,
                     MIGRATION_12_16,
-                    MIGRATION_1_16
+                    MIGRATION_1_16,
+                    MIGRATION_16_17,
+                    MIGRATION_15_17,
+                    MIGRATION_14_17,
+                    MIGRATION_13_17,
+                    MIGRATION_12_17,
+                    MIGRATION_1_17
                 )
                 .addCallback(DatabaseCallback(appContext))
                 .build()

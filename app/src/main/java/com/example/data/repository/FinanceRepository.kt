@@ -31,6 +31,15 @@ class FinanceRepository(
     private val goalSubTaskDao = database.goalSubTaskDao()
     private val goalTrendDao = database.goalTrendDao()
     private val nextExpenseDao = database.nextExpenseDao()
+    private val importBatchDao = database.importBatchDao()
+
+    // Import History Batches
+    val allImportBatches: Flow<List<ImportBatchEntity>> = importBatchDao.getAllBatches()
+
+    suspend fun getAllImportBatchesList(): List<ImportBatchEntity> = importBatchDao.getAllBatchesList()
+
+    suspend fun findCompletedImportBatchBySha256(sha256: String): ImportBatchEntity? =
+        importBatchDao.findCompletedBatchBySha256(sha256)
 
     // Accounts
     val allAccounts: Flow<List<AccountEntity>> = accountDao.getAllAccounts()
@@ -1278,6 +1287,7 @@ class FinanceRepository(
             obj.put("possibleDuplicateOf", t.possibleDuplicateOf ?: JSONObject.NULL)
             obj.put("confidence", t.confidence)
             obj.put("groupId", t.groupId ?: JSONObject.NULL)
+            obj.put("importBatchId", t.importBatchId ?: JSONObject.NULL)
             txArray.put(obj)
         }
         root.put("transactions", txArray)
@@ -1637,7 +1647,8 @@ class FinanceRepository(
                             counterpartyNumber = obj.optString("counterpartyNumber", ""),
                             possibleDuplicateOf = optNullableLong(obj, "possibleDuplicateOf"),
                             confidence = obj.optDouble("confidence", 1.0),
-                            groupId = optNullableString(obj, "groupId")?.ifBlank { null }
+                            groupId = optNullableString(obj, "groupId")?.ifBlank { null },
+                            importBatchId = optNullableString(obj, "importBatchId")?.ifBlank { null }
                         )
                     )
                     totalRestored++
@@ -2266,5 +2277,464 @@ class FinanceRepository(
 
         val restoredCount = importFullDatabaseJson(dataObj.toString(), replaceMode = replaceMode)
         return Pair(restoredCount, settingsObj)
+    }
+
+    // =========================================================================
+    // INTELLIGENT 8-STAGE FINANCIAL DATA IMPORT & ATOMIC COMMIT / ROLLBACK
+    // =========================================================================
+
+    data class IntelligentImportCommitOutput(
+        val report: com.example.domain.importer.ImportExecutionReport,
+        val learnedAccountMappings: Map<String, Long>,
+        val learnedCategoryMappings: Map<String, String>
+    )
+
+    /**
+     * Atomically commits all user-approved drafts and reconciliation decisions in a single
+     * Room transaction. If any error occurs, all database changes roll back completely.
+     */
+    suspend fun executeIntelligentImport(
+        metadata: com.example.domain.importer.ImportFileMetadata,
+        drafts: List<com.example.domain.importer.ImportTransactionDraft>,
+        reconciliation: com.example.domain.importer.ReconciliationState,
+        defaultCurrency: String = "TZS"
+    ): IntelligentImportCommitOutput {
+        val batchUuid = "imp_${java.util.UUID.randomUUID().toString().take(12)}"
+        val learnedAccounts = mutableMapOf<String, Long>()
+        val learnedCategories = mutableMapOf<String, String>()
+
+        val report = database.withTransaction {
+            val existingAccounts = accountDao.getAllAccountsList().toMutableList()
+            val accountsById = existingAccounts.associateBy { it.id }.toMutableMap()
+            val existingCustomCats = customCategoryDao.getAllCategoriesList().toMutableList()
+
+            // 1. Resolve & create accounts
+            val sourceKeyToAccountId = mutableMapOf<String, Long>()
+            var accountsLinked = 0
+            var accountsCreated = 0
+
+            for (item in reconciliation.accounts) {
+                when (item.action) {
+                    com.example.domain.importer.AccountReconciliationAction.USE_EXISTING -> {
+                        val targetId = item.selectedExistingAccountId
+                        if (targetId != null && accountsById.containsKey(targetId)) {
+                            sourceKeyToAccountId[item.sourceKey] = targetId
+                            learnedAccounts[item.sourceKey] = targetId
+                            accountsLinked++
+                        }
+                    }
+                    com.example.domain.importer.AccountReconciliationAction.CREATE_NEW -> {
+                        val cleanName = com.example.domain.importer.ImportNormalizer.cleanDisplayName(item.newAccountName)
+                            .ifBlank { item.sourceName }
+                        // Prevent accidental duplicate creation if user entered an existing name
+                        val alreadyExists = existingAccounts.firstOrNull {
+                            it.name.trim().equals(cleanName, ignoreCase = true) &&
+                                it.currency.equals(item.newAccountCurrency, ignoreCase = true)
+                        }
+                        if (alreadyExists != null) {
+                            sourceKeyToAccountId[item.sourceKey] = alreadyExists.id
+                            learnedAccounts[item.sourceKey] = alreadyExists.id
+                            accountsLinked++
+                        } else {
+                            val colorHex = when (item.newAccountGroup) {
+                                "Cash" -> "#16A34A"
+                                "Savings" -> "#0D9488"
+                                "Investments" -> "#7C3AED"
+                                "Mobile Money" -> "#D97706"
+                                else -> "#1E3A8A"
+                            }
+                            val newEntity = AccountEntity(
+                                name = cleanName,
+                                type = item.newAccountType.ifBlank { "CHECKING" },
+                                group = item.newAccountGroup.ifBlank { "Banks" },
+                                currency = item.newAccountCurrency.ifBlank { defaultCurrency },
+                                initialBalance = item.newAccountOpeningBalance,
+                                openingBalance = item.newAccountOpeningBalance,
+                                currentBalance = item.newAccountOpeningBalance,
+                                colorHex = colorHex,
+                                description = item.sourceDescription,
+                                sourceId = "import:$batchUuid:${item.sourceKey}"
+                            )
+                            val newId = accountDao.insertAccount(newEntity)
+                            val persisted = newEntity.copy(id = newId)
+                            existingAccounts.add(persisted)
+                            accountsById[newId] = persisted
+                            sourceKeyToAccountId[item.sourceKey] = newId
+                            learnedAccounts[item.sourceKey] = newId
+                            accountsCreated++
+                        }
+                    }
+                    com.example.domain.importer.AccountReconciliationAction.SKIP -> {
+                        // Rows tied to skipped accounts are excluded
+                    }
+                }
+            }
+
+            // 2. Resolve & create categories and subcategories (keeping EXPENSE & INCOME strictly separate!)
+            var categoriesLinked = 0
+            var categoriesCreated = 0
+            var subcategoriesCreated = 0
+
+            suspend fun ensureCategoryAndSubcategory(type: String, catName: String, subName: String) {
+                val cleanCat = com.example.domain.importer.ImportNormalizer.cleanDisplayName(catName)
+                val cleanSub = com.example.domain.importer.ImportNormalizer.cleanDisplayName(subName)
+                if (cleanCat.isBlank()) return
+                val normType = if (type.equals("INCOME", ignoreCase = true)) "INCOME" else "EXPENSE"
+                val builtInMap = if (normType == "INCOME") CategoryRegistry.incomeCategories else CategoryRegistry.expenseCategories
+                val builtInMatchKey = builtInMap.keys.firstOrNull { it.equals(cleanCat, ignoreCase = true) }
+                val existingCustom = existingCustomCats.firstOrNull {
+                    it.type.equals(normType, ignoreCase = true) && it.name.equals(cleanCat, ignoreCase = true)
+                }
+
+                if (builtInMatchKey == null && existingCustom == null) {
+                    val entity = CustomCategoryEntity(
+                        name = cleanCat,
+                        type = normType,
+                        subcategoriesCsv = cleanSub
+                    )
+                    val id = customCategoryDao.insertCategory(entity)
+                    existingCustomCats.add(entity.copy(id = id))
+                    categoriesCreated++
+                    if (cleanSub.isNotBlank()) subcategoriesCreated++
+                } else if (cleanSub.isNotBlank()) {
+                    val builtInSubs = if (builtInMatchKey != null) builtInMap[builtInMatchKey].orEmpty() else emptyList()
+                    val alreadyInBuiltIn = builtInSubs.any { it.equals(cleanSub, ignoreCase = true) }
+                    if (!alreadyInBuiltIn) {
+                        if (existingCustom != null) {
+                            val currentSubs = existingCustom.subcategoriesCsv
+                                .split(",")
+                                .map { it.trim() }
+                                .filter { it.isNotBlank() }
+                            if (currentSubs.none { it.equals(cleanSub, ignoreCase = true) }) {
+                                val updated = existingCustom.copy(
+                                    subcategoriesCsv = (currentSubs + cleanSub).joinToString(", ")
+                                )
+                                customCategoryDao.updateCategory(updated)
+                                val idx = existingCustomCats.indexOfFirst { it.id == existingCustom.id }
+                                if (idx >= 0) existingCustomCats[idx] = updated
+                                subcategoriesCreated++
+                            }
+                        } else {
+                            val entity = CustomCategoryEntity(
+                                name = builtInMatchKey ?: cleanCat,
+                                type = normType,
+                                subcategoriesCsv = cleanSub
+                            )
+                            val id = customCategoryDao.insertCategory(entity)
+                            existingCustomCats.add(entity.copy(id = id))
+                            subcategoriesCreated++
+                        }
+                    }
+                }
+            }
+
+            (reconciliation.expenseCategories + reconciliation.incomeCategories).forEach { catItem ->
+                when (catItem.action) {
+                    com.example.domain.importer.CategoryReconciliationAction.USE_EXISTING -> {
+                        val target = catItem.selectedExistingCategoryName
+                        if (!target.isNullOrBlank()) {
+                            learnedCategories["${catItem.categoryType}|${catItem.sourceKey}"] = target
+                            categoriesLinked++
+                        }
+                    }
+                    com.example.domain.importer.CategoryReconciliationAction.CREATE_NEW -> {
+                        val target = catItem.newCategoryName.ifBlank { catItem.sourceName }
+                        ensureCategoryAndSubcategory(catItem.categoryType, target, "")
+                        learnedCategories["${catItem.categoryType}|${catItem.sourceKey}"] = target
+                    }
+                    else -> {}
+                }
+            }
+
+            val allCatByKey = (reconciliation.expenseCategories + reconciliation.incomeCategories)
+                .associateBy { "${it.categoryType}|${it.sourceKey}" }
+
+            (reconciliation.expenseSubcategories + reconciliation.incomeSubcategories).forEach { subItem ->
+                val parentItem = allCatByKey["${subItem.categoryType}|${subItem.parentSourceKey}"]
+                val resolvedParent = when (parentItem?.action) {
+                    com.example.domain.importer.CategoryReconciliationAction.USE_EXISTING ->
+                        parentItem.selectedExistingCategoryName ?: subItem.parentSourceName
+                    com.example.domain.importer.CategoryReconciliationAction.CREATE_NEW ->
+                        parentItem.newCategoryName.ifBlank { subItem.parentSourceName }
+                    else -> subItem.parentSourceName
+                }
+                if (subItem.action == com.example.domain.importer.CategoryReconciliationAction.CREATE_NEW) {
+                    val targetSub = subItem.newSubcategoryName.ifBlank { subItem.sourceName }
+                    ensureCategoryAndSubcategory(subItem.categoryType, resolvedParent, targetSub)
+                }
+            }
+
+            // 3. Build & batch-insert TransactionEntity rows
+            val fallbackAccountId = existingAccounts.firstOrNull()?.id
+            val toInsert = ArrayList<TransactionEntity>(drafts.size)
+            val balanceDeltaByAccId = mutableMapOf<Long, Double>()
+
+            var expensesCount = 0
+            var incomeCount = 0
+            var transfersCount = 0
+            var skippedCount = 0
+            var duplicatesSkippedCount = 0
+
+            val now = System.currentTimeMillis()
+
+            for (draft in drafts) {
+                if (!draft.isIncluded || draft.hasBlockingError) {
+                    skippedCount++
+                    if (draft.duplicateStatus != com.example.domain.importer.DuplicateStatus.NEW) {
+                        duplicatesSkippedCount++
+                    }
+                    continue
+                }
+
+                val srcKey = com.example.domain.importer.ImportNormalizer.canonicalKey(draft.sourceAccountName)
+                val dstKey = com.example.domain.importer.ImportNormalizer.canonicalKey(draft.sourceToAccountName)
+
+                val resolvedFromId = draft.overrideAccountId ?: sourceKeyToAccountId[srcKey] ?: fallbackAccountId
+                val resolvedToId = if (draft.type == "TRANSFER") {
+                    draft.overrideToAccountId ?: sourceKeyToAccountId[dstKey]
+                } else null
+
+                // Safety check: if a transfer still lacks distinct endpoints, skip gracefully rather than corrupting
+                if (draft.type == "TRANSFER" && (resolvedFromId == null || resolvedToId == null || resolvedFromId == resolvedToId)) {
+                    skippedCount++
+                    continue
+                }
+
+                val (finalCat, finalSub) = com.example.domain.importer.ImportReconciliationEngine
+                    .resolveFinalCategoryAndSubcategory(draft, reconciliation)
+
+                if (draft.type == "EXPENSE" || draft.type == "INCOME") {
+                    ensureCategoryAndSubcategory(draft.type, finalCat, finalSub)
+                }
+
+                val txFromId: Long?
+                val txToId: Long?
+                when (draft.type) {
+                    "INCOME" -> {
+                        txFromId = null
+                        txToId = resolvedFromId
+                        incomeCount++
+                    }
+                    "TRANSFER" -> {
+                        txFromId = resolvedFromId
+                        txToId = resolvedToId
+                        transfersCount++
+                    }
+                    "ADJUSTMENT" -> {
+                        txFromId = null
+                        txToId = resolvedFromId
+                        incomeCount++
+                    }
+                    else -> {
+                        txFromId = resolvedFromId
+                        txToId = null
+                        expensesCount++
+                    }
+                }
+
+                val notesWithTags = buildString {
+                    if (draft.notes.isNotBlank()) append(draft.notes)
+                    if (draft.tags.isNotBlank() && !draft.tags.equals("SAMPLE", ignoreCase = true)) {
+                        if (isNotEmpty()) append(" ")
+                        append("[${draft.tags}]")
+                    }
+                }
+
+                val entity = TransactionEntity(
+                    title = draft.title.ifBlank { finalCat.ifBlank { "Imported Record" } },
+                    amount = draft.amount,
+                    currency = draft.currency,
+                    type = if (draft.type == "ADJUSTMENT") "INCOME" else draft.type,
+                    category = finalCat.ifBlank { if (draft.type == "INCOME") "Other Income" else "Other Expenses" },
+                    subcategory = finalSub,
+                    dateMillis = draft.dateMillis,
+                    notes = notesWithTags,
+                    rawSharedText = "Imported via ${metadata.detectedFormat.displayName} (${metadata.fileName})",
+                    isAutoParsed = false,
+                    fromAccountId = txFromId,
+                    toAccountId = txToId,
+                    transferRateOrFee = draft.fee,
+                    accountId = txFromId ?: txToId,
+                    status = "COMPLETED",
+                    sourceId = draft.sourceUid ?: "import:$batchUuid:row_${draft.sourceRowNumber}",
+                    createdAt = now,
+                    updatedAt = now,
+                    referenceCode = draft.referenceCode,
+                    importBatchId = batchUuid
+                )
+                toInsert.add(entity)
+
+                // Accumulate account balance deltas (converted to each account's native currency)
+                when (draft.type) {
+                    "INCOME", "ADJUSTMENT" -> {
+                        if (txToId != null) {
+                            val acc = accountsById[txToId]
+                            val delta = if (acc != null) convertAmount(draft.amount, draft.currency, acc.currency) else draft.amount
+                            balanceDeltaByAccId[txToId] = (balanceDeltaByAccId[txToId] ?: 0.0) + delta
+                        }
+                    }
+                    "TRANSFER" -> {
+                        if (txFromId != null) {
+                            val fromAcc = accountsById[txFromId]
+                            val debit = if (fromAcc != null) convertAmount(draft.amount + draft.fee, draft.currency, fromAcc.currency) else (draft.amount + draft.fee)
+                            balanceDeltaByAccId[txFromId] = (balanceDeltaByAccId[txFromId] ?: 0.0) - debit
+                        }
+                        if (txToId != null) {
+                            val toAcc = accountsById[txToId]
+                            val credit = if (toAcc != null) convertAmount(draft.amount, draft.currency, toAcc.currency) else draft.amount
+                            balanceDeltaByAccId[txToId] = (balanceDeltaByAccId[txToId] ?: 0.0) + credit
+                        }
+                    }
+                    else -> {
+                        if (txFromId != null) {
+                            val acc = accountsById[txFromId]
+                            val debit = if (acc != null) convertAmount(draft.amount + draft.fee, draft.currency, acc.currency) else (draft.amount + draft.fee)
+                            balanceDeltaByAccId[txFromId] = (balanceDeltaByAccId[txFromId] ?: 0.0) - debit
+                        }
+                    }
+                }
+            }
+
+            // Chunked batch inserts (500 rows per chunk) for fast performance even on 15,000+ rows
+            toInsert.chunked(500).forEach { chunk ->
+                transactionDao.insertTransactions(chunk)
+            }
+
+            // 4. Apply accumulated balance deltas and sync linked goals once per account
+            val balanceDeltaByName = linkedMapOf<String, Pair<Double, String>>()
+            balanceDeltaByAccId.forEach { (accId, delta) ->
+                val acc = accountDao.getAccountById(accId) ?: accountsById[accId]
+                if (acc != null) {
+                    accountDao.updateBalance(accId, acc.currentBalance + delta)
+                    balanceDeltaByName[acc.name] = delta to acc.currency
+
+                    val linkedGoals = goalDao.getGoalsByAccountId(accId)
+                    linkedGoals.forEach { g ->
+                        val newAmt = (g.currentAmount + delta).coerceAtLeast(0.0)
+                        goalDao.updateGoal(g.copy(currentAmount = newAmt, isAchieved = newAmt >= g.targetAmount))
+                        goalTrendDao.insertTrend(
+                            GoalTrendEntity(
+                                goalId = g.id,
+                                amountChange = delta,
+                                resultingAmount = newAmt,
+                                note = "Imported batch: ${metadata.fileName}",
+                                timestampMillis = now
+                            )
+                        )
+                    }
+                }
+            }
+
+            // 5. Persist ImportBatchEntity audit record
+            importBatchDao.insertBatch(
+                ImportBatchEntity(
+                    batchUuid = batchUuid,
+                    fileName = metadata.fileName,
+                    fileFormat = metadata.detectedFormat.name,
+                    fileSizeBytes = metadata.fileSizeBytes,
+                    fileSha256 = metadata.sha256,
+                    importedAtMillis = now,
+                    totalRowsRead = drafts.size,
+                    importedCount = toInsert.size,
+                    expensesCount = expensesCount,
+                    incomeCount = incomeCount,
+                    transfersCount = transfersCount,
+                    skippedCount = skippedCount,
+                    duplicatesSkippedCount = duplicatesSkippedCount,
+                    accountsCreatedCount = accountsCreated,
+                    categoriesCreatedCount = categoriesCreated,
+                    subcategoriesCreatedCount = subcategoriesCreated,
+                    status = "COMPLETED",
+                    notes = "Imported ${toInsert.size} entries ($accountsCreated new accounts, $categoriesCreated new categories)"
+                )
+            )
+
+            com.example.domain.importer.ImportExecutionReport(
+                batchUuid = batchUuid,
+                fileName = metadata.fileName,
+                fileFormat = metadata.detectedFormat,
+                totalRowsRead = drafts.size,
+                importedCount = toInsert.size,
+                expensesCount = expensesCount,
+                incomeCount = incomeCount,
+                transfersCount = transfersCount,
+                skippedCount = skippedCount,
+                duplicatesSkippedCount = duplicatesSkippedCount,
+                accountsLinked = accountsLinked,
+                accountsCreated = accountsCreated,
+                categoriesLinked = categoriesLinked,
+                categoriesCreated = categoriesCreated,
+                subcategoriesCreated = subcategoriesCreated,
+                balanceDeltaByAccount = balanceDeltaByName
+            )
+        }
+
+        return IntelligentImportCommitOutput(
+            report = report,
+            learnedAccountMappings = learnedAccounts,
+            learnedCategoryMappings = learnedCategories
+        )
+    }
+
+    /**
+     * Safely rolls back a previously imported batch by deleting all transactions tagged with
+     * [batchUuid], reverting their exact account balance effects, and marking the batch ROLLED_BACK.
+     */
+    suspend fun rollbackImportBatch(batchUuid: String): Int = database.withTransaction {
+        val batchTxs = transactionDao.getTransactionsByImportBatchId(batchUuid)
+        if (batchTxs.isEmpty()) {
+            importBatchDao.updateBatchStatus(batchUuid, "ROLLED_BACK", "Rolled back (0 transactions remained)")
+            return@withTransaction 0
+        }
+
+        val reverseDeltas = mutableMapOf<Long, Double>()
+        val accountsById = accountDao.getAllAccountsList().associateBy { it.id }
+
+        batchTxs.forEach { tx ->
+            when (tx.type.uppercase(Locale.ROOT)) {
+                "INCOME" -> {
+                    val accId = tx.toAccountId ?: tx.fromAccountId
+                    if (accId != null) {
+                        val acc = accountsById[accId]
+                        val amt = if (acc != null) convertAmount(tx.amount, tx.currency, acc.currency) else tx.amount
+                        reverseDeltas[accId] = (reverseDeltas[accId] ?: 0.0) - amt
+                    }
+                }
+                "TRANSFER" -> {
+                    tx.fromAccountId?.let { id ->
+                        val acc = accountsById[id]
+                        val amt = if (acc != null) convertAmount(tx.amount + tx.transferRateOrFee, tx.currency, acc.currency) else (tx.amount + tx.transferRateOrFee)
+                        reverseDeltas[id] = (reverseDeltas[id] ?: 0.0) + amt
+                    }
+                    tx.toAccountId?.let { id ->
+                        val acc = accountsById[id]
+                        val amt = if (acc != null) convertAmount(tx.amount, tx.currency, acc.currency) else tx.amount
+                        reverseDeltas[id] = (reverseDeltas[id] ?: 0.0) - amt
+                    }
+                }
+                else -> {
+                    val accId = tx.fromAccountId ?: tx.toAccountId
+                    if (accId != null) {
+                        val acc = accountsById[accId]
+                        val amt = if (acc != null) convertAmount(tx.amount + tx.transferRateOrFee, tx.currency, acc.currency) else (tx.amount + tx.transferRateOrFee)
+                        reverseDeltas[accId] = (reverseDeltas[accId] ?: 0.0) + amt
+                    }
+                }
+            }
+        }
+
+        transactionDao.deleteTransactionsByImportBatchId(batchUuid)
+        reverseDeltas.forEach { (accId, delta) ->
+            val acc = accountDao.getAccountById(accId)
+            if (acc != null) {
+                accountDao.updateBalance(accId, acc.currentBalance + delta)
+            }
+        }
+        importBatchDao.updateBatchStatus(
+            batchUuid,
+            "ROLLED_BACK",
+            "Rolled back ${batchTxs.size} imported transactions on ${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())}"
+        )
+        batchTxs.size
     }
 }
