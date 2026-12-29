@@ -65,6 +65,12 @@ interface BudgetDao {
     @Query("SELECT * FROM budgets")
     fun getAllBudgets(): Flow<List<BudgetEntity>>
 
+    @Query("SELECT * FROM budgets")
+    suspend fun getAllBudgetsList(): List<BudgetEntity>
+
+    @Query("DELETE FROM budgets")
+    suspend fun clearAll()
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBudget(budget: BudgetEntity): Long
 
@@ -79,6 +85,24 @@ interface BudgetDao {
 interface GoalDao {
     @Query("SELECT * FROM goals ORDER BY isAchieved ASC, targetDateMillis ASC")
     fun getAllGoals(): Flow<List<GoalEntity>>
+
+    @Query("SELECT * FROM goals ORDER BY id ASC")
+    suspend fun getAllGoalsList(): List<GoalEntity>
+
+    @Query("DELETE FROM goals WHERE type IN (:types)")
+    suspend fun deleteGoalsByTypes(types: List<String>)
+
+    @Query("DELETE FROM goals WHERE type NOT IN (:types)")
+    suspend fun deleteGoalsNotInTypes(types: List<String>)
+
+    @Query("UPDATE goals SET linkedAccountId = NULL WHERE linkedAccountId IN (:accountIds)")
+    suspend fun clearLinkedAccountIds(accountIds: List<Long>)
+
+    @Query("UPDATE goals SET currentAmount = 0.0, isAchieved = 0")
+    suspend fun resetAllGoalProgress()
+
+    @Query("DELETE FROM goals")
+    suspend fun clearAll()
 
     @Query("SELECT * FROM goals WHERE id = :id")
     suspend fun getGoalById(id: Long): GoalEntity?
@@ -115,6 +139,9 @@ interface GoalSubTaskDao {
 
     @Query("DELETE FROM goal_subtasks WHERE goalId = :goalId")
     suspend fun deleteSubTasksForGoal(goalId: Long)
+
+    @Query("DELETE FROM goal_subtasks")
+    suspend fun clearAll()
 }
 
 @Dao
@@ -133,12 +160,21 @@ interface GoalTrendDao {
 
     @Query("DELETE FROM goal_trends WHERE goalId = :goalId")
     suspend fun deleteTrendsForGoal(goalId: Long)
+
+    @Query("DELETE FROM goal_trends")
+    suspend fun clearAll()
 }
 
 @Dao
 interface HabitDao {
     @Query("SELECT * FROM habits ORDER BY currentStreak DESC, id ASC")
     fun getAllHabits(): Flow<List<HabitEntity>>
+
+    @Query("SELECT * FROM habits ORDER BY id ASC")
+    suspend fun getAllHabitsList(): List<HabitEntity>
+
+    @Query("DELETE FROM habits")
+    suspend fun clearAll()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertHabit(habit: HabitEntity): Long
@@ -154,6 +190,18 @@ interface HabitDao {
 interface JournalNoteDao {
     @Query("SELECT * FROM journal_notes ORDER BY timestampMillis DESC")
     fun getAllNotes(): Flow<List<JournalNoteEntity>>
+
+    @Query("SELECT * FROM journal_notes ORDER BY id ASC")
+    suspend fun getAllNotesList(): List<JournalNoteEntity>
+
+    @Query("UPDATE journal_notes SET linkedGoalId = NULL WHERE linkedGoalId IN (:goalIds)")
+    suspend fun clearLinkedGoalIds(goalIds: List<Long>)
+
+    @Query("UPDATE journal_notes SET linkedGoalId = NULL")
+    suspend fun clearAllLinkedGoalIds()
+
+    @Query("DELETE FROM journal_notes")
+    suspend fun clearAll()
 
     @Query("SELECT * FROM journal_notes WHERE tag = 'REMINDER' AND isCompleted = 0 ORDER BY dueDateMillis ASC")
     fun getPendingReminders(): Flow<List<JournalNoteEntity>>
@@ -172,6 +220,12 @@ interface JournalNoteDao {
 interface NextExpenseDao {
     @Query("SELECT * FROM next_expenses ORDER BY nextDueDateMillis ASC")
     fun getAllNextExpenses(): Flow<List<NextExpenseEntity>>
+
+    @Query("SELECT * FROM next_expenses ORDER BY id ASC")
+    suspend fun getAllNextExpensesList(): List<NextExpenseEntity>
+
+    @Query("DELETE FROM next_expenses")
+    suspend fun clearAll()
 
     @Query("SELECT * FROM next_expenses WHERE id = :id LIMIT 1")
     suspend fun getNextExpenseById(id: Long): NextExpenseEntity?
@@ -202,6 +256,9 @@ interface UserFeedbackDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFeedback(feedback: UserFeedbackEntity): Long
+
+    @Query("DELETE FROM user_feedback")
+    suspend fun clearAll()
 }
 
 @Dao
@@ -238,6 +295,15 @@ interface AccountDao {
 
     @Query("SELECT COUNT(*) FROM accounts")
     suspend fun getCount(): Int
+
+    @Query("UPDATE accounts SET currentBalance = initialBalance")
+    suspend fun resetAllBalancesToInitial()
+
+    @Query("UPDATE accounts SET phoneNumbersCsv = '', accountNumbersCsv = '', smsSenderIdsCsv = ''")
+    suspend fun clearSmsMappings()
+
+    @Query("DELETE FROM accounts")
+    suspend fun clearAll()
 }
 
 @Dao
@@ -259,6 +325,9 @@ interface CustomCategoryDao {
 
     @Delete
     suspend fun deleteCategory(category: CustomCategoryEntity)
+
+    @Query("DELETE FROM custom_categories")
+    suspend fun clearAll()
 }
 
 @Dao
@@ -286,6 +355,12 @@ interface AllocationBucketDao {
 interface TransferRateGuideDao {
     @Query("SELECT * FROM transfer_rate_guides ORDER BY id DESC")
     fun getAllGuides(): Flow<List<TransferRateGuideEntity>>
+
+    @Query("SELECT * FROM transfer_rate_guides ORDER BY id ASC")
+    suspend fun getAllGuidesList(): List<TransferRateGuideEntity>
+
+    @Query("DELETE FROM transfer_rate_guides")
+    suspend fun clearAll()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertGuide(guide: TransferRateGuideEntity): Long
@@ -532,6 +607,9 @@ interface ImportBatchDao {
 
     @Delete
     suspend fun deleteBatch(batch: ImportBatchEntity)
+
+    @Query("DELETE FROM import_batches")
+    suspend fun clearAll()
 }
 
 

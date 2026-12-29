@@ -105,6 +105,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppLockManager.init(this)
+        com.example.domain.advisory.FirebaseAppCheckHelper.ensureInitialized(this)
         enableEdgeToEdge()
 
         handleIncomingIntent(intent)
@@ -757,12 +758,27 @@ fun MainAppScaffold(
                                 is AppDestination.Advisory -> AdvisoryFeedbackScreen(
                                     viewModel = viewModel,
                                     isActive = true,
-                                    onBack = { navigateBack() }
+                                    onBack = { navigateBack() },
+                                    onNavigateToTarget = { target ->
+                                        when (target) {
+                                            com.example.domain.advisory.AdvisoryAppTarget.RECORDS -> navigateTo(AppDestination.Transactions())
+                                            com.example.domain.advisory.AdvisoryAppTarget.BUDGETS -> navigateTo(AppDestination.Budgets(initialPage = 1))
+                                            com.example.domain.advisory.AdvisoryAppTarget.ALLOCATION -> navigateTo(AppDestination.Budgets(initialPage = 0))
+                                            com.example.domain.advisory.AdvisoryAppTarget.GOALS -> navigateTo(AppDestination.GoalsHabits(initialTab = 0))
+                                            com.example.domain.advisory.AdvisoryAppTarget.HABITS -> navigateTo(AppDestination.GoalsHabits(initialTab = 1))
+                                            com.example.domain.advisory.AdvisoryAppTarget.BACKUP,
+                                            com.example.domain.advisory.AdvisoryAppTarget.DATA_ENTRY_SETTINGS -> navigateTo(AppDestination.Settings())
+                                        }
+                                    }
                                 )
                                 is AppDestination.Settings -> SettingsScreen(
                                     viewModel = viewModel,
                                     isActive = true,
-                                    onBack = { navigateBack() }
+                                    onBack = { navigateBack() },
+                                    onNavigateToHome = {
+                                        backStack.clear()
+                                        backStack.add(AppDestination.Home())
+                                    }
                                 )
                             }
                         }

@@ -65,10 +65,16 @@ private val settingsCategoryGroups = listOf(
         )
     ),
     SettingsCategoryGroup(
-        title = "SECURITY & CLOUD BACKUP",
+        title = "SECURITY & PRIVACY",
         sections = listOf(
-            SettingsSection.SECURITY_AND_APP_LOCK,
-            SettingsSection.BACKUP_AND_RESTORE
+            SettingsSection.SECURITY_AND_APP_LOCK
+        )
+    ),
+    SettingsCategoryGroup(
+        title = "DATA MANAGEMENT",
+        sections = listOf(
+            SettingsSection.BACKUP_AND_RESTORE,
+            SettingsSection.RESET_AND_FRESH_START
         )
     )
 )
@@ -106,7 +112,9 @@ fun SettingsMenuScreen(
                             (s == SettingsSection.ANIMATIONS_AND_VISUAL_EFFECTS &&
                                 ("theme".contains(q) || "dark".contains(q) || "light".contains(q) || "appearance".contains(q))) ||
                             (s == SettingsSection.BACKUP_AND_RESTORE &&
-                                ("cloud".contains(q) || "drive".contains(q) || "google".contains(q) || "recovery".contains(q)))
+                                ("cloud".contains(q) || "drive".contains(q) || "google".contains(q) || "recovery".contains(q))) ||
+                            (s == SettingsSection.RESET_AND_FRESH_START &&
+                                ("reset".contains(q) || "fresh".contains(q) || "clear".contains(q) || "delete".contains(q) || "wipe".contains(q)))
                     }
                 }
                 if (matchedSections.isEmpty()) null else group.copy(sections = matchedSections)

@@ -66,6 +66,7 @@ fun SettingsScreen(
     viewModel: FinanceViewModel,
     isActive: Boolean = true,
     onBack: () -> Unit = {},
+    onNavigateToHome: () -> Unit = onBack,
     modifier: Modifier = Modifier
 ) {
     val accounts by viewModel.accounts.collectAsState()
@@ -389,6 +390,16 @@ fun SettingsScreen(
                         SettingsSection.BACKUP_AND_RESTORE -> {
                             LocalBackupDetailView(
                                 viewModel = viewModel
+                            )
+                        }
+                        SettingsSection.RESET_AND_FRESH_START -> {
+                            ResetFreshStartScreen(
+                                viewModel = viewModel,
+                                activity = context as? FragmentActivity,
+                                onStartFreshToHome = {
+                                    currentSectionName = null
+                                    onNavigateToHome()
+                                }
                             )
                         }
                     }
