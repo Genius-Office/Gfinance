@@ -89,15 +89,18 @@ fun GroupRecordingTotalBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = "Total ($activeItemCount ${if (activeItemCount == 1) "entry" else "entries"})",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             Text(
                 text = CurrencyService.format(totalAmount, currency),
@@ -123,7 +126,8 @@ fun GroupRecordingSection(
     showInlineTotalBar: Boolean = !embeddedInPageScroll,
     sharedContextLabel: String = "",
     onTapSharedContext: (() -> Unit)? = null,
-    onRowAdded: (() -> Unit)? = null
+    onRowAdded: (() -> Unit)? = null,
+    belowAddButtonContent: (@Composable () -> Unit)? = null
 ) {
     var lastRemovedRow by remember { mutableStateOf<Pair<Int, GroupRowDraft>?>(null) }
     var pendingFocusRowId by remember { mutableStateOf<String?>(null) }
@@ -335,7 +339,11 @@ fun GroupRecordingSection(
                 }
 
                 AddGroupItemRowButton(onClick = { addNewRow() })
-                Spacer(modifier = Modifier.height(12.dp))
+                if (belowAddButtonContent != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    belowAddButtonContent()
+                }
+                Spacer(modifier = Modifier.height(16.dp))
             }
         } else {
             // Standalone scrollable rows (keeps backwards compatibility when not embedded)
@@ -366,6 +374,10 @@ fun GroupRecordingSection(
 
                 item {
                     AddGroupItemRowButton(onClick = { addNewRow() })
+                    if (belowAddButtonContent != null) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        belowAddButtonContent()
+                    }
                 }
             }
         }
