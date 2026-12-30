@@ -1,6 +1,7 @@
 package com.example.ui.screens.settings
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -28,7 +29,7 @@ enum class SettingsSection(
     DATA_ENTRY_SETTINGS(
         title = "Data Entry Settings",
         subtitle = "Section layout, defaults, suggestions, quick amounts & Group Recording",
-        icon = Icons.Default.PlaylistAddCheck,
+        icon = Icons.AutoMirrored.Filled.PlaylistAddCheck,
         testTag = "setting_item_data_entry_settings"
     ),
     WIDGET_CUSTOMIZATION(

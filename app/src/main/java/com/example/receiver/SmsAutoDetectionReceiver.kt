@@ -162,8 +162,9 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
                         database.transactionDao().updateTransaction(parentMerged)
                         applyTransactionBalanceEffect(database, parentMerged, sign = 1.0, reasonPrefix = "Merged SMS update")
 
-                        if (shouldSplitMergedFee && feeAccId != null) {
-                            val fromName = accounts.find { it.id == feeAccId }?.name.orEmpty()
+                        val mergedFeeAccId = if (shouldSplitMergedFee) feeAccId else null
+                        if (mergedFeeAccId != null) {
+                            val fromName = accounts.find { it.id == mergedFeeAccId }?.name.orEmpty()
                             val toName = parentMerged.toAccountId?.let { id -> accounts.find { it.id == id }?.name }
                             com.example.data.repository.FinanceRepository(database)
                                 .ensureTransactionFeeCategory(TransactionFeeHelper.feeSubcategoryForAccount(fromName))
@@ -173,7 +174,7 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
                                 parentType = parentMerged.type,
                                 feeAmount = merged.transferRateOrFee,
                                 currency = parentMerged.currency,
-                                fromAccountId = feeAccId,
+                                fromAccountId = mergedFeeAccId,
                                 fromAccountName = fromName,
                                 toAccountName = toName,
                                 dateMillis = parentMerged.dateMillis,
@@ -256,8 +257,9 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
                 val insertedId = database.transactionDao().insertTransaction(tx)
                 applyTransactionBalanceEffect(database, tx.copy(id = insertedId), sign = 1.0, reasonPrefix = "Auto SMS")
 
-                if (shouldSplitFee && finalFromId != null) {
-                    val fromName = accounts.find { it.id == finalFromId }?.name.orEmpty()
+                val splitFinalFromId = if (shouldSplitFee) finalFromId else null
+                if (splitFinalFromId != null) {
+                    val fromName = accounts.find { it.id == splitFinalFromId }?.name.orEmpty()
                     val toName = finalToId?.let { id -> accounts.find { it.id == id }?.name }
                     com.example.data.repository.FinanceRepository(database)
                         .ensureTransactionFeeCategory(TransactionFeeHelper.feeSubcategoryForAccount(fromName))
@@ -267,7 +269,7 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
                         parentType = tx.type,
                         feeAmount = convertedFee,
                         currency = finalCurrency,
-                        fromAccountId = finalFromId,
+                        fromAccountId = splitFinalFromId,
                         fromAccountName = fromName,
                         toAccountName = toName,
                         dateMillis = tx.dateMillis,

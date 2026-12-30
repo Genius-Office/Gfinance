@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.EventNote
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -463,13 +465,13 @@ fun DashboardCustomizerContent(
 private fun dashboardItemIcon(id: DashboardItemId): ImageVector = when (id) {
     DashboardItemId.EXECUTIVE_SUMMARY -> Icons.Default.AccountBalanceWallet
     DashboardItemId.BUDGET_ALERTS -> Icons.Default.WarningAmber
-    DashboardItemId.SPENDING_CHART -> Icons.Default.ShowChart
+    DashboardItemId.SPENDING_CHART -> Icons.AutoMirrored.Filled.ShowChart
     DashboardItemId.INCOME_EVALUATOR -> Icons.Default.PieChart
     DashboardItemId.HABITS -> Icons.Default.CheckCircle
     DashboardItemId.GOALS -> Icons.Default.Flag
     DashboardItemId.REMINDERS -> Icons.Default.NotificationsActive
     DashboardItemId.SHORTCUT_PLANNER -> Icons.AutoMirrored.Filled.EventNote
     DashboardItemId.SHORTCUT_ADVISORY -> Icons.Default.AutoAwesome
-    DashboardItemId.SHORTCUT_RECORDS -> Icons.Default.ReceiptLong
+    DashboardItemId.SHORTCUT_RECORDS -> Icons.AutoMirrored.Filled.ReceiptLong
     DashboardItemId.SHORTCUT_BUDGETS -> Icons.Default.TrackChanges
 }

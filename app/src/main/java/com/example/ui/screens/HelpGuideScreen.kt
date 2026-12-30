@@ -27,7 +27,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.automirrored.filled.Help
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
+import androidx.compose.material.icons.automirrored.filled.ViewQuilt
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -1053,7 +1056,7 @@ fun DashboardTopicContent() {
         // Assistive Visual: Dashboard Interface Anatomy
         AssistiveSectionCard(
             title = "Assistive Visual: Dashboard Anatomy & Key Callouts",
-            icon = Icons.Default.ViewQuilt
+            icon = Icons.AutoMirrored.Filled.ViewQuilt
         ) {
             AssistiveDashboardMockup()
         }
@@ -1097,7 +1100,7 @@ fun BudgetTopicContent() {
         // Assistive Visual: Three Top Tabs Comparison
         AssistiveSectionCard(
             title = "Assistive Visual: The Three Budget Tabs",
-            icon = Icons.Default.CompareArrows
+            icon = Icons.AutoMirrored.Filled.CompareArrows
         ) {
             AssistiveBudgetTabsComparison()
         }
@@ -1298,7 +1301,7 @@ fun HowToTopicContent() {
         // Master Banner
         AssistiveSectionCard(
             title = "Assistive Visual: Step-by-Step Entry Flow",
-            icon = Icons.Default.PlaylistAddCheck
+            icon = Icons.AutoMirrored.Filled.PlaylistAddCheck
         ) {
             AssistiveHowToEntryFlowDiagram()
         }
@@ -2217,7 +2220,7 @@ private fun LazyListScope.dashboardTopicItems(targetSection: String?) {
     item {
         AssistiveSectionCard(
             title = "Assistive Visual: Dashboard Anatomy & Key Callouts",
-            icon = Icons.Default.ViewQuilt
+            icon = Icons.AutoMirrored.Filled.ViewQuilt
         ) {
             AssistiveDashboardMockup()
         }
@@ -2268,7 +2271,7 @@ private fun LazyListScope.budgetTopicItems(targetSection: String?) {
     item {
         AssistiveSectionCard(
             title = "Assistive Visual: The Three Budget Tabs",
-            icon = Icons.Default.CompareArrows
+            icon = Icons.AutoMirrored.Filled.CompareArrows
         ) {
             AssistiveBudgetTabsComparison()
         }
@@ -2504,7 +2507,7 @@ private fun LazyListScope.howToTopicItems(targetSection: String?) {
     item {
         AssistiveSectionCard(
             title = "Assistive Visual: Step-by-Step Entry Flow",
-            icon = Icons.Default.PlaylistAddCheck
+            icon = Icons.AutoMirrored.Filled.PlaylistAddCheck
         ) {
             AssistiveHowToEntryFlowDiagram()
         }

@@ -22,6 +22,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FactCheck
+import androidx.compose.material.icons.automirrored.filled.ManageSearch
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -148,7 +152,8 @@ fun AdvisoryFeedbackScreen(
     val chatListState = rememberLazyListState()
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty() && selectedTopTab == 0) {
-            chatListState.animateScrollToItem(messages.size)
+            val targetIdx = (chatListState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+            chatListState.animateScrollToItem(targetIdx)
         }
     }
 
@@ -216,7 +221,7 @@ fun AdvisoryFeedbackScreen(
                             },
                             modifier = Modifier.size(36.dp).testTag("advisory_routine_button")
                         ) {
-                            Icon(Icons.Default.PlaylistAddCheck, contentDescription = "Daily Routine Check-In", tint = MintAccent, modifier = Modifier.size(20.dp))
+                            Icon(Icons.AutoMirrored.Filled.PlaylistAddCheck, contentDescription = "Daily Routine Check-In", tint = MintAccent, modifier = Modifier.size(20.dp))
                         }
                         IconButton(
                             onClick = { showHistoryDialog = true },
@@ -476,7 +481,7 @@ fun AdvisoryFeedbackScreen(
                                         deepReviewRequested = true
                                     )
                                 },
-                                leadingIcon = { Icon(Icons.Default.ManageSearch, contentDescription = null, modifier = Modifier.size(15.dp), tint = colorScheme.primary) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ManageSearch, contentDescription = null, modifier = Modifier.size(15.dp), tint = colorScheme.primary) },
                                 label = { Text(if (isSwahili) "Uchambuzi wa Kina" else "Deep Review", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                                 modifier = Modifier.testTag("advisory_deep_review_button")
                             )
@@ -724,7 +729,7 @@ private fun AdvisoryWelcomeCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Default.FactCheck, contentDescription = null, tint = colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Filled.FactCheck, contentDescription = null, tint = colorScheme.primary, modifier = Modifier.size(18.dp))
                             Column {
                                 Text("Data Quality Score: ${dataQuality.scorePercent}%", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = colorScheme.onSurface)
                                 Text(
@@ -753,7 +758,7 @@ private fun AdvisoryWelcomeCard(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.PlaylistAddCheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Filled.PlaylistAddCheck, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(if (isSwahili) "Ukaguzi wa Leo" else "Daily Check-In", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
@@ -1159,7 +1164,7 @@ private fun AdvisoryMessageBubble(
                             AssistChip(
                                 onClick = { onFeatureLinkClick(link.target) },
                                 label = { Text(link.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
-                                leadingIcon = { Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(13.dp)) }
                             )
                         }
                     }

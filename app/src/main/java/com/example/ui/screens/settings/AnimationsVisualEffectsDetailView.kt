@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -414,7 +415,7 @@ fun AnimationsVisualEffectsDetailView(
                     HorizontalDivider(color = financeColors.cardBorder)
 
                     AnimationFeatureRow(
-                        icon = Icons.Default.ShowChart,
+                        icon = Icons.AutoMirrored.Filled.ShowChart,
                         title = "Visual Evaluator & Line Charts",
                         description = "Smoothly animates line paths, points, and horizontal scrolling across front and backward months on category trend graphs.",
                         tint = financeColors.income

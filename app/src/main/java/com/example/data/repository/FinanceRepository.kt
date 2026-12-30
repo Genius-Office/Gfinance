@@ -401,8 +401,9 @@ class FinanceRepository(
             }
         }
 
-        if (shouldSplitFee && feeAccountId != null) {
-            val sourceAccName = (if (feeAccountId == fromAcc?.id) fromAcc?.name else toAcc?.name).orEmpty()
+        val splitFeeAccountId = if (shouldSplitFee) feeAccountId else null
+        if (splitFeeAccountId != null) {
+            val sourceAccName = (if (splitFeeAccountId == fromAcc?.id) fromAcc.name else toAcc?.name).orEmpty()
             val feeSub = TransactionFeeHelper.feeSubcategoryForAccount(sourceAccName)
             ensureTransactionFeeCategory(feeSub)
             val feeTx = TransactionFeeHelper.createLinkedFeeExpense(
@@ -411,7 +412,7 @@ class FinanceRepository(
                 parentType = sanitizedParent.type,
                 feeAmount = feeAmount,
                 currency = sanitizedParent.currency,
-                fromAccountId = feeAccountId,
+                fromAccountId = splitFeeAccountId,
                 fromAccountName = sourceAccName,
                 toAccountName = toAcc?.name,
                 dateMillis = sanitizedParent.dateMillis,
@@ -552,8 +553,9 @@ class FinanceRepository(
         }
 
         // 5. Synchronize linked fee expense
-        if (shouldSplitFee && newFeeAccountId != null) {
-            val feeAcc = accountDao.getAccountById(newFeeAccountId)
+        val splitNewFeeAccountId = if (shouldSplitFee) newFeeAccountId else null
+        if (splitNewFeeAccountId != null) {
+            val feeAcc = accountDao.getAccountById(splitNewFeeAccountId)
             val fromName = feeAcc?.name.orEmpty()
             val toAccName = parentToSave.toAccountId?.let { accountDao.getAccountById(it)?.name }
             ensureTransactionFeeCategory(TransactionFeeHelper.feeSubcategoryForAccount(fromName))
@@ -564,7 +566,7 @@ class FinanceRepository(
                 parentType = parentToSave.type,
                 feeAmount = requestedFee,
                 currency = parentToSave.currency,
-                fromAccountId = newFeeAccountId,
+                fromAccountId = splitNewFeeAccountId,
                 fromAccountName = fromName,
                 toAccountName = toAccName,
                 dateMillis = parentToSave.dateMillis,
@@ -577,8 +579,8 @@ class FinanceRepository(
             }
             if (feeAcc != null) {
                 val deductFee = convertAmount(requestedFee, parentToSave.currency, feeAcc.currency)
-                accountDao.updateBalance(newFeeAccountId, feeAcc.currentBalance - deductFee)
-                deltas.add(AtomicBalanceDelta(newFeeAccountId, -deductFee, "Transaction fee: ${parentToSave.title}"))
+                accountDao.updateBalance(splitNewFeeAccountId, feeAcc.currentBalance - deductFee)
+                deltas.add(AtomicBalanceDelta(splitNewFeeAccountId, -deductFee, "Transaction fee: ${parentToSave.title}"))
             }
         } else if (existingFeeTx != null) {
             // Fee was explicitly cleared to 0 or changed to INCOME -> remove linked fee

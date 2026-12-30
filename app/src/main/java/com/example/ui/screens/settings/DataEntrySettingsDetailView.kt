@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -273,7 +274,7 @@ fun DataEntrySettingsDetailView(
         item {
             SettingsCardSection(
                 title = "Defaults",
-                icon = Icons.Default.PlaylistAddCheck,
+                icon = Icons.AutoMirrored.Filled.PlaylistAddCheck,
                 subtitle = "Prefill new entries faster (always editable)"
             ) {
                 Text(
