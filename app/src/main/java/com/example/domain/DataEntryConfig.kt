@@ -3,6 +3,7 @@ package com.example.domain
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * Optional fields on transaction entry screens whose visibility and order
@@ -69,7 +70,8 @@ data class DataEntryConfig(
     val lastUsedAccountId: Long = 0L,
     val lastUsedCategory: String = "",
     val lastUsedSubcategory: String = "",
-    val suggestionHistoryClearedAtMillis: Long = 0L
+    val suggestionHistoryClearedAtMillis: Long = 0L,
+    val defaultRecordsView: String = "TODAY" // "TODAY", "DAILY", "MONTHLY", "CALENDAR"
 ) {
     fun isFieldVisible(field: OptionalEntryField): Boolean = visibleFields.contains(field)
 
@@ -120,6 +122,7 @@ data class DataEntryConfig(
             put("lastUsedCategory", lastUsedCategory)
             put("lastUsedSubcategory", lastUsedSubcategory)
             put("suggestionHistoryClearedAtMillis", suggestionHistoryClearedAtMillis)
+            put("defaultRecordsView", defaultRecordsView)
         }
     }
 
@@ -163,9 +166,14 @@ data class DataEntryConfig(
             val safeAmounts = if (amounts.isNotEmpty()) amounts else DEFAULT_QUICK_AMOUNTS
 
             val entryType = obj.optString("defaultEntryType", "EXPENSE")
-                .uppercase()
+                .uppercase(Locale.ROOT)
                 .takeIf { it == "EXPENSE" || it == "INCOME" || it == "TRANSFER" }
                 ?: "EXPENSE"
+
+            val recordsView = obj.optString("defaultRecordsView", "TODAY")
+                .uppercase(Locale.ROOT)
+                .takeIf { it == "TODAY" || it == "DAILY" || it == "MONTHLY" || it == "CALENDAR" }
+                ?: "TODAY"
 
             return DataEntryConfig(
                 fieldOrder = order,
@@ -183,7 +191,8 @@ data class DataEntryConfig(
                 lastUsedAccountId = obj.optLong("lastUsedAccountId", 0L).coerceAtLeast(0L),
                 lastUsedCategory = obj.optString("lastUsedCategory", ""),
                 lastUsedSubcategory = obj.optString("lastUsedSubcategory", ""),
-                suggestionHistoryClearedAtMillis = obj.optLong("suggestionHistoryClearedAtMillis", 0L).coerceAtLeast(0L)
+                suggestionHistoryClearedAtMillis = obj.optLong("suggestionHistoryClearedAtMillis", 0L).coerceAtLeast(0L),
+                defaultRecordsView = recordsView
             )
         }
     }

@@ -8,15 +8,15 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -30,7 +30,7 @@ import javax.crypto.spec.SecretKeySpec
  * are stored encrypted using an Android Keystore AES-256-GCM key (`gfinance_oauth_token_key`),
  * with a safe fallback when AndroidKeyStore is unavailable (e.g. unit test environments).
  */
-class GoogleDriveAuthManager(private val context: Context) {
+class GoogleDriveAuthManager(context: Context) {
 
     companion object {
         private const val TAG = "GoogleDriveAuthManager"
@@ -59,16 +59,21 @@ class GoogleDriveAuthManager(private val context: Context) {
         private const val PREFIX_KS = "ks1:"
         private const val PREFIX_FB = "fb1:"
         private const val TOKEN_REFRESH_MARGIN_MS = 60_000L
+        private val keystoreLock = Any()
     }
 
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext: Context = context.applicationContext ?: context
 
-    private val okHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
-        .build()
+    private val prefs: SharedPreferences =
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val okHttpClient = NetworkClient.newClient(
+        connectTimeoutSec = 20,
+        readTimeoutSec = 20,
+        writeTimeoutSec = 20
+    )
+
+    private val tokenRefreshMutex = Mutex()
 
     private val secureRandom = SecureRandom()
 
@@ -271,59 +276,67 @@ class GoogleDriveAuthManager(private val context: Context) {
      * if expired or close to expiry. Returns null if not authorized or refresh fails.
      */
     suspend fun getValidAccessToken(): String? = withContext(Dispatchers.IO) {
-        val cachedAccess = getEncryptedString(KEY_ACCESS_TOKEN)
-        val expiresAt = getEncryptedString(KEY_EXPIRES_AT)?.toLongOrNull() ?: 0L
-        val now = System.currentTimeMillis()
-
-        if (!cachedAccess.isNullOrBlank() && expiresAt > now + TOKEN_REFRESH_MARGIN_MS) {
-            return@withContext cachedAccess
+        val fastAccess = getEncryptedString(KEY_ACCESS_TOKEN)
+        val fastExpiresAt = getEncryptedString(KEY_EXPIRES_AT)?.toLongOrNull() ?: 0L
+        if (!fastAccess.isNullOrBlank() && fastExpiresAt > System.currentTimeMillis() + TOKEN_REFRESH_MARGIN_MS) {
+            return@withContext fastAccess
         }
 
-        val refreshToken = getEncryptedString(KEY_REFRESH_TOKEN)
-        val clientId = getOAuthClientId()
-        if (refreshToken.isNullOrBlank() || clientId.isBlank()) {
-            return@withContext if (!cachedAccess.isNullOrBlank() && expiresAt > now) cachedAccess else null
-        }
+        tokenRefreshMutex.withLock {
+            val cachedAccess = getEncryptedString(KEY_ACCESS_TOKEN)
+            val expiresAt = getEncryptedString(KEY_EXPIRES_AT)?.toLongOrNull() ?: 0L
+            val now = System.currentTimeMillis()
 
-        try {
-            val formBody = FormBody.Builder()
-                .add("client_id", clientId)
-                .add("refresh_token", refreshToken)
-                .add("grant_type", "refresh_token")
-                .build()
-
-            val request = Request.Builder()
-                .url(TOKEN_ENDPOINT)
-                .post(formBody)
-                .build()
-
-            okHttpClient.newCall(request).execute().use { response ->
-                val bodyStr = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    Log.w(TAG, "OAuth token refresh failed (${response.code}): $bodyStr")
-                    if (response.code == 400 || response.code == 401) {
-                        if (bodyStr.contains("invalid_grant", ignoreCase = true)) {
-                            // Refresh token was revoked; clear stale tokens so UI prompts re-auth
-                            clearTokenCredentials()
-                        }
-                    }
-                    return@withContext null
-                }
-
-                val json = JSONObject(bodyStr)
-                val newAccess = json.optString("access_token", "")
-                val newRefresh = json.optString("refresh_token", "").ifBlank { refreshToken }
-                val expiresIn = json.optLong("expires_in", 3600L)
-                if (newAccess.isBlank()) return@withContext null
-
-                putEncryptedString(KEY_ACCESS_TOKEN, newAccess)
-                putEncryptedString(KEY_REFRESH_TOKEN, newRefresh)
-                putEncryptedString(KEY_EXPIRES_AT, (System.currentTimeMillis() + expiresIn * 1000L).toString())
-                newAccess
+            if (!cachedAccess.isNullOrBlank() && expiresAt > now + TOKEN_REFRESH_MARGIN_MS) {
+                return@withLock cachedAccess
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Token refresh network error: ${e.localizedMessage}")
-            null
+
+            val refreshToken = getEncryptedString(KEY_REFRESH_TOKEN)
+            val clientId = getOAuthClientId()
+            if (refreshToken.isNullOrBlank() || clientId.isBlank()) {
+                return@withLock if (!cachedAccess.isNullOrBlank() && expiresAt > now) cachedAccess else null
+            }
+
+            try {
+                val formBody = FormBody.Builder()
+                    .add("client_id", clientId)
+                    .add("refresh_token", refreshToken)
+                    .add("grant_type", "refresh_token")
+                    .build()
+
+                val request = Request.Builder()
+                    .url(TOKEN_ENDPOINT)
+                    .post(formBody)
+                    .build()
+
+                okHttpClient.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        Log.w(TAG, "OAuth token refresh failed (${response.code}): $bodyStr")
+                        if (response.code == 400 || response.code == 401) {
+                            if (bodyStr.contains("invalid_grant", ignoreCase = true)) {
+                                // Refresh token was revoked; clear stale tokens so UI prompts re-auth
+                                clearTokenCredentials()
+                            }
+                        }
+                        return@withLock null
+                    }
+
+                    val json = JSONObject(bodyStr)
+                    val newAccess = json.optString("access_token", "")
+                    val newRefresh = json.optString("refresh_token", "").ifBlank { refreshToken }
+                    val expiresIn = json.optLong("expires_in", 3600L)
+                    if (newAccess.isBlank()) return@withLock null
+
+                    putEncryptedString(KEY_ACCESS_TOKEN, newAccess)
+                    putEncryptedString(KEY_REFRESH_TOKEN, newRefresh)
+                    putEncryptedString(KEY_EXPIRES_AT, (System.currentTimeMillis() + expiresIn * 1000L).toString())
+                    newAccess
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Token refresh network error: ${e.localizedMessage}")
+                null
+            }
         }
     }
 
@@ -415,30 +428,32 @@ class GoogleDriveAuthManager(private val context: Context) {
     }
 
     private fun getOrCreateKeystoreKey(): SecretKey? {
-        return try {
-            val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-            val existing = keyStore.getKey(KEYSTORE_ALIAS, null) as? SecretKey
-            if (existing != null) return existing
+        return synchronized(keystoreLock) {
+            try {
+                val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                val existing = keyStore.getKey(KEYSTORE_ALIAS, null) as? SecretKey
+                if (existing != null) return@synchronized existing
 
-            val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-            val spec = KeyGenParameterSpec.Builder(
-                KEYSTORE_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build()
-            keyGen.init(spec)
-            keyGen.generateKey()
-        } catch (e: Exception) {
-            Log.w(TAG, "AndroidKeyStore unavailable, using fallback cipher: ${e.localizedMessage}")
-            null
+                val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+                val spec = KeyGenParameterSpec.Builder(
+                    KEYSTORE_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
+                keyGen.init(spec)
+                keyGen.generateKey()
+            } catch (e: Exception) {
+                Log.w(TAG, "AndroidKeyStore unavailable, using fallback cipher: ${e.localizedMessage}")
+                null
+            }
         }
     }
 
     private fun getFallbackAesKey(): SecretKey {
-        val seed = "gfinance_fallback_key:${context.packageName}:$KEYSTORE_ALIAS"
+        val seed = "gfinance_fallback_key:${appContext.packageName}:$KEYSTORE_ALIAS"
         val hash = MessageDigest.getInstance("SHA-256").digest(seed.toByteArray(Charsets.UTF_8))
         return SecretKeySpec(hash, "AES")
     }

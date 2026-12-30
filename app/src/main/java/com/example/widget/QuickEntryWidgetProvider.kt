@@ -17,12 +17,10 @@ import com.example.ui.QuickEntryActivity
 class QuickEntryWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        if (appWidgetIds.isEmpty()) return
         val prefs = WidgetPreferences(context)
         val config = prefs.loadConfig()
-
-        for (appWidgetId in appWidgetIds) {
-            updateAppWidget(context, appWidgetManager, appWidgetId, config)
-        }
+        updateWidgetsWithSharedBitmap(context, appWidgetManager, appWidgetIds, config)
     }
 
     companion object {
@@ -32,37 +30,67 @@ class QuickEntryWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int,
             config: WidgetConfig
         ) {
-            val views = RemoteViews(context.packageName, R.layout.widget_floating_quick_entry)
-
-            // Generate customized floating button bitmap based on user preferences
             val bitmap = createWidgetButtonBitmap(config)
-            views.setImageViewBitmap(R.id.widget_button_image, bitmap)
-
-            // Setup intent to launch QuickEntryActivity directly without opening the full app
-            val intent = Intent(context, QuickEntryActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("LAUNCH_SOURCE", "HOME_SCREEN_WIDGET")
+            try {
+                updateAppWidgetWithBitmap(context, appWidgetManager, appWidgetId, bitmap)
+            } finally {
+                if (!bitmap.isRecycled) {
+                    bitmap.recycle()
+                }
             }
-            val pendingIntent = PendingIntent.getActivity(
-                context,
-                0,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widget_container, pendingIntent)
-
-            appWidgetManager.updateAppWidget(appWidgetId, views)
         }
 
         fun updateAllWidgets(context: Context) {
             val appWidgetManager = AppWidgetManager.getInstance(context) ?: return
             val thisWidget = ComponentName(context, QuickEntryWidgetProvider::class.java)
             val appWidgetIds = appWidgetManager.getAppWidgetIds(thisWidget)
+            if (appWidgetIds.isEmpty()) return
             val config = WidgetPreferences(context).loadConfig()
+            updateWidgetsWithSharedBitmap(context, appWidgetManager, appWidgetIds, config)
+        }
 
-            for (appWidgetId in appWidgetIds) {
-                updateAppWidget(context, appWidgetManager, appWidgetId, config)
+        private fun updateWidgetsWithSharedBitmap(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetIds: IntArray,
+            config: WidgetConfig
+        ) {
+            val bitmap = createWidgetButtonBitmap(config)
+            try {
+                for (appWidgetId in appWidgetIds) {
+                    updateAppWidgetWithBitmap(context, appWidgetManager, appWidgetId, bitmap)
+                }
+            } finally {
+                if (!bitmap.isRecycled) {
+                    bitmap.recycle()
+                }
             }
+        }
+
+        private fun updateAppWidgetWithBitmap(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetId: Int,
+            bitmap: Bitmap
+        ) {
+            val views = RemoteViews(context.packageName, R.layout.widget_floating_quick_entry)
+            views.setImageViewBitmap(R.id.widget_button_image, bitmap)
+
+            // Setup intent to launch QuickEntryActivity directly without opening the full app
+            val intent = Intent(context, QuickEntryActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("LAUNCH_SOURCE", "HOME_SCREEN_WIDGET")
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                appWidgetId,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.widget_container, pendingIntent)
+
+            appWidgetManager.updateAppWidget(appWidgetId, views)
         }
 
         private fun computeContrastingInk(baseColor: Int, bgAlpha: Int): Int {

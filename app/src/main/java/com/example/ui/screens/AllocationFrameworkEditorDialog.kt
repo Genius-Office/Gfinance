@@ -145,6 +145,7 @@ fun AllocationFrameworkEditorDialog(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.92f)
+                .imePadding()
                 .testTag("framework_editor_dialog"),
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
@@ -361,13 +362,13 @@ fun AllocationFrameworkEditorDialog(
                                                 segments.removeAt(index)
                                                 errorMessage = null
                                             },
-                                            modifier = Modifier.size(28.dp)
+                                            modifier = Modifier.size(40.dp)
                                         ) {
                                             Icon(
                                                 Icons.Default.DeleteOutline,
                                                 contentDescription = "Remove Segment",
                                                 tint = ExpenseRed,
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier.size(20.dp)
                                             )
                                         }
                                     }
@@ -392,14 +393,20 @@ fun AllocationFrameworkEditorDialog(
 
                                     OutlinedTextField(
                                         value = seg.percentageStr,
-                                        onValueChange = {
-                                            // Allow numbers and decimal points
-                                            val filtered = it.filter { char -> char.isDigit() || char == '.' }
-                                            segments[index] = seg.copy(percentageStr = filtered)
+                                        onValueChange = { raw ->
+                                            val digitsAndDots = raw.filter { char -> char.isDigit() || char == '.' }
+                                            val firstDot = digitsAndDots.indexOf('.')
+                                            val sanitized = if (firstDot >= 0) {
+                                                digitsAndDots.substring(0, firstDot + 1) +
+                                                    digitsAndDots.substring(firstDot + 1).replace(".", "")
+                                            } else {
+                                                digitsAndDots
+                                            }
+                                            segments[index] = seg.copy(percentageStr = sanitized)
                                             errorMessage = null
                                         },
-                                        label = { Text("Share (%)") },
-                                        trailingIcon = { Text("%", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                        label = { Text("Share") },
+                                        suffix = { Text("%", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         modifier = Modifier.weight(1.2f)

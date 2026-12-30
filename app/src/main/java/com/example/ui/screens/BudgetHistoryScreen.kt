@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -30,11 +31,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.BudgetEntity
+import com.example.data.local.TransactionEntity
 import com.example.domain.BudgetEvaluator
 import com.example.domain.BudgetHistoryItem
 import com.example.domain.CurrencyService
@@ -73,6 +78,7 @@ fun BudgetHistoryScreen(
     var selectedTimeFrameMonths by remember { mutableIntStateOf(6) } // 3, 6, 12
     var showEditLimitDialog by remember { mutableStateOf(false) }
     var selectedMonthForTransactions by remember { mutableStateOf<String?>(null) }
+    var selectedTxForDetail by remember { mutableStateOf<TransactionEntity?>(null) }
     val entryDateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US) }
 
     // Multi-month history for this category & subcategory
@@ -129,7 +135,9 @@ fun BudgetHistoryScreen(
                                 "${currentBudget.category} Budget",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Historical Trend & Monthly Evaluation",
@@ -528,7 +536,9 @@ fun BudgetHistoryScreen(
                 } else {
                     items(selectedMonthTransactions, key = { it.id }) { tx ->
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedTxForDetail = tx },
                             shape = RoundedCornerShape(10.dp),
                             colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
                             border = BorderStroke(1.dp, Color(0xFF334155))
@@ -538,23 +548,40 @@ fun BudgetHistoryScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(tx.title, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = PureWhite)
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        text = tx.title,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp,
+                                        color = PureWhite,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = "${tx.category}${if (tx.subcategory.isNotBlank()) " • ${tx.subcategory}" else ""} • ${entryDateFormat.format(Date(tx.dateMillis))}",
                                         fontSize = 11.sp,
-                                        color = SlateGrey400
+                                        color = SlateGrey400,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     if (tx.notes.isNotBlank()) {
-                                        Text(tx.notes, fontSize = 10.5.sp, color = SlateGrey400)
+                                        Text(
+                                            text = tx.notes,
+                                            fontSize = 10.5.sp,
+                                            color = SlateGrey400,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                                 Text(
                                     text = "-${CurrencyService.formatDisplayAmount(tx.amount, tx.currency)}",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
-                                    color = ExpenseRed
+                                    color = ExpenseRed,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -632,9 +659,53 @@ fun BudgetHistoryScreen(
         }
     }
 
+    // Transaction Detail Dialog when tapping a drill-down row
+    selectedTxForDetail?.let { tx ->
+        AlertDialog(
+            onDismissRequest = { selectedTxForDetail = null },
+            title = {
+                Text(
+                    text = tx.title.ifBlank { tx.category },
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "-${CurrencyService.format(tx.amount, tx.currency)}",
+                        fontWeight = FontWeight.Bold,
+                        color = ExpenseRed,
+                        fontSize = 16.sp
+                    )
+                    HorizontalDivider()
+                    Text("Category: ${tx.category}${if (tx.subcategory.isNotBlank()) " • ${tx.subcategory}" else ""}", fontSize = 13.sp)
+                    Text("Date: ${entryDateFormat.format(Date(tx.dateMillis))}", fontSize = 13.sp)
+                    if (tx.notes.isNotBlank()) {
+                        Text("Notes: ${tx.notes}", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedTxForDetail = null }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
     // Edit Budget Limit Dialog
     if (showEditLimitDialog) {
-        var newLimitStr by remember { mutableStateOf(currentLimit.toInt().toString()) }
+        var newLimitStr by remember {
+            mutableStateOf(
+                if (currentLimit % 1.0 == 0.0) {
+                    String.format(Locale.US, "%.0f", currentLimit)
+                } else {
+                    String.format(Locale.US, "%.2f", currentLimit).trimEnd('0').trimEnd('.')
+                }
+            )
+        }
         var newThreshold by remember { mutableIntStateOf(currentBudget.alertThresholdPercent) }
 
         AlertDialog(
@@ -654,9 +725,16 @@ fun BudgetHistoryScreen(
                     )
                     OutlinedTextField(
                         value = newLimitStr,
-                        onValueChange = { newLimitStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        onValueChange = { raw ->
+                            val filtered = raw.filter { ch -> ch.isDigit() || ch == '.' }
+                            val dotIdx = filtered.indexOf('.')
+                            newLimitStr = if (dotIdx >= 0) {
+                                filtered.substring(0, dotIdx + 1) + filtered.substring(dotIdx + 1).replace(".", "")
+                            } else filtered
+                        },
                         label = { Text("Monthly Limit ($baseCurrency)") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text("Warning Threshold: $newThreshold%", style = MaterialTheme.typography.labelSmall)
@@ -709,6 +787,7 @@ fun ProperBudgetBarChart(
 ) {
     if (history.isEmpty()) return
 
+    val density = LocalDensity.current
     val animationsEnabled = LocalAnimationsEnabled.current
     var hasEntered by remember(history.size) { mutableStateOf(!animationsEnabled) }
     LaunchedEffect(history) {
@@ -723,13 +802,53 @@ fun ProperBudgetBarChart(
     val latestHistory by rememberUpdatedState(history)
     val latestOnSelectMonth by rememberUpdatedState(onSelectMonth)
 
+    val isDenseMode = history.size > 6
+    val labelPaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.parseColor("#94A3B8")
+            textSize = with(density) { 8.5.sp.toPx() }
+            textAlign = android.graphics.Paint.Align.RIGHT
+            isAntiAlias = true
+        }
+    }
+    val valuePaint = remember(density, isDenseMode) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            textSize = with(density) { (if (isDenseMode) 7.5.sp else 9.sp).toPx() }
+            textAlign = android.graphics.Paint.Align.CENTER
+            isFakeBoldText = true
+            isAntiAlias = true
+        }
+    }
+    val monthLabelPaint = remember(density, isDenseMode) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.parseColor("#CBD5E1")
+            textSize = with(density) { (if (isDenseMode) 8.sp else 10.sp).toPx() }
+            textAlign = android.graphics.Paint.Align.CENTER
+            isAntiAlias = true
+        }
+    }
+
+    fun formatCompactAmount(value: Double): String {
+        val absVal = kotlin.math.abs(value)
+        return when {
+            absVal >= 1_000_000.0 -> String.format(Locale.US, "%.1fM", value / 1_000_000.0)
+            absVal >= 1_000.0 -> {
+                val k = value / 1_000.0
+                if (absVal >= 10_000.0 || k % 1.0 == 0.0) "${k.toInt()}k"
+                else String.format(Locale.US, "%.1fk", k)
+            }
+            else -> "${value.toInt()}"
+        }
+    }
+
     Canvas(
         modifier = modifier.pointerInput(history.size) {
             detectTapGestures { offset ->
                 val list = latestHistory
                 if (list.isEmpty()) return@detectTapGestures
-                val paddingLeftPx = 36.dp.toPx()
-                val paddingRightPx = 16.dp.toPx()
+                val paddingLeftPx = 40.dp.toPx()
+                val paddingRightPx = 12.dp.toPx()
                 val chartWidth = (size.width - paddingLeftPx - paddingRightPx).coerceAtLeast(1f)
                 val slotWidth = chartWidth / list.size
                 val relativeX = offset.x - paddingLeftPx
@@ -743,8 +862,8 @@ fun ProperBudgetBarChart(
         val maxVal = history.maxOfOrNull { maxOf(it.limit, it.spent) }?.coerceAtLeast(100.0) ?: 100.0
         val ceilVal = (maxVal * 1.15).coerceAtLeast(100.0)
 
-        val paddingLeft = 36.dp.toPx()
-        val paddingRight = 16.dp.toPx()
+        val paddingLeft = 40.dp.toPx()
+        val paddingRight = 12.dp.toPx()
         val paddingTop = 20.dp.toPx()
         val paddingBottom = 32.dp.toPx()
 
@@ -753,15 +872,10 @@ fun ProperBudgetBarChart(
 
         val count = history.size
         val slotWidth = chartWidth / count
-        val barWidth = (slotWidth * 0.42f).coerceIn(8.dp.toPx(), 28.dp.toPx())
+        val barWidth = (slotWidth * 0.48f).coerceIn(8.dp.toPx(), 28.dp.toPx())
 
         // Grid lines (0%, 50%, 100% of max)
         val gridLevels = listOf(0f, 0.5f, 1.0f)
-        val labelPaint = android.graphics.Paint().apply {
-            color = android.graphics.Color.parseColor("#94A3B8")
-            textSize = 9.sp.toPx()
-            textAlign = android.graphics.Paint.Align.RIGHT
-        }
 
         gridLevels.forEach { ratio ->
             val y = paddingTop + chartHeight * (1f - ratio)
@@ -773,27 +887,13 @@ fun ProperBudgetBarChart(
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
             )
 
-            val amountLabel = "${(ceilVal * ratio).toInt()}"
+            val amountLabel = formatCompactAmount(ceilVal * ratio)
             drawContext.canvas.nativeCanvas.drawText(
                 amountLabel,
                 paddingLeft - 4.dp.toPx(),
                 y + 3.dp.toPx(),
                 labelPaint
             )
-        }
-
-        // Draw bars and limit markers
-        val textPaint = android.graphics.Paint().apply {
-            color = android.graphics.Color.WHITE
-            textSize = 9.5.sp.toPx()
-            textAlign = android.graphics.Paint.Align.CENTER
-            isFakeBoldText = true
-        }
-
-        val monthLabelPaint = android.graphics.Paint().apply {
-            color = android.graphics.Color.parseColor("#CBD5E1")
-            textSize = 10.sp.toPx()
-            textAlign = android.graphics.Paint.Align.CENTER
         }
 
         history.forEachIndexed { idx, item ->
@@ -841,17 +941,22 @@ fun ProperBudgetBarChart(
                 cap = androidx.compose.ui.graphics.StrokeCap.Round
             )
 
-            // Spent value text above bar
-            val spentText = "${item.spent.toInt()}"
-            drawContext.canvas.nativeCanvas.drawText(
-                spentText,
-                slotCenter,
-                (barTop - 4.dp.toPx()).coerceAtLeast(paddingTop + 10.dp.toPx()),
-                textPaint
-            )
+            // Abbreviated spent value text above bar (never collides in 1Y mode)
+            if (!isDenseMode || isSelected || item.spent > 0.0) {
+                val spentText = formatCompactAmount(item.spent)
+                if (!isDenseMode || isSelected || idx % 2 == 0) {
+                    drawContext.canvas.nativeCanvas.drawText(
+                        spentText,
+                        slotCenter,
+                        (barTop - 4.dp.toPx()).coerceAtLeast(paddingTop + 10.dp.toPx()),
+                        valuePaint
+                    )
+                }
+            }
 
             // Month Label at bottom
-            val shortMonth = item.monthName.substringBefore(" ")
+            val rawMonth = item.monthName.substringBefore(" ")
+            val shortMonth = if (isDenseMode) rawMonth.take(1) else rawMonth.take(3)
             drawContext.canvas.nativeCanvas.drawText(
                 shortMonth,
                 slotCenter,

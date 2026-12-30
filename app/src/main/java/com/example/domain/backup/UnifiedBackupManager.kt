@@ -9,6 +9,7 @@ import com.example.domain.backup.export.CustomFileExporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,21 +26,36 @@ import java.util.Locale
  * Implements:
  * App Data -> Backup Engine -> Backup Package -> Local Storage / Encrypted Google Drive (OAuth 2.0 PKCE)
  */
-class UnifiedBackupManager(private val context: Context) {
+class UnifiedBackupManager @JvmOverloads constructor(
+    context: Context,
+    autoRefreshOnInit: Boolean = true
+) {
 
     companion object {
         private const val KEY_BACKUP_PASSPHRASE = "zero_knowledge_backup_passphrase"
+
+        @Volatile
+        private var INSTANCE: UnifiedBackupManager? = null
+
+        fun getInstance(context: Context): UnifiedBackupManager {
+            val appCtx = context.applicationContext ?: context
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: UnifiedBackupManager(appCtx).also { INSTANCE = it }
+            }
+        }
     }
 
+    private val appContext: Context = context.applicationContext ?: context
+
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("unified_backup_system_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("unified_backup_system_prefs", Context.MODE_PRIVATE)
 
     private val managerScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
-    val authManager = GoogleDriveAuthManager(context)
-    val localProvider = LocalBackupStorageProvider(context)
-    val driveProvider = GoogleDriveBackupStorageProvider(context, authManager)
-    val customFileExporter = CustomFileExporter(context.contentResolver)
+    val authManager = GoogleDriveAuthManager(appContext)
+    val localProvider = LocalBackupStorageProvider(appContext)
+    val driveProvider = GoogleDriveBackupStorageProvider(appContext, authManager)
+    val customFileExporter = CustomFileExporter(appContext.contentResolver)
 
     private val _config = MutableStateFlow(loadConfig())
     val config: StateFlow<BackupSystemConfig> = _config.asStateFlow()
@@ -64,12 +80,26 @@ class UnifiedBackupManager(private val context: Context) {
 
     init {
         localProvider.maxRetentionCount = _config.value.maxRetentionCount
-        refreshBackups()
-        if (authManager.isAuthorized()) {
-            managerScope.launch {
-                discoverCloudBackups()
+        if (autoRefreshOnInit) {
+            refreshBackups()
+            if (authManager.isAuthorized()) {
+                managerScope.launch {
+                    discoverCloudBackups()
+                }
             }
         }
+    }
+
+    fun close() {
+        managerScope.cancel()
+    }
+
+    fun reloadConfig(): BackupSystemConfig {
+        val cfg = loadConfig()
+        localProvider.maxRetentionCount = cfg.maxRetentionCount
+        _isCloudAuthorized.value = authManager.isAuthorized()
+        _config.value = cfg
+        return cfg
     }
 
     fun loadConfig(): BackupSystemConfig {
@@ -145,9 +175,9 @@ class UnifiedBackupManager(private val context: Context) {
         _config.value = updated
 
         if (updated.isAutoBackupEnabled) {
-            BackupSyncScheduler.schedulePeriodicBackup(context, updated.autoFrequency)
+            BackupSyncScheduler.schedulePeriodicBackup(appContext, updated.autoFrequency)
         } else {
-            BackupSyncScheduler.cancelScheduledBackups(context)
+            BackupSyncScheduler.cancelScheduledBackups(appContext)
         }
     }
 
@@ -163,7 +193,7 @@ class UnifiedBackupManager(private val context: Context) {
                     .putString("backup_google_email", email)
                     .putBoolean("backup_google_connected", true)
                     .apply()
-                context.getSharedPreferences("google_drive_backup_prefs", Context.MODE_PRIVATE)
+                appContext.getSharedPreferences("google_drive_backup_prefs", Context.MODE_PRIVATE)
                     .edit()
                     .putString("gdrive_user_email", email)
                     .putBoolean("gdrive_account_connected", true)
@@ -224,7 +254,7 @@ class UnifiedBackupManager(private val context: Context) {
             .putBoolean("backup_google_connected", authManager.isAuthorized() && trimmed.isNotBlank())
             .apply()
 
-        context.getSharedPreferences("google_drive_backup_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("google_drive_backup_prefs", Context.MODE_PRIVATE)
             .edit()
             .putString("gdrive_user_email", trimmed)
             .putBoolean("gdrive_account_connected", authManager.isAuthorized() && trimmed.isNotBlank())
@@ -246,7 +276,7 @@ class UnifiedBackupManager(private val context: Context) {
             .putBoolean("backup_google_connected", false)
             .apply()
 
-        context.getSharedPreferences("google_drive_backup_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("google_drive_backup_prefs", Context.MODE_PRIVATE)
             .edit()
             .putString("gdrive_user_email", "")
             .putBoolean("gdrive_account_connected", false)
@@ -475,7 +505,7 @@ class UnifiedBackupManager(private val context: Context) {
     fun validateBackupFile(uri: Uri, passphrase: String? = null): BackupValidationResult {
         val email = authManager.getConnectedEmail().ifBlank { _config.value.googleAccountEmail }
         return BackupEngine.validateBackupFile(
-            context = context,
+            context = appContext,
             uri = uri,
             accountEmail = email,
             passphrase = passphrase ?: getBackupPassphrase()

@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.AppMode
@@ -122,7 +123,10 @@ fun AppModeDetailView(
                         Text(
                             text = "Tap any card below to switch modes instantly",
                             fontSize = 12.sp,
-                            color = SlateGrey300
+                            color = SlateGrey300,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
                         Surface(
                             shape = RoundedCornerShape(6.dp),

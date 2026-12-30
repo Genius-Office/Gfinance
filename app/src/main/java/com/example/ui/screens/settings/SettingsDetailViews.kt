@@ -65,13 +65,13 @@ fun DefaultBaseCurrencyDetailView(
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Currency Selection", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                text = { Text("Currencies", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.Paid, contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Live Converter Calculator", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                text = { Text("Converter", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
         }
@@ -244,7 +244,7 @@ fun DefaultBaseCurrencyDetailView(
                                 }
                             }
 
-                            val inputNum = calcAmountInput.toDoubleOrNull() ?: 0.0
+                            val inputNum = calcAmountInput.replace(",", "").trim().toDoubleOrNull() ?: 0.0
                             val converted = CurrencyService.convert(inputNum, calcSourceCurrency, baseCurrency)
 
                             Surface(
@@ -873,7 +873,7 @@ fun AllocationFrameworkDetailView(
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Structure & Subdivisions", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                text = { Text("Subdivisions", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.AccountTree, contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
         }
@@ -1241,6 +1241,7 @@ fun CategoriesSubcategoriesDetailView(
     customCategories: List<CustomCategoryEntity>,
     onAddCategory: () -> Unit,
     onEditCategory: (CustomCategoryEntity) -> Unit,
+    onUpdateCustomCategory: (CustomCategoryEntity) -> Unit = onEditCategory,
     onAddSubcategoryToCustom: (CustomCategoryEntity, String) -> Unit,
     onAddSubcategoryToStandard: (String, String) -> Unit,
     onMoveCategory: ((isExpense: Boolean, categoryName: String, moveUp: Boolean, currentOrder: List<String>) -> List<String>)? = null,
@@ -1278,7 +1279,8 @@ fun CategoriesSubcategoriesDetailView(
         customCategories.filter { it.type.equals("EXPENSE", ignoreCase = true) && !CategoryRegistry.expenseCategories.containsKey(it.name) }.forEach { customCat ->
             val subs = customCat.subcategoriesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
             val orderedSubs = CategoryRegistry.getOrderedSubcategories(customCat.name, context)
-            map[customCat.name] = if (orderedSubs.isNotEmpty() && orderedSubs != listOf("General")) orderedSubs else if (subs.isNotEmpty()) subs else listOf("General")
+            val merged = (orderedSubs.filter { s -> subs.any { it.equals(s, ignoreCase = true) } } + subs).distinct()
+            map[customCat.name] = if (merged.isNotEmpty()) merged else listOf("General")
         }
         map
     }
@@ -1300,7 +1302,8 @@ fun CategoriesSubcategoriesDetailView(
         customCategories.filter { it.type.equals("INCOME", ignoreCase = true) && !CategoryRegistry.incomeCategories.containsKey(it.name) }.forEach { customCat ->
             val subs = customCat.subcategoriesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
             val orderedSubs = CategoryRegistry.getOrderedSubcategories(customCat.name, context)
-            map[customCat.name] = if (orderedSubs.isNotEmpty() && orderedSubs != listOf("General")) orderedSubs else if (subs.isNotEmpty()) subs else listOf("General")
+            val merged = (orderedSubs.filter { s -> subs.any { it.equals(s, ignoreCase = true) } } + subs).distinct()
+            map[customCat.name] = if (merged.isNotEmpty()) merged else listOf("General")
         }
         map
     }
@@ -1318,12 +1321,12 @@ fun CategoriesSubcategoriesDetailView(
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Expense Categories", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
+                text = { Text("Expense", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Income Categories", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
+                text = { Text("Income", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
             )
             Tab(
                 selected = selectedTab == 2,
@@ -1351,7 +1354,10 @@ fun CategoriesSubcategoriesDetailView(
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 6.dp)
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (selectedTab == 0 || selectedTab == 1) {
@@ -1833,7 +1839,7 @@ fun CategoriesSubcategoriesDetailView(
                                                 val customCat = customCategories.firstOrNull { it.name.equals(targetCat, ignoreCase = true) }
                                                 val updatedSubs = onMoveSubcategory?.invoke(targetCat, subName, true, currentSubs) ?: currentSubs
                                                 if (customCat != null) {
-                                                    onEditCategory(customCat.copy(subcategoriesCsv = updatedSubs.joinToString(", ")))
+                                                    onUpdateCustomCategory(customCat.copy(subcategoriesCsv = updatedSubs.joinToString(", ")))
                                                 }
                                                 refreshOrderTrigger++
                                             },
@@ -1851,7 +1857,7 @@ fun CategoriesSubcategoriesDetailView(
                                                 val customCat = customCategories.firstOrNull { it.name.equals(targetCat, ignoreCase = true) }
                                                 val updatedSubs = onMoveSubcategory?.invoke(targetCat, subName, false, currentSubs) ?: currentSubs
                                                 if (customCat != null) {
-                                                    onEditCategory(customCat.copy(subcategoriesCsv = updatedSubs.joinToString(", ")))
+                                                    onUpdateCustomCategory(customCat.copy(subcategoriesCsv = updatedSubs.joinToString(", ")))
                                                 }
                                                 refreshOrderTrigger++
                                             },
@@ -2126,7 +2132,7 @@ fun TransferRatesGuideAiDetailView(
                                 }
 
                                 val activeG = transferRateGuides.find { it.id == selectedGuideForCalc } ?: transferRateGuides.first()
-                                val amt = calcTransferAmount.toDoubleOrNull() ?: 0.0
+                                val amt = calcTransferAmount.replace(",", "").trim().toDoubleOrNull() ?: 0.0
                                 val fee = if (activeG.percentageRate > 0) amt * (activeG.percentageRate / 100.0) else activeG.defaultFee
                                 val totalRequired = amt + fee
 

@@ -40,9 +40,13 @@ object EncryptedBackupService {
         random.nextBytes(iv)
 
         val keySpec = PBEKeySpec(password.toCharArray(), salt, ITERATIONS, KEY_LENGTH_BITS)
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val secretKeyBytes = factory.generateSecret(keySpec).encoded
-        val secretKey = SecretKeySpec(secretKeyBytes, "AES")
+        val secretKey = try {
+            val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            val secretKeyBytes = factory.generateSecret(keySpec).encoded
+            SecretKeySpec(secretKeyBytes, "AES")
+        } finally {
+            keySpec.clearPassword()
+        }
 
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         val gcmSpec = GCMParameterSpec(TAG_LENGTH_BITS, iv)
@@ -80,9 +84,13 @@ object EncryptedBackupService {
             val cipherText = Base64.decode(parts[2], Base64.NO_WRAP)
 
             val keySpec = PBEKeySpec(password.toCharArray(), salt, ITERATIONS, KEY_LENGTH_BITS)
-            val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-            val secretKeyBytes = factory.generateSecret(keySpec).encoded
-            val secretKey = SecretKeySpec(secretKeyBytes, "AES")
+            val secretKey = try {
+                val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                val secretKeyBytes = factory.generateSecret(keySpec).encoded
+                SecretKeySpec(secretKeyBytes, "AES")
+            } finally {
+                keySpec.clearPassword()
+            }
 
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             val gcmSpec = GCMParameterSpec(TAG_LENGTH_BITS, iv)

@@ -53,10 +53,15 @@ fun AutoEntriesSmsSensorDetailView(
     val accounts by viewModel.accounts.collectAsState()
     val transactions by viewModel.transactions.collectAsState()
 
-    val autoTransactions = remember(transactions) {
-        transactions.filter { it.isAutoParsed }.take(10)
+    val allAutoTransactions = remember(transactions) {
+        transactions.filter { it.isAutoParsed }
     }
+    val autoTransactions = remember(allAutoTransactions) {
+        allAutoTransactions.take(10)
+    }
+    val autoDateFormatter = remember { SimpleDateFormat("MMM dd, HH:mm", Locale.US) }
 
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var hasSmsPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -64,6 +69,19 @@ fun AutoEntriesSmsSensorDetailView(
                 Manifest.permission.RECEIVE_SMS
             ) == PackageManager.PERMISSION_GRANTED
         )
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                hasSmsPermission = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECEIVE_SMS
+                ) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -1263,7 +1281,7 @@ fun AutoEntriesSmsSensorDetailView(
                 }
             }
         } else {
-            items(autoTransactions) { tx ->
+            items(autoTransactions, key = { it.id }) { tx ->
                 Card(
                     colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                     shape = RoundedCornerShape(14.dp),
@@ -1277,7 +1295,7 @@ fun AutoEntriesSmsSensorDetailView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
                                     text = tx.title,
@@ -1285,7 +1303,8 @@ fun AutoEntriesSmsSensorDetailView(
                                     fontSize = 14.sp,
                                     color = colorScheme.onSurface,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(4.dp),
@@ -1306,23 +1325,41 @@ fun AutoEntriesSmsSensorDetailView(
                                 Text(
                                     text = tx.category,
                                     fontSize = 11.5.sp,
-                                    color = colorScheme.onSurfaceVariant
+                                    color = colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 Text("•", fontSize = 11.5.sp, color = colorScheme.onSurfaceVariant)
                                 Text(
-                                    text = SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()).format(Date(tx.dateMillis)),
+                                    text = autoDateFormatter.format(Date(tx.dateMillis)),
                                     fontSize = 11.5.sp,
-                                    color = colorScheme.onSurfaceVariant
+                                    color = colorScheme.onSurfaceVariant,
+                                    maxLines = 1
                                 )
                             }
                         }
 
+                        val txTypeUpper = tx.type.uppercase(Locale.ROOT)
+                        val amountPrefix = when (txTypeUpper) {
+                            "EXPENSE" -> "- "
+                            "TRANSFER" -> "↔ "
+                            else -> "+ "
+                        }
+                        val amountColor = when (txTypeUpper) {
+                            "EXPENSE" -> financeColors.expense
+                            "TRANSFER" -> financeColors.income
+                            else -> financeColors.positive
+                        }
+
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = (if (tx.type == "EXPENSE") "- " else "+ ") + CurrencyService.formatDisplayAmount(tx.amount, tx.currency),
+                                text = amountPrefix + CurrencyService.formatDisplayAmount(tx.amount, tx.currency),
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 14.5.sp,
-                                color = if (tx.type == "EXPENSE") financeColors.expense else financeColors.positive
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                color = amountColor
                             )
 
                             Surface(

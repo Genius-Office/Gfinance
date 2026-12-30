@@ -3,6 +3,7 @@ package com.example.domain.backup
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -20,26 +21,40 @@ import java.util.Locale
  * payloads in RAM during [listBackups].
  */
 class LocalBackupStorageProvider(
-    private val context: Context,
+    context: Context,
     var maxRetentionCount: Int = DEFAULT_MAX_RETENTION
 ) : BackupStorageProvider {
 
     companion object {
         const val DEFAULT_MAX_RETENTION = 10
         private const val LATEST_MARKER_NAME = "GFinance_Local_Latest.json"
+        private const val META_SUFFIX = ".meta.json"
     }
+
+    private val appContext: Context = context.applicationContext ?: context
 
     override val destination: BackupDestination = BackupDestination.LOCAL
 
     private val localBackupDir: File by lazy {
-        File(context.filesDir, "local_backups").apply {
+        File(appContext.filesDir, "local_backups").apply {
             if (!exists()) mkdirs()
         }
     }
 
     private val safetyBackupDir: File by lazy {
-        File(context.filesDir, "safety_backups").apply {
+        File(appContext.filesDir, "safety_backups").apply {
             if (!exists()) mkdirs()
+        }
+    }
+
+    /**
+     * Fast directory count of local backup files without reading or parsing file payloads.
+     */
+    fun countBackupFilesFast(): Int {
+        return try {
+            localBackupDir.walkTopDown().count { isBackupFile(it) }
+        } catch (_: Exception) {
+            0
         }
     }
 
@@ -56,8 +71,11 @@ class LocalBackupStorageProvider(
                 localBackupDir
             }
 
+            val validation = BackupEngine.validateBackupJson(backupPackageJson)
+
             val file = File(targetFolder, fileName)
             writeTextAtomically(file, backupPackageJson)
+            writeSidecarMeta(file, validation)
 
             // Keep canonical latest snapshot atomically inside internal storage
             val latestMarker = File(localBackupDir, LATEST_MARKER_NAME)
@@ -66,8 +84,6 @@ class LocalBackupStorageProvider(
             // Enforce retention pruning on every save
             val configuredMax = resolveRetentionLimit()
             pruneOldBackups(configuredMax)
-
-            val validation = BackupEngine.validateBackupJson(backupPackageJson)
 
             BackupOperationResult(
                 success = true,
@@ -93,13 +109,7 @@ class LocalBackupStorageProvider(
         val list = mutableListOf<File>()
 
         localBackupDir.walkTopDown().forEach { f ->
-            if (f.isFile &&
-                (f.extension.equals("json", ignoreCase = true) ||
-                    f.extension.equals("mmbak", ignoreCase = true) ||
-                    f.extension.equals("gfenc", ignoreCase = true)) &&
-                !f.name.contains("Latest", ignoreCase = true) &&
-                !f.name.contains(".tmp.")
-            ) {
+            if (isBackupFile(f)) {
                 list.add(f)
             }
         }
@@ -108,8 +118,10 @@ class LocalBackupStorageProvider(
         val dateFormat = SimpleDateFormat("MMM dd, yyyy 'at' hh:mm a", Locale.US)
 
         distinctFiles.mapIndexed { index, file ->
-            val validation = try {
-                BackupEngine.validateBackupJson(file.readText(Charsets.UTF_8))
+            val validation = readSidecarMeta(file) ?: try {
+                BackupEngine.validateBackupJson(file.readText(Charsets.UTF_8)).also { parsed ->
+                    writeSidecarMeta(file, parsed)
+                }
             } catch (_: Exception) {
                 BackupValidationResult(isValid = false)
             }
@@ -165,11 +177,13 @@ class LocalBackupStorageProvider(
             if (target.exists() && target.isFile) {
                 deleted = target.delete()
             }
+            deleteSidecarMeta(target)
 
             // Ensure no duplicate ghost copies with the same name remain anywhere under localBackupDir
             localBackupDir.walkTopDown().forEach { f ->
                 if (f.isFile && f.name == targetName && f.exists()) {
                     if (f.delete()) deleted = true
+                    deleteSidecarMeta(f)
                 }
             }
 
@@ -181,9 +195,7 @@ class LocalBackupStorageProvider(
             }
 
             // If no backups remain, remove the latest marker so no ghost snapshot lingers
-            val remaining = localBackupDir.walkTopDown().filter { f ->
-                f.isFile && !f.name.contains("Latest", ignoreCase = true) && !f.name.contains(".tmp.")
-            }.toList()
+            val remaining = localBackupDir.walkTopDown().filter { isBackupFile(it) }.toList()
             if (remaining.isEmpty()) {
                 File(localBackupDir, LATEST_MARKER_NAME).let { if (it.exists()) it.delete() }
             }
@@ -226,9 +238,73 @@ class LocalBackupStorageProvider(
         return count
     }
 
+    private fun isBackupFile(f: File): Boolean {
+        if (!f.isFile) return false
+        val name = f.name
+        if (name.endsWith(META_SUFFIX, ignoreCase = true)) return false
+        if (name.contains("Latest", ignoreCase = true) || name.contains(".tmp.")) return false
+        return f.extension.equals("json", ignoreCase = true) ||
+            f.extension.equals("mmbak", ignoreCase = true) ||
+            f.extension.equals("gfenc", ignoreCase = true)
+    }
+
+    private fun sidecarFileFor(backupFile: File): File =
+        File(backupFile.parentFile, "${backupFile.name}$META_SUFFIX")
+
+    private fun writeSidecarMeta(backupFile: File, validation: BackupValidationResult) {
+        try {
+            val meta = JSONObject().apply {
+                put("fileSizeBytes", backupFile.length())
+                put("timestamp", validation.timestamp)
+                put("formattedDate", validation.formattedDate)
+                put("baseCurrency", validation.baseCurrency)
+                put("appMode", validation.appMode)
+                put("isValid", validation.isValid)
+                put("integrityVerified", validation.integrityVerified)
+                put("checksum", validation.checksum)
+                put("backupVersion", validation.backupVersion)
+                put("appVersion", validation.appVersion)
+                put("counts", validation.counts.toJson())
+            }
+            writeTextAtomically(sidecarFileFor(backupFile), meta.toString())
+        } catch (_: Exception) {}
+    }
+
+    private fun readSidecarMeta(backupFile: File): BackupValidationResult? {
+        return try {
+            val metaFile = sidecarFileFor(backupFile)
+            if (!metaFile.exists() || !metaFile.isFile) return null
+            val obj = JSONObject(metaFile.readText(Charsets.UTF_8))
+            val recordedSize = obj.optLong("fileSizeBytes", -1L)
+            if (recordedSize >= 0L && recordedSize != backupFile.length()) return null
+            val countsObj = obj.optJSONObject("counts") ?: return null
+            BackupValidationResult(
+                isValid = obj.optBoolean("isValid", false),
+                backupVersion = obj.optInt("backupVersion", BackupEngine.CURRENT_BACKUP_VERSION),
+                appVersion = obj.optString("appVersion", "1.0.0"),
+                formattedDate = obj.optString("formattedDate", ""),
+                timestamp = obj.optLong("timestamp", backupFile.lastModified()),
+                baseCurrency = obj.optString("baseCurrency", "TZS"),
+                appMode = obj.optString("appMode", "LEARNER"),
+                counts = BackupDataCounts.fromJson(countsObj),
+                integrityVerified = obj.optBoolean("integrityVerified", false),
+                checksum = obj.optString("checksum", "")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun deleteSidecarMeta(backupFile: File) {
+        try {
+            val meta = sidecarFileFor(backupFile)
+            if (meta.exists()) meta.delete()
+        } catch (_: Exception) {}
+    }
+
     private fun resolveRetentionLimit(): Int {
         val prefLimit = try {
-            context.getSharedPreferences("unified_backup_system_prefs", Context.MODE_PRIVATE)
+            appContext.getSharedPreferences("unified_backup_system_prefs", Context.MODE_PRIVATE)
                 .getInt("backup_max_retention", maxRetentionCount)
         } catch (_: Exception) {
             maxRetentionCount
@@ -240,20 +316,14 @@ class LocalBackupStorageProvider(
         if (maxCount <= 0) return
         try {
             val allBackups = localBackupDir.walkTopDown()
-                .filter { f ->
-                    f.isFile &&
-                        (f.extension.equals("json", ignoreCase = true) ||
-                            f.extension.equals("mmbak", ignoreCase = true) ||
-                            f.extension.equals("gfenc", ignoreCase = true)) &&
-                        !f.name.contains("Latest", ignoreCase = true) &&
-                        !f.name.contains(".tmp.")
-                }
+                .filter { isBackupFile(it) }
                 .sortedByDescending { it.lastModified() }
                 .toList()
 
             if (allBackups.size > maxCount) {
                 allBackups.drop(maxCount).forEach { oldFile ->
                     oldFile.delete()
+                    deleteSidecarMeta(oldFile)
                 }
             }
         } catch (_: Exception) {}

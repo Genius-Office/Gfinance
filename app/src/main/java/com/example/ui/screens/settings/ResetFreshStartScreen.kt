@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +37,7 @@ import com.example.domain.security.AppLockManager
 import com.example.domain.security.BiometricStatus
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -71,8 +73,16 @@ fun ResetFreshStartScreen(
     val isLoadingInventory by viewModel.isResetInventoryLoading.collectAsState()
     val isCloudAuthorized by viewModel.isCloudAuthorized.collectAsState()
     val isAppLockEnabled by AppLockManager.isAppLockEnabledFlow.collectAsState()
+    val coroutineScope = rememberCoroutineScope()
 
-    var stage by remember { mutableStateOf(ResetWizardStage.SELECTION) }
+    var stageName by rememberSaveable { mutableStateOf(ResetWizardStage.SELECTION.name) }
+    val stage = remember(stageName) {
+        runCatching { ResetWizardStage.valueOf(stageName) }.getOrDefault(ResetWizardStage.SELECTION)
+    }
+    fun setStage(next: ResetWizardStage) {
+        stageName = next.name
+    }
+
     var showAuditHistoryDialog by remember { mutableStateOf(false) }
 
     // Confirmation stage state
@@ -81,6 +91,7 @@ fun ResetFreshStartScreen(
     var securityVerified by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
+    var isVerifyingPin by remember { mutableStateOf(false) }
 
     val colorScheme = MaterialTheme.colorScheme
     val financeColors = LocalFinanceColors.current
@@ -92,8 +103,8 @@ fun ResetFreshStartScreen(
     // Prevent leaving during atomic execution; handle internal stage back navigation
     BackHandler(enabled = stage != ResetWizardStage.SELECTION) {
         when (stage) {
-            ResetWizardStage.SUMMARY -> stage = ResetWizardStage.SELECTION
-            ResetWizardStage.CONFIRMATION -> stage = ResetWizardStage.SUMMARY
+            ResetWizardStage.SUMMARY -> setStage(ResetWizardStage.SELECTION)
+            ResetWizardStage.CONFIRMATION -> setStage(ResetWizardStage.SUMMARY)
             ResetWizardStage.EXECUTING -> { /* Atomic write in progress — block back navigation */ }
             ResetWizardStage.COMPLETED -> {
                 viewModel.clearResetFlowState()
@@ -129,7 +140,7 @@ fun ResetFreshStartScreen(
                     onOpenAuditHistory = { showAuditHistoryDialog = true },
                     onReviewSummary = {
                         viewModel.prepareResetPlan {
-                            stage = ResetWizardStage.SUMMARY
+                            setStage(ResetWizardStage.SUMMARY)
                         }
                     }
                 )
@@ -140,14 +151,14 @@ fun ResetFreshStartScreen(
                 if (plan != null) {
                     ResetSummaryReviewView(
                         plan = plan,
-                        onCancel = { stage = ResetWizardStage.SELECTION },
+                        onCancel = { setStage(ResetWizardStage.SELECTION) },
                         onContinueToConfirmation = {
                             acknowledgedConsequences = false
                             typedPhrase = ""
                             securityVerified = !isAppLockEnabled
                             pinInput = ""
                             pinError = null
-                            stage = ResetWizardStage.CONFIRMATION
+                            setStage(ResetWizardStage.CONFIRMATION)
                         }
                     )
                 } else {
@@ -176,15 +187,23 @@ fun ResetFreshStartScreen(
                             pinError = null
                         },
                         onVerifyPin = {
-                            if (AppLockManager.verifyPin(pinInput)) {
-                                securityVerified = true
-                                pinError = null
-                            } else {
-                                val rem = AppLockManager.getRemainingLockoutSeconds()
-                                pinError = if (rem > 0) {
-                                    "Too many attempts. Try again in ${rem}s."
-                                } else {
-                                    "Incorrect PIN. Please try again."
+                            if (isVerifyingPin) return@ResetConfirmationView
+                            isVerifyingPin = true
+                            coroutineScope.launch {
+                                try {
+                                    if (AppLockManager.verifyPinAsync(pinInput)) {
+                                        securityVerified = true
+                                        pinError = null
+                                    } else {
+                                        val rem = AppLockManager.getRemainingLockoutSeconds()
+                                        pinError = if (rem > 0) {
+                                            "Too many attempts. Try again in ${rem}s."
+                                        } else {
+                                            "Incorrect PIN. Please try again."
+                                        }
+                                    }
+                                } finally {
+                                    isVerifyingPin = false
                                 }
                             }
                         },
@@ -192,11 +211,11 @@ fun ResetFreshStartScreen(
                             securityVerified = true
                             pinError = null
                         },
-                        onBack = { stage = ResetWizardStage.SUMMARY },
+                        onBack = { setStage(ResetWizardStage.SUMMARY) },
                         onExecuteReset = {
-                            stage = ResetWizardStage.EXECUTING
+                            setStage(ResetWizardStage.EXECUTING)
                             viewModel.executeApprovedReset {
-                                stage = ResetWizardStage.COMPLETED
+                                setStage(ResetWizardStage.COMPLETED)
                             }
                         }
                     )
@@ -219,7 +238,7 @@ fun ResetFreshStartScreen(
                             onStartFreshToHome()
                         },
                         onRetryOrBack = {
-                            stage = ResetWizardStage.SELECTION
+                            setStage(ResetWizardStage.SELECTION)
                             viewModel.refreshResetWorkspace()
                         }
                     )

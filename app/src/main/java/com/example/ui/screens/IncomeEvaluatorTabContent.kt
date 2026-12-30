@@ -28,10 +28,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.AllocationGroupEntity
@@ -107,40 +110,78 @@ fun IncomeEvaluatorTabContent(
                         )
 
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "Income",
-                                    fontSize = 21.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = "Allocation",
-                                    fontSize = 21.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF00E599)
-                                )
-                                Text(
-                                    text = "Evaluator",
-                                    fontSize = 21.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
+                            Text(
+                                text = buildAnnotatedString {
+                                    withStyle(SpanStyle(color = Color.White)) { append("Income ") }
+                                    withStyle(SpanStyle(color = Color(0xFF00E599))) { append("Allocation ") }
+                                    withStyle(SpanStyle(color = Color.White)) { append("Evaluator") }
+                                },
+                                fontSize = 20.sp,
+                                lineHeight = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "Allocate your income wisely",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Normal,
-                                color = Color(0xFF8DA4B8)
+                                color = Color(0xFF8DA4B8),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Income source mode toggle chip (Tracked vs Manual Override)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable { onToggleManualOverride() }
+                                .testTag("evaluator_income_source_toggle"),
+                            shape = RoundedCornerShape(20.dp),
+                            color = if (useManualAmountOverride) Color(0xFF0A2238) else Color(0xFF00E599).copy(alpha = 0.18f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (useManualAmountOverride) Color(0xFF334155) else Color(0xFF00E599)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (useManualAmountOverride) Icons.Default.Edit else Icons.Default.AutoGraph,
+                                    contentDescription = null,
+                                    tint = Color(0xFF00E599),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (useManualAmountOverride) {
+                                        "Manual Override • Tap for Tracked ($currencySymbol${String.format(Locale.US, "%,.0f", accumulatedIncome)})"
+                                    } else {
+                                        "Using Tracked Income ($currencySymbol${String.format(Locale.US, "%,.0f", accumulatedIncome)})"
+                                    },
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     // Input Field (Rounded Pill matching guide image)
                     Surface(
@@ -176,14 +217,21 @@ fun IncomeEvaluatorTabContent(
                                 BasicTextField(
                                     value = manualIncomeInput,
                                     onValueChange = { newVal ->
-                                        val filtered = newVal.filter { it.isDigit() || it == '.' }
+                                        val digitsAndDots = newVal.filter { it.isDigit() || it == '.' }
+                                        val firstDot = digitsAndDots.indexOf('.')
+                                        val filtered = if (firstDot >= 0) {
+                                            digitsAndDots.substring(0, firstDot + 1) +
+                                                digitsAndDots.substring(firstDot + 1).replace(".", "")
+                                        } else {
+                                            digitsAndDots
+                                        }
                                         onManualIncomeInputChange(filtered)
                                         filtered.toDoubleOrNull()?.let { amt ->
                                             viewModel.setIncomeEvaluatorAmount(amt, isUserManual = true)
                                         }
                                     },
                                     singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     textStyle = TextStyle(
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold,
@@ -216,17 +264,36 @@ fun IncomeEvaluatorTabContent(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Row of 3 Quick Add Buttons: "+ 5,000", "+ 10,000", "+ 50,000"
+                    // Row of 3 Quick Add Buttons scaled to active currency
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val quickAddAmounts = listOf(5000.0 to "5,000", 10000.0 to "10,000", 50000.0 to "50,000")
+                        val trimmedSym = currencySymbol.trim().uppercase(Locale.US)
+                        val quickAddAmounts = remember(trimmedSym) {
+                            when {
+                                trimmedSym in setOf("TZS", "TSH", "UGX", "USH", "RWF", "KRW", "NGN") -> listOf(
+                                    5000.0 to "5,000",
+                                    10000.0 to "10,000",
+                                    50000.0 to "50,000"
+                                )
+                                trimmedSym in setOf("KES", "KSH", "JPY", "¥", "INR", "₹", "ZAR", "R") -> listOf(
+                                    500.0 to "500",
+                                    1000.0 to "1,000",
+                                    5000.0 to "5,000"
+                                )
+                                else -> listOf(
+                                    100.0 to "100",
+                                    500.0 to "500",
+                                    1000.0 to "1,000"
+                                )
+                            }
+                        }
                         quickAddAmounts.forEach { (amt, label) ->
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .height(46.dp)
                                     .clickable {
                                         val cur = manualIncomeInput.toDoubleOrNull() ?: 0.0
                                         val updated = cur + amt
@@ -240,30 +307,35 @@ fun IncomeEvaluatorTabContent(
                                 border = BorderStroke(1.dp, Color(0xFF00E599).copy(alpha = 0.35f))
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center
                                 ) {
                                     Surface(
                                         shape = CircleShape,
                                         color = Color(0xFF00C48C),
-                                        modifier = Modifier.size(26.dp)
+                                        modifier = Modifier.size(22.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.Default.Add,
                                                 contentDescription = null,
                                                 tint = Color(0xFF031626),
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(14.dp)
                                             )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = label,
-                                        fontSize = 14.5.sp,
+                                        fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -930,6 +1002,11 @@ fun IncomeEvaluatorTabContent(
                         OutlinedButton(
                             onClick = {
                                 viewModel.syncFrameworkToAllocationGroups(allocationPlan.selectedFramework)
+                                Toast.makeText(
+                                    context,
+                                    "Synced '${allocationPlan.selectedFramework.name}' to Budget Allocation Groups",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             },
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MintAccent)

@@ -15,6 +15,18 @@ import kotlin.math.min
  */
 object ImportNormalizer {
 
+    private val threadLocalDateFormats: ThreadLocal<MutableMap<String, SimpleDateFormat>> =
+        object : ThreadLocal<MutableMap<String, SimpleDateFormat>>() {
+            override fun initialValue(): MutableMap<String, SimpleDateFormat> = HashMap()
+        }
+
+    private fun getDateFormatter(pattern: String): SimpleDateFormat {
+        val map = threadLocalDateFormats.get()!!
+        return map.getOrPut(pattern) {
+            SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }
+        }
+    }
+
     private val CURRENCY_ALIASES = mapOf(
         "TSH" to "TZS",
         "TSH_TSH" to "TZS",
@@ -361,7 +373,7 @@ object ImportNormalizer {
 
         for (pattern in orderedPatterns) {
             try {
-                val sdf = SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }
+                val sdf = getDateFormatter(pattern)
                 val parsed = sdf.parse(clean)
                 if (parsed != null) {
                     val cal = Calendar.getInstance().apply { time = parsed }

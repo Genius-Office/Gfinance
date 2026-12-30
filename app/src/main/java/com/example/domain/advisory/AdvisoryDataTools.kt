@@ -29,6 +29,11 @@ import kotlin.math.roundToInt
  */
 object AdvisoryDataTools {
 
+    private val monthKeyFormat: ThreadLocal<SimpleDateFormat> =
+        object : ThreadLocal<SimpleDateFormat>() {
+            override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM", Locale.US)
+        }
+
     private val PALETTE = listOf(
         "#047857", "#1E3A8A", "#D97706", "#DC2626", "#7C3AED", "#0D9488", "#64748B"
     )
@@ -502,7 +507,7 @@ object AdvisoryDataTools {
         nowMillis: Long = System.currentTimeMillis()
     ): BudgetsAndGoalsSnapshot {
         val allowed = AdvisoryPrivacySanitizer.filterAllowedTransactions(allTransactions, settings)
-        val monthKey = SimpleDateFormat("yyyy-MM", Locale.US).format(Date(nowMillis))
+        val monthKey = monthKeyFormat.get()!!.format(Date(nowMillis))
         val monthSnap = computePeriodSnapshot(allTransactions, settings, AdvisoryPeriod.THIS_MONTH, baseCurrency, nowMillis)
 
         val overspent = budgets
@@ -1145,7 +1150,6 @@ object AdvisoryDataTools {
             )
         }
 
-        val cmp = comparePeriods(allTransactions, accounts, settings, AdvisoryPeriod.THIS_WEEK, AdvisoryPeriod.LAST_MONTH, baseCurrency, nowMillis)
         val snap = computePeriodSnapshot(allTransactions, settings, AdvisoryPeriod.THIS_MONTH, baseCurrency, nowMillis)
         if (snap.totalFees > 0.0 && snap.totalExpenses > 0.0 && (snap.totalFees / snap.totalExpenses) >= 0.05) {
             alerts.add(

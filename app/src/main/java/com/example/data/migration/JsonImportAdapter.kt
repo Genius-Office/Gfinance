@@ -7,14 +7,20 @@ import java.io.InputStreamReader
 
 class JsonImportAdapter : ImportAdapter {
 
+    private fun optNullableCleanString(obj: JSONObject, key: String): String? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        val value = obj.optString(key, "").trim()
+        return value.takeIf { it.isNotEmpty() }
+    }
+
     override fun detect(context: Context, uri: Uri): Boolean {
         return try {
             context.contentResolver.openInputStream(uri)?.use { stream ->
-                val reader = InputStreamReader(stream)
+                val reader = InputStreamReader(stream, Charsets.UTF_8)
                 val buffer = CharArray(100)
                 val read = reader.read(buffer)
                 if (read > 0) {
-                    val sample = String(buffer, 0, read).trim()
+                    val sample = String(buffer, 0, read).removePrefix("\uFEFF").trim()
                     sample.startsWith("{") || sample.startsWith("[")
                 } else false
             } ?: false
@@ -26,7 +32,7 @@ class JsonImportAdapter : ImportAdapter {
     override fun analyze(context: Context, uri: Uri): ImportAnalysisResult {
         return try {
             val content = context.contentResolver.openInputStream(uri)?.use { stream ->
-                stream.bufferedReader(Charsets.UTF_8).readText()
+                stream.bufferedReader(Charsets.UTF_8).readText().removePrefix("\uFEFF").trim()
             } ?: return ImportAnalysisResult("JSON", false, errorMessage = "Could not read file")
 
             val root = JSONObject(content)
@@ -52,7 +58,7 @@ class JsonImportAdapter : ImportAdapter {
 
     override suspend fun extract(context: Context, uri: Uri): NormalizedFinancialPackage {
         val content = context.contentResolver.openInputStream(uri)?.use { stream ->
-            stream.bufferedReader(Charsets.UTF_8).readText()
+            stream.bufferedReader(Charsets.UTF_8).readText().removePrefix("\uFEFF").trim()
         } ?: throw IllegalArgumentException("Could not read JSON file")
 
         val root = JSONObject(content)
@@ -111,6 +117,9 @@ class JsonImportAdapter : ImportAdapter {
             for (i in 0 until txArray.length()) {
                 val obj = txArray.getJSONObject(i)
                 val isTxTransfer = obj.optString("type", "").equals("TRANSFER", ignoreCase = true)
+                val fromAccSourceId = optNullableCleanString(obj, "fromAccountId")
+                    ?: optNullableCleanString(obj, "accountId")
+                val toAccSourceId = optNullableCleanString(obj, "toAccountId")
                 transactions.add(
                     NormalizedTransaction(
                         sourceId = obj.optString("id", i.toString()),
@@ -118,14 +127,14 @@ class JsonImportAdapter : ImportAdapter {
                         amount = obj.optDouble("amount", 0.0),
                         currency = obj.optString("currency", "TZS"),
                         type = obj.optString("type", "EXPENSE"),
-                        accountSourceId = obj.optString("fromAccountId", obj.optString("accountId", "")),
+                        accountSourceId = fromAccSourceId,
                         categoryName = obj.optString("category", "Other"),
                         subcategoryName = obj.optString("subcategory", ""),
                         dateMillis = obj.optLong("dateMillis", System.currentTimeMillis()),
                         notes = obj.optString("notes", ""),
                         isTransfer = isTxTransfer,
                         transferFee = obj.optDouble("transferRateOrFee", 0.0),
-                        targetAccountSourceId = obj.optString("toAccountId", "")
+                        targetAccountSourceId = toAccSourceId
                     )
                 )
             }

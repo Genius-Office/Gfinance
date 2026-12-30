@@ -11,13 +11,20 @@ import android.util.Log
 import com.example.data.local.AppDatabase
 import com.example.data.repository.FinanceRepository
 import com.example.domain.BackupFrequency
+import com.example.domain.DataEntryPreferences
+import com.example.domain.SmsSensorPreferences
+import com.example.domain.catalog.CatalogPreferencesStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Schedules periodic and debounced automatic background backups via Android [JobScheduler].
@@ -50,7 +57,7 @@ object BackupSyncScheduler {
             val builder = JobInfo.Builder(PERIODIC_BACKUP_JOB_ID, component)
                 .setPeriodic(intervalMillis)
                 .setRequiredNetworkType(networkType)
-                .setPersisted(false)
+                .setPersisted(true)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 builder.setRequiresBatteryNotLow(true)
             }
@@ -121,25 +128,26 @@ class BackupSyncJobService : JobService() {
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var activeJob: Job? = null
+    private val activeJobs = ConcurrentHashMap<Int, Job>()
 
     override fun onStartJob(params: JobParameters?): Boolean {
-        val jobId = params?.jobId ?: -1
-        activeJob?.cancel()
-        activeJob = serviceScope.launch {
+        if (params == null) return false
+        val jobId = params.jobId
+        activeJobs.remove(jobId)?.cancel()
+
+        var launchedJob: Job? = null
+        val job = serviceScope.launch(start = CoroutineStart.LAZY) {
             var needsReschedule = false
             try {
-                val manager = UnifiedBackupManager(applicationContext)
+                val manager = UnifiedBackupManager.getInstance(applicationContext)
                 val cfg = manager.loadConfig()
 
                 if (!cfg.isAutoBackupEnabled) {
-                    jobFinished(params, false)
                     return@launch
                 }
 
                 // For periodic jobs, honor configured frequency window
                 if (jobId == BackupSyncScheduler.PERIODIC_BACKUP_JOB_ID && !manager.isAutoBackupDue()) {
-                    jobFinished(params, false)
                     return@launch
                 }
 
@@ -169,36 +177,92 @@ class BackupSyncJobService : JobService() {
                 // Reschedule only on transient failures (not OAuth required)
                 needsReschedule = !result.success &&
                     result.errorMessage != GoogleDriveBackupStorageProvider.ERROR_OAUTH_REQUIRED
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Log.w(TAG, "Background backup job failed: ${e.localizedMessage}")
                 needsReschedule = true
             } finally {
-                jobFinished(params, needsReschedule)
+                val current = launchedJob
+                if (current != null && activeJobs.remove(jobId, current)) {
+                    jobFinished(params, needsReschedule)
+                }
             }
         }
+        launchedJob = job
+        activeJobs[jobId] = job
+        job.start()
         return true
     }
 
     override fun onStopJob(params: JobParameters?): Boolean {
-        activeJob?.cancel()
+        val jobId = params?.jobId ?: return true
+        activeJobs.remove(jobId)?.cancel()
         return true
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        activeJobs.values.forEach { it.cancel() }
+        activeJobs.clear()
         serviceScope.cancel()
     }
 
     private fun buildBackgroundSettingsSnapshot(): String {
         return try {
+            val currencyPrefs = applicationContext.getSharedPreferences("gfinance_currency_prefs", Context.MODE_PRIVATE)
+            val syncPrefs = applicationContext.getSharedPreferences("sync_backup_prefs", Context.MODE_PRIVATE)
+            val themePrefs = applicationContext.getSharedPreferences("app_theme_prefs", Context.MODE_PRIVATE)
+            val langPrefs = applicationContext.getSharedPreferences("gfinance_language_prefs", Context.MODE_PRIVATE)
             val appModePrefs = applicationContext.getSharedPreferences("app_mode_prefs", Context.MODE_PRIVATE)
             val evaluatorPrefs = applicationContext.getSharedPreferences("visual_evaluator_prefs", Context.MODE_PRIVATE)
-            val syncPrefs = applicationContext.getSharedPreferences("sync_backup_prefs", Context.MODE_PRIVATE)
+
+            val baseCurrency = currencyPrefs.getString("base_currency", null)
+                ?.takeIf { it.isNotBlank() }
+                ?: syncPrefs.getString("base_currency", "TZS")
+                ?: "TZS"
+
             JSONObject().apply {
-                put("baseCurrency", syncPrefs.getString("base_currency", "TZS") ?: "TZS")
+                put("baseCurrency", baseCurrency)
+                put("themePreference", themePrefs.getString("theme_preference", "SYSTEM") ?: "SYSTEM")
+                put("selectedLanguageCode", langPrefs.getString("selected_language_code", "en") ?: "en")
                 put("appMode", appModePrefs.getString("selected_app_mode", "LEARNER") ?: "LEARNER")
                 put("incomeEvaluatorAmount", evaluatorPrefs.getFloat("evaluator_income", 0f).toDouble())
                 put("backgroundJobSnapshot", true)
+
+                try {
+                    val smsCfg = SmsSensorPreferences(applicationContext).loadConfig()
+                    put(
+                        "smsSensorConfig",
+                        JSONObject().apply {
+                            put("isEnabled", smsCfg.isEnabled)
+                            put("directAutoAdd", smsCfg.directAutoAdd)
+                            put("filterBySenders", smsCfg.filterBySenders)
+                            put("filterByKeywords", smsCfg.filterByKeywords)
+                            put("allowedSenders", JSONArray(smsCfg.allowedSenders))
+                            put("incomeKeywords", JSONArray(smsCfg.incomeKeywords))
+                            put("expenseKeywords", JSONArray(smsCfg.expenseKeywords))
+                            put("customRequiredKeywords", JSONArray(smsCfg.customRequiredKeywords))
+                            put("defaultAccountId", smsCfg.defaultAccountId)
+                            put("defaultAccountName", smsCfg.defaultAccountName)
+                            put("autoMatchSender", smsCfg.autoMatchSenderToAccount)
+                            put("minAmount", smsCfg.minAmountThreshold)
+                            put("notify", smsCfg.notifyOnDetection)
+                            put("userNames", JSONArray(smsCfg.userNames))
+                            put("incomeSources", JSONArray(smsCfg.incomeSources))
+                            put("incomeSourceGroups", JSONObject(smsCfg.incomeSourceGroups))
+                            put("merchantMemory", JSONObject(smsCfg.merchantMemory))
+                        }
+                    )
+                } catch (_: Exception) {}
+
+                try {
+                    put("dataEntryConfig", DataEntryPreferences.exportJson(applicationContext))
+                } catch (_: Exception) {}
+
+                try {
+                    put("catalogPreferences", CatalogPreferencesStore(applicationContext).exportJson())
+                } catch (_: Exception) {}
             }.toString()
         } catch (_: Exception) {
             "{}"

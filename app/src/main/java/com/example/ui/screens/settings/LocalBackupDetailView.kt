@@ -1,5 +1,6 @@
 package com.example.ui.screens.settings
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -127,7 +128,7 @@ fun LocalBackupDetailView(
         }
     }
 
-    // SAF OpenDocument Launcher (Import .json, .gfenc, or ZIP backup via BackupEngine.validateBackupFile)
+    // SAF OpenDocument Launcher (Import .json, .gfenc, or ZIP backup via UnifiedBackupManager.validateBackupFile)
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -135,7 +136,7 @@ fun LocalBackupDetailView(
             coroutineScope.launch {
                 try {
                     val validation = withContext(Dispatchers.IO) {
-                        BackupEngine.validateBackupFile(context, uri)
+                        viewModel.unifiedBackupManager.validateBackupFile(uri)
                     }
                     val fileName = uri.lastPathSegment?.substringAfterLast("/") ?: "Imported_Backup.json"
                     val looksEncrypted = fileName.endsWith(".gfenc", ignoreCase = true) ||
@@ -879,9 +880,13 @@ fun LocalBackupDetailView(
 
                         OutlinedButton(
                             onClick = {
-                                val ok = viewModel.shareOfficialExcelTemplate(context)
-                                if (ok) {
-                                    Toast.makeText(context, "Excel template (.xlsx) ready to share or save", Toast.LENGTH_SHORT).show()
+                                coroutineScope.launch {
+                                    val ok = withContext(Dispatchers.IO) {
+                                        viewModel.shareOfficialExcelTemplate(context)
+                                    }
+                                    if (ok) {
+                                        Toast.makeText(context, "Excel template (.xlsx) ready to share or save", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             },
                             shape = RoundedCornerShape(10.dp),
@@ -963,7 +968,11 @@ fun LocalBackupDetailView(
                         Button(
                             onClick = {
                                 val defaultName = "GFinance_Backup_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.json"
-                                exportLauncher.launch(defaultName)
+                                try {
+                                    exportLauncher.launch(defaultName)
+                                } catch (_: ActivityNotFoundException) {
+                                    Toast.makeText(context, "No document manager app found to save files.", Toast.LENGTH_LONG).show()
+                                }
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -982,7 +991,11 @@ fun LocalBackupDetailView(
 
                         OutlinedButton(
                             onClick = {
-                                importLauncher.launch(arrayOf("application/json", "application/zip", "application/octet-stream", "*/*"))
+                                try {
+                                    importLauncher.launch(arrayOf("application/json", "application/zip", "application/octet-stream", "*/*"))
+                                } catch (_: ActivityNotFoundException) {
+                                    Toast.makeText(context, "No file picker app found on this device.", Toast.LENGTH_LONG).show()
+                                }
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -1117,7 +1130,26 @@ fun LocalBackupDetailView(
                         }
                     },
                     onShare = {
-                        shareLocalBackupFile(context, item)
+                        coroutineScope.launch {
+                            val shareUri = withContext(Dispatchers.IO) {
+                                resolveLocalBackupShareUri(context, item)
+                            }
+                            if (shareUri != null) {
+                                try {
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/json"
+                                        putExtra(Intent.EXTRA_STREAM, shareUri)
+                                        putExtra(Intent.EXTRA_SUBJECT, "GFinance Local Backup - ${item.fileName}")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(sendIntent, "Share GFinance Backup"))
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Error sharing backup: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                }
+                            } else {
+                                Toast.makeText(context, "Backup file not found on disk", Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     },
                     onDelete = {
                         backupToDelete = item
@@ -1465,23 +1497,34 @@ fun LocalBackupDetailView(
                     onClick = {
                         isRestoring = true
                         val pass = restorePassphrase.trim().ifBlank { null }
+                        val finishRestore: (Boolean, String) -> Unit = { success, msg ->
+                            coroutineScope.launch {
+                                isRestoring = false
+                                if (success) {
+                                    backupToInspect = null
+                                    inspectedValidationResult = null
+                                    rawJsonToRestore = null
+                                }
+                                if (msg.isNotBlank()) {
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
                         if (restoreIsCloudItem || currentJson.isBlank()) {
                             viewModel.restoreFromCloudItem(
                                 item = targetItem,
                                 replaceMode = restoreReplaceMode,
-                                passphrase = pass
+                                passphrase = pass,
+                                onComplete = finishRestore
                             )
                         } else {
                             viewModel.restoreFromUnifiedBackup(
                                 backupJson = currentJson,
                                 replaceMode = restoreReplaceMode,
-                                passphrase = pass
+                                passphrase = pass,
+                                onComplete = finishRestore
                             )
                         }
-                        isRestoring = false
-                        backupToInspect = null
-                        inspectedValidationResult = null
-                        rawJsonToRestore = null
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ForestGreenPrimary,
@@ -1490,7 +1533,13 @@ fun LocalBackupDetailView(
                     enabled = !isRestoring,
                     modifier = Modifier.testTag("confirm_restore_backup_button")
                 ) {
-                    Text("Restore Backup", fontWeight = FontWeight.Bold)
+                    if (isRestoring) {
+                        CircularProgressIndicator(color = PureWhite, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Restoring...", fontWeight = FontWeight.Bold)
+                    } else {
+                        Text("Restore Backup", fontWeight = FontWeight.Bold)
+                    }
                 }
             },
             dismissButton = {
@@ -1776,30 +1825,23 @@ private fun BackupSnapshotCard(
 }
 
 /**
- * Shares local backup file via Android Sharesheet using FileProvider.
+ * Resolves a FileProvider URI for a local backup file off the Main thread.
  */
-private fun shareLocalBackupFile(context: Context, item: BackupItem) {
-    try {
+private fun resolveLocalBackupShareUri(context: Context, item: BackupItem): Uri? {
+    return try {
         val path = item.sourceFilePath ?: item.id
         val file = File(path)
-        if (file.exists()) {
-            val uri = FileProvider.getUriForFile(
+        if (file.exists() && file.isFile) {
+            FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
                 file
             )
-            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/json"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "GFinance Local Backup - ${item.fileName}")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(Intent.createChooser(sendIntent, "Share GFinance Backup"))
         } else {
-            Toast.makeText(context, "Backup file not found on disk", Toast.LENGTH_SHORT).show()
+            null
         }
-    } catch (e: Exception) {
-        Toast.makeText(context, "Error sharing backup: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+    } catch (_: Exception) {
+        null
     }
 }
 

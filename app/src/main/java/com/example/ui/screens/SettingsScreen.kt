@@ -56,6 +56,7 @@ import com.example.domain.ExcelDataService
 import com.example.domain.TransferTariffMatcher
 import com.example.ui.FinanceViewModel
 import com.example.ui.screens.security.SecuritySettingsDetailView
+import com.example.ui.screens.security.findFragmentActivity
 import com.example.ui.screens.settings.*
 import com.example.ui.theme.*
 import java.util.Locale
@@ -67,6 +68,8 @@ fun SettingsScreen(
     isActive: Boolean = true,
     onBack: () -> Unit = {},
     onNavigateToHome: () -> Unit = onBack,
+    initialSection: SettingsSection? = null,
+    navToken: Long = 0L,
     modifier: Modifier = Modifier
 ) {
     val accounts by viewModel.accounts.collectAsState()
@@ -82,8 +85,10 @@ fun SettingsScreen(
     val tariffSchedules by viewModel.tariffSchedules.collectAsState()
     val tariffFeeSettings by viewModel.tariffFeeSettings.collectAsState()
     val appMode by viewModel.appMode.collectAsState()
+    val resetProgress by viewModel.resetProgress.collectAsState()
 
     val context = LocalContext.current
+    val resolvedActivity = remember(context) { context.findFragmentActivity() }
     val colorScheme = MaterialTheme.colorScheme
     val animationsEnabled = LocalAnimationsEnabled.current
 
@@ -100,6 +105,7 @@ fun SettingsScreen(
 
     // Dialog states for EDIT / RENAME / DELETE
     var accountToEdit by remember { mutableStateOf<AccountEntity?>(null) }
+    var accountToDelete by remember { mutableStateOf<AccountEntity?>(null) }
     var groupToEdit by remember { mutableStateOf<AllocationGroupEntity?>(null) }
     var subdivisionToEdit by remember { mutableStateOf<AllocationSubdivisionEntity?>(null) }
     var groupToDelete by remember { mutableStateOf<AllocationGroupEntity?>(null) }
@@ -115,7 +121,17 @@ fun SettingsScreen(
     val currencyList = listOf("TZS", "USD", "EUR", "GBP", "KES", "UGX", "RWF", "CAD", "AUD", "INR", "NGN", "ZAR", "CHF")
 
     // Persist active Settings section across rotation & theme changes
-    var currentSectionName by rememberSaveable { mutableStateOf<String?>(null) }
+    var currentSectionName by rememberSaveable { mutableStateOf<String?>(initialSection?.name) }
+    var lastNavToken by rememberSaveable { mutableLongStateOf(navToken) }
+    LaunchedEffect(initialSection, navToken) {
+        if (initialSection != null && (navToken != lastNavToken || currentSectionName != initialSection.name)) {
+            lastNavToken = navToken
+            currentSectionName = initialSection.name
+        } else if (navToken != 0L && navToken != lastNavToken) {
+            lastNavToken = navToken
+            currentSectionName = null
+        }
+    }
     val currentSection = remember(currentSectionName) {
         currentSectionName?.let { name -> runCatching { SettingsSection.valueOf(name) }.getOrNull() }
     }
@@ -130,7 +146,12 @@ fun SettingsScreen(
         }
     }
 
+    val isResetExecuting = resetProgress != null
     BackHandler(enabled = isActive) {
+        if (isResetExecuting) {
+            // Never unmount ResetFreshStartScreen while atomic reset execution is active
+            return@BackHandler
+        }
         if (currentSection != null) {
             currentSectionName = null
         } else {
@@ -178,24 +199,25 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
-                        onClick = { currentSectionName = null },
+                        onClick = {
+                            if (!isResetExecuting) {
+                                currentSectionName = null
+                            }
+                        },
+                        enabled = !isResetExecuting,
                         modifier = Modifier.testTag("settings_detail_back_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back to Settings",
-                            tint = PureWhite,
+                            tint = if (isResetExecuting) SlateGrey500 else PureWhite,
                             modifier = Modifier.size(22.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(4.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = when (section) {
-                                SettingsSection.ANIMATIONS_AND_VISUAL_EFFECTS -> "Appearance, Theme & Motion"
-                                SettingsSection.BACKUP_AND_RESTORE -> "Cloud Backup & Restore"
-                                else -> section.title
-                            },
+                            text = section.title,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = PureWhite,
@@ -251,21 +273,16 @@ fun SettingsScreen(
                                 viewModel = viewModel
                             )
                         }
+                        SettingsSection.ACCOUNTS_AND_CATEGORIES -> {
+                            AccountsCategoriesScreen(
+                                viewModel = viewModel,
+                                initialTab = 0
+                            )
+                        }
                         SettingsSection.ACCOUNTS_AND_GROUPINGS -> {
-                            AccountsGroupingsDetailView(
-                                accounts = accounts,
-                                baseCurrency = baseCurrency,
-                                currencySymbol = currencySymbol,
-                                totalAccountWealth = totalAccountWealth,
-                                onAddAccount = { showAddAccountDialog = true },
-                                onEditAccount = { accountToEdit = it },
-                                onDeleteAccount = { viewModel.deleteAccount(it) },
-                                onTransfer = { showTransferDialog = true },
-                                accountGroupOrder = accountGroupOrder,
-                                onMoveAccount = { id, up -> viewModel.moveAccountOrder(id, up) },
-                                onMoveAccountGroup = { grp, up -> viewModel.moveAccountGroupOrder(grp, up) },
-                                onResetAccountOrder = { viewModel.resetAccountOrder() },
-                                onResetAccountGroupOrder = { viewModel.resetAccountGroupOrder() }
+                            AccountsCategoriesScreen(
+                                viewModel = viewModel,
+                                initialTab = 0
                             )
                         }
                         SettingsSection.ALLOCATION_AND_STRATEGY_FRAMEWORK -> {
@@ -304,44 +321,9 @@ fun SettingsScreen(
                             )
                         }
                         SettingsSection.CATEGORIES_AND_SUB_CATEGORIES -> {
-                            CategoriesSubcategoriesDetailView(
-                                customCategories = customCategories,
-                                onAddCategory = { showAddCategoryDialog = true },
-                                onEditCategory = { categoryToEdit = it },
-                                onAddSubcategoryToCustom = { cat, sub ->
-                                    val updated = if (cat.subcategoriesCsv.isBlank()) sub else "${cat.subcategoriesCsv}, $sub"
-                                    viewModel.updateCustomCategory(cat.copy(subcategoriesCsv = updated))
-                                },
-                                onAddSubcategoryToStandard = { standardCat, sub ->
-                                    val existing = customCategories.firstOrNull { it.name.equals(standardCat, ignoreCase = true) }
-                                    if (existing != null) {
-                                        val currentList = existing.subcategoriesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
-                                        if (!currentList.contains(sub)) {
-                                            val updatedCsv = (currentList + sub).joinToString(", ")
-                                            viewModel.updateCustomCategory(existing.copy(subcategoriesCsv = updatedCsv))
-                                        }
-                                    } else {
-                                        val presetSubs = CategoryRegistry.getDefaultSubcategories(standardCat)
-                                        val allSubs = (presetSubs + sub).distinct()
-                                        viewModel.addCustomCategory(
-                                            name = standardCat,
-                                            type = if (CategoryRegistry.incomeCategories.containsKey(standardCat)) "INCOME" else "EXPENSE",
-                                            subcategories = allSubs
-                                        )
-                                    }
-                                },
-                                onMoveCategory = { isExpense, catName, up, currOrder ->
-                                    viewModel.moveCategoryOrder(isExpense, catName, up, currOrder)
-                                },
-                                onMoveSubcategory = { catName, subName, up, currSubs ->
-                                    viewModel.moveSubcategoryOrder(catName, subName, up, currSubs)
-                                },
-                                onResetCategoryOrder = { isExpense ->
-                                    viewModel.resetCategoryOrder(isExpense)
-                                },
-                                onResetSubcategoryOrder = { catName ->
-                                    viewModel.resetSubcategoryOrder(catName)
-                                }
+                            AccountsCategoriesScreen(
+                                viewModel = viewModel,
+                                initialTab = 1
                             )
                         }
                         SettingsSection.TRANSFER_RATES_GUIDE_AND_AI -> {
@@ -370,7 +352,8 @@ fun SettingsScreen(
                         }
                         SettingsSection.SECURITY_AND_APP_LOCK -> {
                             SecuritySettingsDetailView(
-                                activity = context as? FragmentActivity
+                                activity = resolvedActivity,
+                                viewModel = viewModel
                             )
                         }
                         SettingsSection.APPEARANCE_LAYOUT -> {
@@ -395,7 +378,7 @@ fun SettingsScreen(
                         SettingsSection.RESET_AND_FRESH_START -> {
                             ResetFreshStartScreen(
                                 viewModel = viewModel,
-                                activity = context as? FragmentActivity,
+                                activity = resolvedActivity,
                                 onStartFreshToHome = {
                                     currentSectionName = null
                                     onNavigateToHome()
@@ -421,14 +404,49 @@ fun SettingsScreen(
     }
 
     // ================= MODAL: EDIT / RENAME ACCOUNT =================
-    if (accountToEdit != null) {
-        val targetAccount = accountToEdit!!
+    accountToEdit?.let { targetAccount ->
         EditAccountDialog(
             account = targetAccount,
             onDismiss = { accountToEdit = null },
             onConfirm = { updated ->
                 viewModel.updateAccount(updated)
                 accountToEdit = null
+            }
+        )
+    }
+
+    // ================= MODAL: CONFIRM DELETE ACCOUNT =================
+    accountToDelete?.let { targetAcc ->
+        AlertDialog(
+            onDismissRequest = { accountToDelete = null },
+            title = { Text("Delete Account?", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+            text = {
+                Text(
+                    text = "Are you sure you want to delete '${targetAcc.name}' (${targetAcc.currency} ${String.format(Locale.US, "%,.2f", targetAcc.currentBalance)})? Existing transactions will remain in your ledger history.",
+                    color = colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteAccount(targetAcc)
+                        accountToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CrimsonExpense,
+                        contentColor = PureWhite
+                    )
+                ) {
+                    Text("Delete Account", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { accountToDelete = null },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
+                ) {
+                    Text("Cancel")
+                }
             }
         )
     }
@@ -752,7 +770,7 @@ private fun AddAccountDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val bal = initialBalStr.toDoubleOrNull() ?: 0.0
+                    val bal = initialBalStr.replace(",", "").toDoubleOrNull() ?: 0.0
                     val finalGroup = customGroup.ifBlank { selectedGroup }
                     if (name.isNotBlank()) {
                         onConfirm(name, finalGroup, type, currency, bal)
@@ -881,7 +899,7 @@ private fun EditAccountDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val bal = balanceStr.toDoubleOrNull() ?: account.currentBalance
+                    val bal = balanceStr.replace(",", "").toDoubleOrNull() ?: account.currentBalance
                     val updated = account.copy(
                         name = name.ifBlank { account.name },
                         group = group.ifBlank { "General" },
@@ -927,7 +945,10 @@ private fun AddCategoryDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add Custom Category", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = type == "EXPENSE",
@@ -1496,7 +1517,10 @@ private fun EditAllocationGroupDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit Allocation Group", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -1591,7 +1615,10 @@ private fun EditAllocationSubdivisionDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit Subdivision", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 if (availableGroups.isNotEmpty()) {
                     Box(modifier = Modifier.fillMaxWidth()) {
                         OutlinedTextField(
@@ -1704,7 +1731,10 @@ private fun AddTransferRateGuideDialog(
         onDismissRequest = onDismiss,
         title = { Text("Transfer Rates Guide & AI", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = "Input or paste your transfer fees schedule. AI will use these rules to suggest fees during data entry.",
                     fontSize = 12.sp,
@@ -1795,7 +1825,10 @@ private fun EditTransferRateGuideDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit / Update Rate Guide", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -2123,8 +2156,8 @@ private fun DirectTransferDialog(
             }
         },
         confirmButton = {
-            val amt = amountStr.toDoubleOrNull() ?: 0.0
-            val fee = feeStr.toDoubleOrNull() ?: 0.0
+            val amt = amountStr.replace(",", "").toDoubleOrNull() ?: 0.0
+            val fee = feeStr.replace(",", "").toDoubleOrNull() ?: 0.0
             Button(
                 onClick = {
                     if (fromAccountId != null && toAccountId != null && fromAccountId != toAccountId && amt > 0) {

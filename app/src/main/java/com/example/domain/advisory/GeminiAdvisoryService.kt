@@ -19,8 +19,11 @@ import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -70,12 +73,21 @@ data class AdvisoryQueryContext(
  *   consent is not granted, preserving 100% app reliability.
  */
 class GeminiAdvisoryService(
-    private val context: Context?,
+    context: Context?,
     private val auditSink: CloudNetworkAuditSink? = null
 ) {
 
-    // Simple in-memory summary cache keyed by (query + period + txCount + lastTxTime)
+    private val appContext: Context? = context?.applicationContext ?: context
+
+    // Simple thread-safe in-memory summary cache keyed by (query + period + txCount + lastTxTime)
+    private val cacheLock = Any()
     private val responseCache = LinkedHashMap<String, AdvisoryChatMessage>()
+
+    fun clearCache() {
+        synchronized(cacheLock) {
+            responseCache.clear()
+        }
+    }
 
     /**
      * Builds the sanitized outbound tool payload for a given function call, enforcing
@@ -361,9 +373,10 @@ class GeminiAdvisoryService(
 
         // 2. Check cache for identical repeated analytical queries (saves tokens & latency!)
         val cacheKey = buildCacheKey(userMessage, ctx, deepReviewRequested)
-        responseCache[cacheKey]?.let { cached ->
-            onStreamChunk(cached.text)
-            return@withContext cached.copy(id = java.util.UUID.randomUUID().toString(), timestampMillis = ctx.nowMillis)
+        val cachedHit = synchronized(cacheLock) { responseCache[cacheKey] }
+        if (cachedHit != null) {
+            onStreamChunk(cachedHit.text)
+            return@withContext cachedHit.copy(id = java.util.UUID.randomUUID().toString(), timestampMillis = ctx.nowMillis)
         }
 
         // 3. Build rich deterministic on-device grounded answer + charts + evidence + drafts
@@ -378,27 +391,35 @@ class GeminiAdvisoryService(
         // 4. Optional Cloud Gemini Enhancement via Firebase AI Logic (strictly gated by Consent + App Check + Rate Limit!)
         val canUseCloud = ctx.settings.aiEnabled &&
             ctx.settings.hasConsentedToCloudAi &&
-            context != null &&
-            FirebaseAppCheckHelper.ensureInitialized(context) &&
+            appContext != null &&
+            FirebaseAppCheckHelper.ensureInitialized(appContext) &&
             (store == null || store.getTodayCloudRequestCount() < ctx.settings.dailyRequestLimit)
 
         val finalMessage = if (canUseCloud) {
             try {
-                store?.incrementTodayCloudRequestCount()
-                val cloudText = queryFirebaseAiLogic(
-                    userMessage = userMessage,
-                    ctx = ctx,
-                    grounded = grounded,
-                    isSwahili = isSwahili,
-                    deepReviewRequested = deepReviewRequested,
-                    onStreamChunk = onStreamChunk
-                )
+                val cloudText = withTimeout(25_000L) {
+                    queryFirebaseAiLogic(
+                        userMessage = userMessage,
+                        ctx = ctx,
+                        grounded = grounded,
+                        isSwahili = isSwahili,
+                        deepReviewRequested = deepReviewRequested,
+                        onDispatched = { store?.incrementTodayCloudRequestCount() },
+                        onStreamChunk = onStreamChunk
+                    )
+                }
                 if (!cloudText.isNullOrBlank()) {
                     grounded.copy(text = cloudText.trim(), poweredByCloudGemini = true)
                 } else {
                     onStreamChunk(grounded.text)
                     grounded
                 }
+            } catch (_: TimeoutCancellationException) {
+                // Graceful fallback if cloud request exceeds 25s timeout
+                onStreamChunk(grounded.text)
+                grounded
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Throwable) {
                 // Section 8: Graceful offline/error fallback — never crashes or blocks the user!
                 onStreamChunk(grounded.text)
@@ -411,10 +432,12 @@ class GeminiAdvisoryService(
 
         // Cache analytical (non-draft) responses
         if (finalMessage.draftEntries.isEmpty() && finalMessage.draftPlans.isEmpty()) {
-            if (responseCache.size >= 30) {
-                responseCache.remove(responseCache.keys.first())
+            synchronized(cacheLock) {
+                if (responseCache.size >= 30) {
+                    responseCache.remove(responseCache.keys.first())
+                }
+                responseCache[cacheKey] = finalMessage
             }
-            responseCache[cacheKey] = finalMessage
         }
         finalMessage
     }
@@ -429,6 +452,7 @@ class GeminiAdvisoryService(
         grounded: AdvisoryChatMessage,
         isSwahili: Boolean,
         deepReviewRequested: Boolean,
+        onDispatched: () -> Unit = {},
         onStreamChunk: (String) -> Unit
     ): String? = withContext(Dispatchers.IO) {
         val modelName = if (deepReviewRequested) {
@@ -452,6 +476,7 @@ class GeminiAdvisoryService(
 
         val chat = model.startChat()
         var response = chat.sendMessage(safeUserPrompt)
+        onDispatched()
 
         // Execute up to 3 tool-calling rounds strictly on-device with sanitized payloads
         var rounds = 0

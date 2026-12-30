@@ -145,28 +145,37 @@ object LanguageService {
     private val _currentLanguage = MutableStateFlow(AppLanguage.ENGLISH)
     val currentLanguage: StateFlow<AppLanguage> = _currentLanguage.asStateFlow()
 
+    @Volatile
     private var sharedPreferences: SharedPreferences? = null
+    private val initLock = Any()
 
     fun initialize(context: Context) {
-        if (sharedPreferences == null) {
-            sharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val savedCode = sharedPreferences?.getString(KEY_LANG_CODE, "en")
+        if (sharedPreferences != null) return
+        synchronized(initLock) {
+            if (sharedPreferences != null) return
+            val appCtx = context.applicationContext ?: context
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            sharedPreferences = prefs
+            val savedCode = prefs.getString(KEY_LANG_CODE, "en")
             _currentLanguage.value = AppLanguage.fromCode(savedCode)
         }
     }
 
     fun setLanguage(context: Context, language: AppLanguage) {
         _currentLanguage.value = language
-        if (sharedPreferences == null) {
-            sharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val appCtx = context.applicationContext ?: context
+        val prefs = sharedPreferences ?: synchronized(initLock) {
+            sharedPreferences ?: appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also {
+                sharedPreferences = it
+            }
         }
-        sharedPreferences?.edit()?.putString(KEY_LANG_CODE, language.code)?.apply()
+        prefs.edit().putString(KEY_LANG_CODE, language.code)?.apply()
 
         // Update default locale
         try {
             val locale = Locale.forLanguageTag(language.code)
             Locale.setDefault(locale)
-            val config = context.resources.configuration
+            val config = appCtx.resources.configuration
             config.setLocale(locale)
         } catch (e: Exception) {
             e.printStackTrace()
@@ -181,6 +190,19 @@ object LanguageService {
         return langMap[key] ?: translations["en"]?.get(key) ?: key
     }
 
+    /**
+     * Returns a concise localized bottom-bar navigation label (suitable for compact 6/7-tab layouts)
+     * so non-English locales never revert to English fallbacks.
+     */
+    fun getShortNavLabel(navKey: String, language: AppLanguage = _currentLanguage.value): String {
+        val shortKey = if (navKey.endsWith("_short")) navKey else "${navKey}_short"
+        val langMap = translations[language.code] ?: translations["en"] ?: emptyMap()
+        return langMap[shortKey]
+            ?: langMap[navKey]
+            ?: translations["en"]?.get(shortKey)
+            ?: getString(navKey, language)
+    }
+
     // Comprehensive translations for UI elements across all supported languages
     private val translations: Map<String, Map<String, String>> = mapOf(
         "en" to mapOf(
@@ -192,6 +214,13 @@ object LanguageService {
             "nav_journal" to "Planner",
             "nav_advisory" to "AI Advisory",
             "nav_settings" to "Settings",
+            "nav_dashboard_short" to "Home",
+            "nav_records_short" to "Records",
+            "nav_budgets_short" to "Budget",
+            "nav_milestones_short" to "Goals",
+            "nav_journal_short" to "Planner",
+            "nav_advisory_short" to "AI",
+            "nav_settings_short" to "More",
             "btn_new_entry" to "New Entry",
             "btn_help" to "Help & Guide",
             "top_help_title" to "Help & Knowledge Centre",
@@ -256,6 +285,13 @@ object LanguageService {
             "nav_journal" to "Shajara",
             "nav_advisory" to "Ushauri wa AI",
             "nav_settings" to "Mipangilio",
+            "nav_dashboard_short" to "Mwanzo",
+            "nav_records_short" to "Miamala",
+            "nav_budgets_short" to "Bajeti",
+            "nav_milestones_short" to "Malengo",
+            "nav_journal_short" to "Shajara",
+            "nav_advisory_short" to "AI",
+            "nav_settings_short" to "Zaidi",
             "btn_new_entry" to "Ingizo Jipya",
             "btn_help" to "Msaada & Mwongozo",
             "top_help_title" to "Kituo cha Msaada & Mwongozo",
@@ -320,6 +356,13 @@ object LanguageService {
             "nav_journal" to "Journal",
             "nav_advisory" to "Conseil IA",
             "nav_settings" to "Paramètres",
+            "nav_dashboard_short" to "Accueil",
+            "nav_records_short" to "Journal",
+            "nav_budgets_short" to "Budget",
+            "nav_milestones_short" to "Buts",
+            "nav_journal_short" to "Agenda",
+            "nav_advisory_short" to "IA",
+            "nav_settings_short" to "Plus",
             "btn_new_entry" to "Nouvelle entrée",
             "btn_help" to "Aide & Guide",
             "top_help_title" to "Centre d'aide et connaissances",
@@ -384,6 +427,13 @@ object LanguageService {
             "nav_journal" to "Diario",
             "nav_advisory" to "Asesoría IA",
             "nav_settings" to "Ajustes",
+            "nav_dashboard_short" to "Inicio",
+            "nav_records_short" to "Datos",
+            "nav_budgets_short" to "Presup.",
+            "nav_milestones_short" to "Metas",
+            "nav_journal_short" to "Diario",
+            "nav_advisory_short" to "IA",
+            "nav_settings_short" to "Más",
             "btn_new_entry" to "Nueva entrada",
             "btn_help" to "Ayuda y Guía",
             "top_help_title" to "Centro de ayuda y conocimientos",
@@ -448,6 +498,13 @@ object LanguageService {
             "nav_journal" to "اليوميات",
             "nav_advisory" to "استشارات AI",
             "nav_settings" to "الإعدادات",
+            "nav_dashboard_short" to "الرئيسية",
+            "nav_records_short" to "السجل",
+            "nav_budgets_short" to "الميزانية",
+            "nav_milestones_short" to "الأهداف",
+            "nav_journal_short" to "يومي",
+            "nav_advisory_short" to "AI",
+            "nav_settings_short" to "المزيد",
             "btn_new_entry" to "إدخال جديد",
             "btn_help" to "المساعدة والدليل",
             "top_help_title" to "مركز المساعدة والمعرفة",
@@ -512,6 +569,13 @@ object LanguageService {
             "nav_journal" to "Tagebuch",
             "nav_advisory" to "KI-Beratung",
             "nav_settings" to "Einstellungen",
+            "nav_dashboard_short" to "Start",
+            "nav_records_short" to "Einträge",
+            "nav_budgets_short" to "Budget",
+            "nav_milestones_short" to "Ziele",
+            "nav_journal_short" to "Planer",
+            "nav_advisory_short" to "KI",
+            "nav_settings_short" to "Mehr",
             "btn_new_entry" to "Neuer Eintrag",
             "btn_help" to "Hilfe & Handbuch",
             "top_help_title" to "Hilfe & Wissenszentrum",
@@ -576,6 +640,13 @@ object LanguageService {
             "nav_journal" to "Diário",
             "nav_advisory" to "Consultoria IA",
             "nav_settings" to "Configurações",
+            "nav_dashboard_short" to "Início",
+            "nav_records_short" to "Dados",
+            "nav_budgets_short" to "Orçam.",
+            "nav_milestones_short" to "Metas",
+            "nav_journal_short" to "Diário",
+            "nav_advisory_short" to "IA",
+            "nav_settings_short" to "Mais",
             "btn_new_entry" to "Novo registro",
             "btn_help" to "Ajuda & Guia",
             "top_help_title" to "Central de Ajuda e Conhecimento",
@@ -640,6 +711,13 @@ object LanguageService {
             "nav_journal" to "जर्नल",
             "nav_advisory" to "एआई सलाह",
             "nav_settings" to "सेटिंग्स",
+            "nav_dashboard_short" to "होम",
+            "nav_records_short" to "रिकॉर्ड",
+            "nav_budgets_short" to "बजट",
+            "nav_milestones_short" to "लक्ष्य",
+            "nav_journal_short" to "प्लानर",
+            "nav_advisory_short" to "AI",
+            "nav_settings_short" to "अधिक",
             "btn_new_entry" to "नई प्रविष्टि",
             "btn_help" to "मदद और गाइड",
             "top_help_title" to "सहायता और ज्ञान केंद्र",
@@ -704,6 +782,13 @@ object LanguageService {
             "nav_journal" to "日记",
             "nav_advisory" to "AI 顾问",
             "nav_settings" to "设置",
+            "nav_dashboard_short" to "首页",
+            "nav_records_short" to "记录",
+            "nav_budgets_short" to "预算",
+            "nav_milestones_short" to "目标",
+            "nav_journal_short" to "计划",
+            "nav_advisory_short" to "AI",
+            "nav_settings_short" to "更多",
             "btn_new_entry" to "新增记录",
             "btn_help" to "帮助与指南",
             "top_help_title" to "帮助与知识中心",

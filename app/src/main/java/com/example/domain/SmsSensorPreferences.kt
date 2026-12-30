@@ -7,8 +7,15 @@ import org.json.JSONObject
 
 class SmsSensorPreferences(context: Context) {
 
+    companion object {
+        private val lock = Any()
+        private const val MAX_MERCHANT_MEMORY_ENTRIES = 250
+    }
+
+    private val appContext: Context = context.applicationContext ?: context
+
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("sms_sensor_config_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("sms_sensor_config_prefs", Context.MODE_PRIVATE)
 
     fun loadConfig(): SmsSensorConfig {
         val isEnabled = prefs.getBoolean("sms_sensor_enabled", true)
@@ -67,34 +74,50 @@ class SmsSensorPreferences(context: Context) {
     }
 
     fun saveConfig(config: SmsSensorConfig) {
-        prefs.edit()
-            .putBoolean("sms_sensor_enabled", config.isEnabled)
-            .putBoolean("sms_direct_auto_add", config.directAutoAdd)
-            .putBoolean("sms_filter_by_senders", config.filterBySenders)
-            .putString("sms_allowed_senders", JSONArray(config.allowedSenders).toString())
-            .putBoolean("sms_filter_by_keywords", config.filterByKeywords)
-            .putString("sms_income_keywords", JSONArray(config.incomeKeywords).toString())
-            .putString("sms_expense_keywords", JSONArray(config.expenseKeywords).toString())
-            .putString("sms_custom_required_keywords", JSONArray(config.customRequiredKeywords).toString())
-            .putString("sms_user_names", JSONArray(config.userNames).toString())
-            .putString("sms_income_sources", JSONArray(config.incomeSources).toString())
-            .putString("sms_income_source_groups", JSONObject(config.incomeSourceGroups).toString())
-            .putString("sms_merchant_memory", JSONObject(config.merchantMemory).toString())
-            .putLong("sms_default_account_id", config.defaultAccountId)
-            .putString("sms_default_account_name", config.defaultAccountName)
-            .putBoolean("sms_auto_match_sender", config.autoMatchSenderToAccount)
-            .putFloat("sms_min_amount", config.minAmountThreshold.toFloat())
-            .putBoolean("sms_notify_on_detection", config.notifyOnDetection)
-            .putBoolean("sms_tz_senders_v2_migrated", true)
-            .apply()
+        synchronized(lock) {
+            val cappedMemory = trimMerchantMemory(config.merchantMemory)
+            prefs.edit()
+                .putBoolean("sms_sensor_enabled", config.isEnabled)
+                .putBoolean("sms_direct_auto_add", config.directAutoAdd)
+                .putBoolean("sms_filter_by_senders", config.filterBySenders)
+                .putString("sms_allowed_senders", JSONArray(config.allowedSenders).toString())
+                .putBoolean("sms_filter_by_keywords", config.filterByKeywords)
+                .putString("sms_income_keywords", JSONArray(config.incomeKeywords).toString())
+                .putString("sms_expense_keywords", JSONArray(config.expenseKeywords).toString())
+                .putString("sms_custom_required_keywords", JSONArray(config.customRequiredKeywords).toString())
+                .putString("sms_user_names", JSONArray(config.userNames).toString())
+                .putString("sms_income_sources", JSONArray(config.incomeSources).toString())
+                .putString("sms_income_source_groups", JSONObject(config.incomeSourceGroups).toString())
+                .putString("sms_merchant_memory", JSONObject(cappedMemory).toString())
+                .putLong("sms_default_account_id", config.defaultAccountId)
+                .putString("sms_default_account_name", config.defaultAccountName)
+                .putBoolean("sms_auto_match_sender", config.autoMatchSenderToAccount)
+                .putFloat("sms_min_amount", config.minAmountThreshold.toFloat())
+                .putBoolean("sms_notify_on_detection", config.notifyOnDetection)
+                .putBoolean("sms_tz_senders_v2_migrated", true)
+                .apply()
+        }
     }
 
     fun saveMerchantMemory(merchantKey: String, category: String) {
         val cleanKey = SmsTransactionParser.normalizeMerchantKey(merchantKey)
         if (cleanKey.isBlank() || category.isBlank()) return
-        val map = loadStringMap("sms_merchant_memory").toMutableMap()
-        map[cleanKey] = category.trim()
-        prefs.edit().putString("sms_merchant_memory", JSONObject(map).toString()).apply()
+        synchronized(lock) {
+            val map = LinkedHashMap(loadStringMap("sms_merchant_memory"))
+            map.remove(cleanKey)
+            map[cleanKey] = category.trim()
+            val trimmed = trimMerchantMemory(map)
+            prefs.edit().putString("sms_merchant_memory", JSONObject(trimmed).toString()).apply()
+        }
+    }
+
+    private fun trimMerchantMemory(source: Map<String, String>): Map<String, String> {
+        if (source.size <= MAX_MERCHANT_MEMORY_ENTRIES) return source
+        val entries = source.entries.toList()
+        val kept = entries.takeLast(MAX_MERCHANT_MEMORY_ENTRIES)
+        return LinkedHashMap<String, String>(kept.size).apply {
+            kept.forEach { (k, v) -> put(k, v) }
+        }
     }
 
     fun loadPendingReviews(maxAgeMillis: Long = 72L * 60L * 60L * 1000L): List<PendingSmsReview> {
@@ -142,22 +165,28 @@ class SmsSensorPreferences(context: Context) {
     }
 
     fun upsertPendingReview(review: PendingSmsReview) {
-        val existing = loadPendingReviews().toMutableList()
-        val idx = existing.indexOfFirst { it.id == review.id }
-        if (idx >= 0) existing[idx] = review else existing.add(0, review)
-        savePendingReviews(existing.take(100))
+        synchronized(lock) {
+            val existing = loadPendingReviews().toMutableList()
+            val idx = existing.indexOfFirst { it.id == review.id }
+            if (idx >= 0) existing[idx] = review else existing.add(0, review)
+            savePendingReviews(existing.take(100))
+        }
     }
 
     fun removePendingReview(id: Long) {
-        val remaining = loadPendingReviews().filterNot { it.id == id }
-        savePendingReviews(remaining)
+        synchronized(lock) {
+            val remaining = loadPendingReviews().filterNot { it.id == id }
+            savePendingReviews(remaining)
+        }
     }
 
     fun removePendingReviewByRawText(rawText: String) {
         val trimmed = rawText.trim()
         if (trimmed.isBlank()) return
-        val remaining = loadPendingReviews().filterNot { it.rawSmsBody.trim() == trimmed }
-        savePendingReviews(remaining)
+        synchronized(lock) {
+            val remaining = loadPendingReviews().filterNot { it.rawSmsBody.trim() == trimmed }
+            savePendingReviews(remaining)
+        }
     }
 
     private fun savePendingReviews(list: List<PendingSmsReview>) {

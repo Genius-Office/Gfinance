@@ -315,13 +315,13 @@ fun DashboardCustomizerContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 4.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                        .padding(start = 2.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Drag handle with 48.dp touch target
+                    // Drag handle with compact 36.dp width so label column keeps generous space on 360dp phones
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(width = 36.dp, height = 44.dp)
                             .pointerInput(itemId) {
                                 detectDragGestures(
                                     onDragStart = {
@@ -357,7 +357,7 @@ fun DashboardCustomizerContent(
                             imageVector = Icons.Default.DragIndicator,
                             contentDescription = "Drag to reorder ${itemId.label}",
                             tint = if (isDragging) colorScheme.primary else colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
 
@@ -365,19 +365,19 @@ fun DashboardCustomizerContent(
                         imageVector = dashboardItemIcon(itemId),
                         contentDescription = null,
                         tint = if (isVisible) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text(
                                 text = itemId.label,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.5.sp,
+                                fontSize = 13.sp,
                                 color = if (isVisible) colorScheme.onSurface else colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -393,7 +393,8 @@ fun DashboardCustomizerContent(
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                     )
                                 }
                             }
@@ -407,12 +408,17 @@ fun DashboardCustomizerContent(
                         )
                     }
 
-                    // Accessible up/down reorder buttons (48.dp touch targets preserved via IconButton defaults)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Compact up/down reorder buttons + Switch leaving ample room for title text
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         IconButton(
                             onClick = { onMoveItem(index, index - 1) },
                             enabled = index > 0,
-                            modifier = Modifier.testTag("move_up_${itemId.id}")
+                            modifier = Modifier
+                                .size(34.dp)
+                                .testTag("move_up_${itemId.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.KeyboardArrowUp,
@@ -423,7 +429,9 @@ fun DashboardCustomizerContent(
                         IconButton(
                             onClick = { onMoveItem(index, index + 1) },
                             enabled = index < orderedIds.lastIndex,
-                            modifier = Modifier.testTag("move_down_${itemId.id}")
+                            modifier = Modifier
+                                .size(34.dp)
+                                .testTag("move_down_${itemId.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.KeyboardArrowDown,

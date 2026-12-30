@@ -33,6 +33,7 @@ object BackupCrypto {
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
     private const val GCM_TAG_BITS = 128
+    private const val MAX_DECOMPRESSED_BYTES = 50 * 1024 * 1024 // 50 MB safety cap
 
     // Domain separation pepper for deterministic account-linked backup recovery
     private const val ACCOUNT_KEY_DOMAIN_PEPPER =
@@ -210,8 +211,15 @@ object BackupCrypto {
         val bos = ByteArrayOutputStream()
         GZIPInputStream(ByteArrayInputStream(compressed)).use { gzip ->
             val buffer = ByteArray(8192)
+            var total = 0
             var read: Int
             while (gzip.read(buffer).also { read = it } != -1) {
+                total += read
+                if (total > MAX_DECOMPRESSED_BYTES) {
+                    throw IllegalArgumentException(
+                        "Decompressed backup exceeds the ${MAX_DECOMPRESSED_BYTES / (1024 * 1024)} MB safety limit."
+                    )
+                }
                 bos.write(buffer, 0, read)
             }
         }

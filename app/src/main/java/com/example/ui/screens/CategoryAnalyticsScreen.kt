@@ -45,12 +45,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.ui.theme.ChartColorPalettes
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.TransactionEntity
@@ -59,6 +62,7 @@ import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -112,14 +116,17 @@ fun CategoryAnalyticsScreen(
     val fullMonthYearFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.US) }
     val shortMonthFormat = remember { SimpleDateFormat("MMM", Locale.US) }
     val dateGroupFormat = remember { SimpleDateFormat("dd EEE MM.yyyy", Locale.US) }
+    val detailDateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US) }
+    var selectedTxForDetail by remember { mutableStateOf<TransactionEntity?>(null) }
 
     val curYear = selectedMonthYear.get(Calendar.YEAR)
     val curMonth = selectedMonthYear.get(Calendar.MONTH)
 
-    // Filter transactions for this category in the current month
+    // Filter transactions for this category in the current month (reusing Calendar instance)
     val categoryMonthTransactions = remember(transactions, categoryName, curYear, curMonth) {
+        val cal = Calendar.getInstance()
         transactions.filter { tx ->
-            val cal = Calendar.getInstance().apply { timeInMillis = tx.dateMillis }
+            cal.timeInMillis = tx.dateMillis
             cal.get(Calendar.YEAR) == curYear &&
                     cal.get(Calendar.MONTH) == curMonth &&
                     tx.category.equals(categoryName, ignoreCase = true)
@@ -145,8 +152,9 @@ fun CategoryAnalyticsScreen(
     }
 
     val totalMonthVolume = remember(transactions, curYear, curMonth, isIncomeCategory, baseCurrency) {
+        val cal = Calendar.getInstance()
         val monthTxs = transactions.filter { tx ->
-            val cal = Calendar.getInstance().apply { timeInMillis = tx.dateMillis }
+            cal.timeInMillis = tx.dateMillis
             cal.get(Calendar.YEAR) == curYear && cal.get(Calendar.MONTH) == curMonth
         }
         if (isIncomeCategory) {
@@ -169,8 +177,9 @@ fun CategoryAnalyticsScreen(
         if (isIncomeCategory) {
             ChartColorPalettes.getColorForCategory(categoryName, isIncome = true)
         } else {
+            val cal = Calendar.getInstance()
             val monthExpenses = transactions.filter { tx ->
-                val cal = Calendar.getInstance().apply { timeInMillis = tx.dateMillis }
+                cal.timeInMillis = tx.dateMillis
                 cal.get(Calendar.YEAR) == curYear && cal.get(Calendar.MONTH) == curMonth &&
                         !tx.type.equals("INCOME", ignoreCase = true) && !tx.type.equals("TRANSFER", ignoreCase = true)
             }
@@ -265,10 +274,17 @@ fun CategoryAnalyticsScreen(
         if (idx != -1) idx else 12.coerceAtMost(monthlyHistory.lastIndex)
     }
 
-    // Interactive point selection & floating draggable pop-up state
-    var selectedPointIndex by remember { mutableStateOf<Int?>(12) }
+    // Interactive point selection & floating draggable pop-up state (synced with selectedMonthYear)
+    var selectedPointIndex by remember { mutableStateOf<Int?>(currentMonthIdx) }
     var chartPopupOffsetX by remember { mutableFloatStateOf(0f) }
     var chartPopupOffsetY by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(curYear, curMonth, monthlyHistory) {
+        val matchingIdx = monthlyHistory.indexOfFirst { it.year == curYear && it.monthIndex == curMonth }
+        if (matchingIdx != -1) {
+            selectedPointIndex = matchingIdx
+        }
+    }
 
     // Filtered entries for bottom list
     val entriesToDisplay = remember(categoryMonthTransactions, selectedSubcategoryFilter) {
@@ -302,33 +318,44 @@ fun CategoryAnalyticsScreen(
                             text = categoryName,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 6.dp)
                         )
 
                         // Month switcher: < Sept 2026 >
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = {
-                                val c = selectedMonthYear.clone() as Calendar
-                                c.add(Calendar.MONTH, -1)
-                                selectedMonthYear = c
-                                chartPopupOffsetX = 0f
-                                chartPopupOffsetY = 0f
-                            }) {
+                            IconButton(
+                                onClick = {
+                                    val c = selectedMonthYear.clone() as Calendar
+                                    c.add(Calendar.MONTH, -1)
+                                    selectedMonthYear = c
+                                    chartPopupOffsetX = 0f
+                                    chartPopupOffsetY = 0f
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
                                 Icon(Icons.Default.ChevronLeft, contentDescription = "Previous", tint = Color.LightGray)
                             }
                             Text(
                                 text = monthYearFormat.format(selectedMonthYear.time),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
                             )
-                            IconButton(onClick = {
-                                val c = selectedMonthYear.clone() as Calendar
-                                c.add(Calendar.MONTH, 1)
-                                selectedMonthYear = c
-                                chartPopupOffsetX = 0f
-                                chartPopupOffsetY = 0f
-                            }) {
+                            IconButton(
+                                onClick = {
+                                    val c = selectedMonthYear.clone() as Calendar
+                                    c.add(Calendar.MONTH, 1)
+                                    selectedMonthYear = c
+                                    chartPopupOffsetX = 0f
+                                    chartPopupOffsetY = 0f
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
                                 Icon(Icons.Default.ChevronRight, contentDescription = "Next", tint = Color.LightGray)
                             }
                         }
@@ -369,21 +396,28 @@ fun CategoryAnalyticsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            ) {
                                 Box(modifier = Modifier.size(10.dp).background(catColor, CircleShape))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = categoryName,
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 17.sp
+                                    fontSize = 17.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             Text(
-                                text = SimpleDateFormat("MMMM yyyy", Locale.US).format(selectedMonthYear.time),
+                                text = fullMonthYearFormat.format(selectedMonthYear.time),
                                 color = Color(0xFF94A3B8),
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
 
@@ -639,9 +673,12 @@ fun CategoryAnalyticsScreen(
             } else {
                 groupedEntries.forEach { (dateStr, entries) ->
                     item(key = "cat_date_hdr_$dateStr") {
-                        // Date Header bar: Day | Date | Total Income / Expense
-                        val dayIncome = entries.filter { it.type == "INCOME" }.sumOf { it.amount }
-                        val dayExpense = entries.filter { it.type != "INCOME" && it.type != "TRANSFER" }.sumOf { it.amount }
+                        // Date Header bar: Day | Date | Total Income / Expense (converted to baseCurrency)
+                        val dayIncome = entries.filter { it.type == "INCOME" }
+                            .sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+                        val dayExpense = entries.filter { it.type != "INCOME" && it.type != "TRANSFER" }
+                            .sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+                        val useSlash = CurrencyService.isTshCurrency(baseCurrency)
 
                         Surface(
                             color = Color(0xFF2D2D36),
@@ -655,19 +692,31 @@ fun CategoryAnalyticsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(dateStr, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(
+                                    text = dateStr,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text(
-                                        CurrencyService.formatDisplayAmount(dayIncome, baseCurrency, withSuffixSlashEquals = true),
+                                        CurrencyService.formatDisplayAmount(dayIncome, baseCurrency, withSuffixSlashEquals = useSlash),
                                         color = Color(0xFF90CAF9),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                     Text(
-                                        CurrencyService.formatDisplayAmount(dayExpense, baseCurrency, withSuffixSlashEquals = true),
+                                        CurrencyService.formatDisplayAmount(dayExpense, baseCurrency, withSuffixSlashEquals = useSlash),
                                         color = Color(0xFFEF9A9A),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -687,15 +736,16 @@ fun CategoryAnalyticsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 4.dp)
+                                .clickable { selectedTxForDetail = tx }
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(0.32f)) {
+                                Column(modifier = Modifier.weight(0.30f)) {
                                     Text(
                                         text = tx.category,
                                         color = Color(0xFF94A3B8),
@@ -713,7 +763,7 @@ fun CategoryAnalyticsScreen(
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Column(modifier = Modifier.weight(0.43f)) {
+                                Column(modifier = Modifier.weight(0.42f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = tx.title,
@@ -721,7 +771,8 @@ fun CategoryAnalyticsScreen(
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 12.5.sp,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
                                         if (tx.notes.isNotBlank()) {
                                             Spacer(modifier = Modifier.width(4.dp))
@@ -735,7 +786,7 @@ fun CategoryAnalyticsScreen(
                                         }
                                     }
                                     Text(
-                                        text = acc?.name ?: "Cash Daily",
+                                        text = acc?.name ?: "Unassigned",
                                         color = SlateGrey400,
                                         fontSize = 10.sp,
                                         maxLines = 1,
@@ -743,12 +794,15 @@ fun CategoryAnalyticsScreen(
                                     )
                                 }
                                 Text(
-                                    text = CurrencyService.formatDisplayAmount(tx.amount, tx.currency, withSuffixSlashEquals = true),
+                                    text = CurrencyService.formatDisplayAmount(tx.amount, tx.currency, withSuffixSlashEquals = CurrencyService.isTshCurrency(tx.currency)),
                                     color = if (tx.type == "INCOME") Color(0xFF60A5FA) else Color(0xFFF87171),
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.5.sp,
                                     textAlign = TextAlign.End,
-                                    modifier = Modifier.weight(0.25f)
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(0.28f)
                                 )
                             }
                         }
@@ -756,6 +810,49 @@ fun CategoryAnalyticsScreen(
                 }
             }
         }
+    }
+
+    // Transaction Detail Dialog when tapping a row
+    selectedTxForDetail?.let { tx ->
+        val accId = if (tx.type.equals("INCOME", ignoreCase = true)) {
+            tx.toAccountId ?: tx.fromAccountId
+        } else {
+            tx.fromAccountId ?: tx.toAccountId
+        }
+        val accName = accounts.find { it.id == accId }?.name ?: "Unassigned"
+        AlertDialog(
+            onDismissRequest = { selectedTxForDetail = null },
+            title = {
+                Text(
+                    text = tx.title.ifBlank { tx.category },
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${tx.type.uppercase(Locale.US)} • ${CurrencyService.format(tx.amount, tx.currency)}",
+                        fontWeight = FontWeight.Bold,
+                        color = if (tx.type.equals("INCOME", ignoreCase = true)) ForestGreenPrimary else ExpenseRed,
+                        fontSize = 15.sp
+                    )
+                    HorizontalDivider()
+                    Text("Category: ${tx.category}${if (tx.subcategory.isNotBlank()) " • ${tx.subcategory}" else ""}", fontSize = 13.sp)
+                    Text("Account: $accName", fontSize = 13.sp)
+                    Text("Date: ${detailDateFormat.format(Date(tx.dateMillis))}", fontSize = 13.sp)
+                    if (tx.notes.isNotBlank()) {
+                        Text("Notes: ${tx.notes}", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedTxForDetail = null }) {
+                    Text("Close")
+                }
+            }
+        )
     }
 }
 
@@ -779,6 +876,45 @@ fun MultiMonthTrendLineChart(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+    val pxPerMonth = with(density) { 68.dp.toPx() }
+    val leadOffsetPx = with(density) { 90.dp.toPx() }
+    val stepScrollPx = with(density) { 220.dp.toPx() }
+    var chartContainerSize by remember { mutableStateOf(IntSize.Zero) }
+
+    val latestData by rememberUpdatedState(data)
+    val latestOnSelectPoint by rememberUpdatedState(onSelectPoint)
+    val latestPopupOffsetX by rememberUpdatedState(popupOffsetX)
+    val latestPopupOffsetY by rememberUpdatedState(popupOffsetY)
+    val latestOnSetPopupOffset by rememberUpdatedState(onSetPopupOffset)
+
+    // Hoisted native Paints
+    val yAxisPaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.parseColor("#94A3B8")
+            textSize = with(density) { 8.5.sp.toPx() }
+            textAlign = android.graphics.Paint.Align.RIGHT
+            isAntiAlias = true
+        }
+    }
+    val xPaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.LTGRAY
+            textSize = with(density) { 9.sp.toPx() }
+            textAlign = android.graphics.Paint.Align.CENTER
+            isAntiAlias = true
+        }
+    }
+    val activeXPaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            textSize = with(density) { 9.5.sp.toPx() }
+            textAlign = android.graphics.Paint.Align.CENTER
+            isFakeBoldText = true
+            isAntiAlias = true
+        }
+    }
+
     val chartAccent = remember(categoryName, selectedSubcategory, isIncome, categoryColor) {
         val raw = if (!selectedSubcategory.isNullOrBlank()) {
             ChartColorPalettes.getColorForSubcategory(categoryName, selectedSubcategory, isIncome)
@@ -790,15 +926,16 @@ fun MultiMonthTrendLineChart(
         raw.ensureDarkSurfaceReadable()
     }
 
-    // Auto-scroll to center the current month on first display
+    // Auto-scroll to center the selected/current month using real pixel conversion
     val currentMonthIndex = remember(data) {
         val idx = data.indexOfFirst { it.isCurrentSelectedMonth }
         if (idx != -1) idx else data.size / 2
     }
-    LaunchedEffect(data) {
+    LaunchedEffect(data, selectedPointIndex) {
         if (data.isNotEmpty()) {
-            val targetPx = (currentMonthIndex * 68 - 90).coerceAtLeast(0)
-            scrollState.scrollTo(targetPx)
+            val focusIdx = selectedPointIndex ?: currentMonthIndex
+            val targetPx = (focusIdx * pxPerMonth - leadOffsetPx).roundToInt().coerceAtLeast(0)
+            scrollState.animateScrollTo(targetPx)
         }
     }
 
@@ -817,94 +954,95 @@ fun MultiMonthTrendLineChart(
     }
 
     Column(modifier = modifier) {
-        // X-Axis Navigation & Time Controls Bar
+        // X-Axis Navigation & Time Controls Bar (compact for 360dp screens)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color(0xFF1E2430),
-                    modifier = Modifier
-                        .clickable {
-                            coroutineScope.launch {
-                                scrollState.animateScrollBy(-220f)
-                            }
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xFF1E2430),
+                modifier = Modifier
+                    .clickable {
+                        coroutineScope.launch {
+                            scrollState.animateScrollBy(-stepScrollPx)
                         }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.ChevronLeft,
-                            contentDescription = "Scroll backward months",
-                            tint = Color.LightGray,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Text("Backward", fontSize = 11.sp, color = Color.LightGray, fontWeight = FontWeight.SemiBold)
                     }
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (data.getOrNull(selectedPointIndex ?: -1)?.isCurrentSelectedMonth == true)
-                        MintAccent.copy(alpha = 0.22f) else Color(0xFF1E2430),
-                    border = BorderStroke(0.8.dp, if (data.getOrNull(selectedPointIndex ?: -1)?.isCurrentSelectedMonth == true) MintAccent else Color.Transparent),
-                    modifier = Modifier
-                        .clickable {
-                            coroutineScope.launch {
-                                val targetPx = (currentMonthIndex * 68 - 90).coerceAtLeast(0)
-                                scrollState.animateScrollTo(targetPx)
-                            }
-                            data.getOrNull(currentMonthIndex)?.let { onSelectPoint(it) }
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text("Today (Current)", fontSize = 11.sp, color = PureWhite, fontWeight = FontWeight.Bold)
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color(0xFF1E2430),
-                    modifier = Modifier
-                        .clickable {
-                            coroutineScope.launch {
-                                scrollState.animateScrollBy(220f)
-                            }
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Front", fontSize = 11.sp, color = Color.LightGray, fontWeight = FontWeight.SemiBold)
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = "Scroll front months",
-                            tint = Color.LightGray,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.ChevronLeft,
+                        contentDescription = "Scroll backward months",
+                        tint = Color.LightGray,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text("Back", fontSize = 10.5.sp, color = Color.LightGray, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
             }
 
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = if (data.getOrNull(selectedPointIndex ?: -1)?.isCurrentSelectedMonth == true)
+                    MintAccent.copy(alpha = 0.22f) else Color(0xFF1E2430),
+                border = BorderStroke(0.8.dp, if (data.getOrNull(selectedPointIndex ?: -1)?.isCurrentSelectedMonth == true) MintAccent else Color.Transparent),
+                modifier = Modifier
+                    .clickable {
+                        coroutineScope.launch {
+                            val targetPx = (currentMonthIndex * pxPerMonth - leadOffsetPx).roundToInt().coerceAtLeast(0)
+                            scrollState.animateScrollTo(targetPx)
+                        }
+                        data.getOrNull(currentMonthIndex)?.let { onSelectPoint(it) }
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text("Today", fontSize = 10.5.sp, color = PureWhite, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            }
+
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xFF1E2430),
+                modifier = Modifier
+                    .clickable {
+                        coroutineScope.launch {
+                            scrollState.animateScrollBy(stepScrollPx)
+                        }
+                    }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Next", fontSize = 10.5.sp, color = Color.LightGray, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = "Scroll front months",
+                        tint = Color.LightGray,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
             Text(
-                text = "Scroll X-Axis ↔",
-                fontSize = 10.5.sp,
+                text = "Swipe ↔",
+                fontSize = 10.sp,
                 color = SlateGrey400,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false
             )
         }
 
         // Main Chart Area: Left Fixed Y-Axis + Right Horizontally Scrollable Trend Canvas
-        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .onSizeChanged { chartContainerSize = it }
+        ) {
             Row(modifier = Modifier.fillMaxSize()) {
                 // Fixed Sticky Y-Axis Column (Doesn't scroll away!)
                 Box(
@@ -917,11 +1055,6 @@ fun MultiMonthTrendLineChart(
                         val paddingBottom = 26.dp.toPx()
                         val chartHeight = size.height - paddingTop - paddingBottom
                         val ySteps = listOf(0.0, maxAmount / 2.0, maxAmount)
-                        val textPaint = android.graphics.Paint().apply {
-                            color = android.graphics.Color.parseColor("#94A3B8")
-                            textSize = 8.5.sp.toPx()
-                            textAlign = android.graphics.Paint.Align.RIGHT
-                        }
                         ySteps.forEach { stepVal ->
                             val ratio = (stepVal / maxAmount).toFloat()
                             val yPos = paddingTop + chartHeight * (1f - ratio)
@@ -934,7 +1067,7 @@ fun MultiMonthTrendLineChart(
                                 label,
                                 size.width - 4.dp.toPx(),
                                 yPos + 3.dp.toPx(),
-                                textPaint
+                                yAxisPaint
                             )
                         }
                     }
@@ -953,21 +1086,22 @@ fun MultiMonthTrendLineChart(
                         modifier = Modifier
                             .width(totalCanvasWidth)
                             .fillMaxHeight()
-                            .pointerInput(data) {
+                            .pointerInput(Unit) {
                                 detectTapGestures { tapOffset ->
+                                    val currentData = latestData
                                     val paddingLeft = 24.dp.toPx()
                                     val paddingRight = 24.dp.toPx()
                                     val chartWidth = size.width - paddingLeft - paddingRight
-                                    if (data.isNotEmpty()) {
-                                        val xSpacing = chartWidth / (data.size - 1).coerceAtLeast(1)
-                                        val tapped = data.minByOrNull { pt ->
+                                    if (currentData.isNotEmpty()) {
+                                        val xSpacing = chartWidth / (currentData.size - 1).coerceAtLeast(1)
+                                        val tapped = currentData.minByOrNull { pt ->
                                             val ptX = paddingLeft + pt.index * xSpacing
                                             abs(tapOffset.x - ptX)
                                         }
                                         if (tapped != null) {
                                             val ptX = paddingLeft + tapped.index * xSpacing
                                             if (abs(tapOffset.x - ptX) <= xSpacing * 0.65f) {
-                                                onSelectPoint(tapped)
+                                                latestOnSelectPoint(tapped)
                                             }
                                         }
                                     }
@@ -1064,19 +1198,6 @@ fun MultiMonthTrendLineChart(
                             }
                         }
 
-                        // Draw Nodes and X-Axis labels
-                        val xPaint = android.graphics.Paint().apply {
-                            color = android.graphics.Color.LTGRAY
-                            textSize = 9.sp.toPx()
-                            textAlign = android.graphics.Paint.Align.CENTER
-                        }
-                        val activeXPaint = android.graphics.Paint().apply {
-                            color = android.graphics.Color.WHITE
-                            textSize = 9.5.sp.toPx()
-                            textAlign = android.graphics.Paint.Align.CENTER
-                            isFakeBoldText = true
-                        }
-
                         points.forEachIndexed { idx, pt ->
                             val isSelected = idx == selectedPointIndex
                             val isCurrent = data[idx].isCurrentSelectedMonth
@@ -1144,10 +1265,14 @@ fun MultiMonthTrendLineChart(
                     shadowElevation = 6.dp,
                     border = BorderStroke(1.dp, chartAccent.copy(alpha = 0.75f)),
                     modifier = Modifier
-                        .pointerInput(selectedPointIndex) {
+                        .pointerInput(chartContainerSize) {
                             detectDragGestures { change, dragAmount ->
                                 change.consume()
-                                onDragPopup(dragAmount.x, dragAmount.y)
+                                val maxLeft = -(chartContainerSize.width - 140.dp.toPx()).coerceAtLeast(0f)
+                                val maxDown = (chartContainerSize.height - 68.dp.toPx()).coerceAtLeast(0f)
+                                val nextX = (latestPopupOffsetX + dragAmount.x).coerceIn(maxLeft, 0f)
+                                val nextY = (latestPopupOffsetY + dragAmount.y).coerceIn(0f, maxDown)
+                                latestOnSetPopupOffset(nextX, nextY)
                             }
                         }
                         .wrapContentSize()

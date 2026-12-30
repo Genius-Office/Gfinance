@@ -95,6 +95,8 @@ object ExcelDataService {
     )
 
     private const val MAX_IMPORT_BYTES = 25 * 1024 * 1024 // 25 MB safety cap
+    private const val MAX_DECOMPRESSED_BYTES = 50 * 1024 * 1024 // 50 MB ZIP decompression cap
+    private const val MAX_XLSX_COLUMNS = 256
 
     private fun threadLocalDateFormat(pattern: String): ThreadLocal<SimpleDateFormat> =
         object : ThreadLocal<SimpleDateFormat>() {
@@ -840,29 +842,36 @@ object ExcelDataService {
         val sharedStrings = mutableListOf<String>()
         var sheetContent: String? = null
 
-        // 1. Extract sharedStrings and first sheet XML from ZIP
+        // 1. Extract sharedStrings and first sheet XML from ZIP with 50 MB decompression cap
         try {
-            val zis = ZipInputStream(ByteArrayInputStream(bytes))
-            var entry = zis.nextEntry
-            while (entry != null) {
-                val entryName = entry.name.lowercase(Locale.ROOT)
-                if (entryName.endsWith("sharedstrings.xml")) {
-                    val xml = zis.bufferedReader(Charsets.UTF_8).readText()
-                    val siRegex = Regex("<si[^>]*>(.*?)</si>", RegexOption.DOT_MATCHES_ALL)
-                    val tRegex = Regex("<t[^>]*>(.*?)</t>", RegexOption.DOT_MATCHES_ALL)
-                    siRegex.findAll(xml).forEach { siMatch ->
-                        val text = tRegex.findAll(siMatch.groupValues[1])
-                            .map { unescapeXml(it.groupValues[1]) }
-                            .joinToString("")
-                        sharedStrings.add(text)
+            var remainingBudget = MAX_DECOMPRESSED_BYTES
+            ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    val entryName = entry.name.lowercase(Locale.ROOT)
+                    if (!entry.isDirectory && entryName.endsWith("sharedstrings.xml")) {
+                        val entryBytes = readBytesWithCap(zis, remainingBudget)
+                            ?: throw IllegalArgumentException("Excel workbook exceeds 50 MB decompressed safety limit.")
+                        remainingBudget -= entryBytes.size
+                        val xml = String(entryBytes, Charsets.UTF_8)
+                        val siRegex = Regex("<si[^>]*>(.*?)</si>", RegexOption.DOT_MATCHES_ALL)
+                        val tRegex = Regex("<t[^>]*>(.*?)</t>", RegexOption.DOT_MATCHES_ALL)
+                        siRegex.findAll(xml).forEach { siMatch ->
+                            val text = tRegex.findAll(siMatch.groupValues[1])
+                                .map { unescapeXml(it.groupValues[1]) }
+                                .joinToString("")
+                            sharedStrings.add(text)
+                        }
+                    } else if (!entry.isDirectory && sheetContent == null && entryName.contains("sheet") && entryName.endsWith(".xml")) {
+                        val entryBytes = readBytesWithCap(zis, remainingBudget)
+                            ?: throw IllegalArgumentException("Excel workbook exceeds 50 MB decompressed safety limit.")
+                        remainingBudget -= entryBytes.size
+                        sheetContent = String(entryBytes, Charsets.UTF_8)
                     }
-                } else if (sheetContent == null && entryName.contains("sheet") && entryName.endsWith(".xml")) {
-                    sheetContent = zis.bufferedReader(Charsets.UTF_8).readText()
+                    zis.closeEntry()
+                    entry = zis.nextEntry
                 }
-                zis.closeEntry()
-                entry = zis.nextEntry
             }
-            zis.close()
         } catch (e: Exception) {
             return ImportParseResult(
                 transactions = emptyList(),
@@ -899,6 +908,7 @@ object ExcelDataService {
         rowRegex.findAll(sheetContent).forEach { rowMatch ->
             val rowInner = rowMatch.groupValues[1]
             val cellMap = mutableMapOf<Int, String>()
+            var nextColIdx = 0
             var maxColIdx = -1
 
             cellRegex.findAll(rowInner).forEach { cMatch ->
@@ -910,9 +920,9 @@ object ExcelDataService {
                     val letters = rMatch.groupValues[1]
                     letters.fold(0) { acc, c -> acc * 26 + (c - 'A' + 1) } - 1
                 } else {
-                    maxColIdx + 1
+                    nextColIdx
                 }
-                if (colIdx > maxColIdx) maxColIdx = colIdx
+                nextColIdx = colIdx + 1
 
                 val isSharedString = attrs.contains("""t="s"""")
                 val isInlineString = attrs.contains("""t="inlineStr"""") || attrs.contains("""t="str"""")
@@ -930,8 +940,11 @@ object ExcelDataService {
                         val vVal = Regex("<v>(.*?)</v>").find(content)?.groupValues?.get(1)?.trim()
                         if (vVal != null) unescapeXml(vVal) else ""
                     }
+                }.trim()
+                if (colIdx in 0 until MAX_XLSX_COLUMNS && value.isNotBlank()) {
+                    cellMap[colIdx] = value
+                    if (colIdx > maxColIdx) maxColIdx = colIdx
                 }
-                cellMap[colIdx] = value.trim()
             }
 
             if (maxColIdx >= 0) {
@@ -939,9 +952,7 @@ object ExcelDataService {
                 for (c in 0..maxColIdx) {
                     rowCells.add(cellMap[c] ?: "")
                 }
-                if (rowCells.any { it.isNotBlank() }) {
-                    parsedRows.add(rowCells)
-                }
+                parsedRows.add(rowCells)
             }
         }
 
@@ -1227,26 +1238,34 @@ object ExcelDataService {
 
     private fun parseDateToMillis(dateStr: String): Long {
         val clean = dateStr.trim()
-        if (clean.toLongOrNull() != null && clean.length >= 10) {
-            return clean.toLong()
+        if (clean.isBlank()) return System.currentTimeMillis()
+        val epoch = clean.toLongOrNull()
+        if (epoch != null && clean.length >= 10) {
+            return if (epoch < 10_000_000_000L) epoch * 1000L else epoch
         }
         // Excel serial date number (e.g. 45123)
         val serialDays = clean.toDoubleOrNull()
         if (serialDays != null && serialDays in 20000.0..60000.0) {
             return ((serialDays - 25569.0) * 86400000.0).toLong()
         }
-        return try {
-            isoDateFormat.get()?.parse(clean)?.time
-                ?: shortDateFormat.get()?.parse(clean)?.time
-                ?: slashDateFormat.get()?.parse(clean)?.time
-                ?: altSlashDateFormat.get()?.parse(clean)?.time
-                ?: try { dashDateFormat.get()?.parse(clean)?.time } catch (_: Exception) { null }
-                ?: try { yearSlashDateFormat.get()?.parse(clean)?.time } catch (_: Exception) { null }
-                ?: try { dayMonYearFormat.get()?.parse(clean)?.time } catch (_: Exception) { null }
-                ?: try { monDayYearFormat.get()?.parse(clean)?.time } catch (_: Exception) { null }
-                ?: System.currentTimeMillis()
-        } catch (e: Exception) {
-            System.currentTimeMillis()
+        val formatters = listOf(
+            isoDateFormat,
+            shortDateFormat,
+            slashDateFormat,
+            altSlashDateFormat,
+            dashDateFormat,
+            yearSlashDateFormat,
+            dayMonYearFormat,
+            monDayYearFormat
+        )
+        for (fmt in formatters) {
+            val parsed = try {
+                fmt.get()?.parse(clean)?.time
+            } catch (_: Exception) {
+                null
+            }
+            if (parsed != null) return parsed
         }
+        return System.currentTimeMillis()
     }
 }

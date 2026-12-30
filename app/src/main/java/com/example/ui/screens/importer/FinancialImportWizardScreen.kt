@@ -1,7 +1,9 @@
 package com.example.ui.screens.importer
 
+import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -39,6 +41,9 @@ import com.example.domain.CurrencyService
 import com.example.domain.importer.*
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -58,6 +63,7 @@ fun FinancialImportWizardDialog(
     onImportFinishedNavigateToRecords: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val colorScheme = MaterialTheme.colorScheme
     val financeColors = LocalFinanceColors.current
 
@@ -92,6 +98,7 @@ fun FinancialImportWizardDialog(
 
     // Rollback confirmation dialog
     var batchToRollback by remember { mutableStateOf<ImportBatchEntity?>(null) }
+    var pendingCompleteRollbackUuid by remember { mutableStateOf<String?>(null) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -120,16 +127,25 @@ fun FinancialImportWizardDialog(
         newMappings: List<ColumnMappingEntry>? = doc.columnMappings,
         newDateOrder: DateOrderPreference = doc.detectedDateOrder
     ) {
-        val updated = FinancialImportParsers.buildTabularDocument(
-            metadata = doc.metadata,
-            sheets = doc.sheets,
-            selectedSheetId = newSheetId,
-            defaultCurrency = baseCurrency,
-            overrideMappings = if (newSheetId == doc.selectedSheetId) newMappings else null,
-            overrideDateOrder = newDateOrder
-        )
-        parsedDoc = updated
-        drafts = updated.drafts
+        isProcessing = true
+        coroutineScope.launch {
+            try {
+                val updated = withContext(Dispatchers.Default) {
+                    FinancialImportParsers.buildTabularDocument(
+                        metadata = doc.metadata,
+                        sheets = doc.sheets,
+                        selectedSheetId = newSheetId,
+                        defaultCurrency = baseCurrency,
+                        overrideMappings = if (newSheetId == doc.selectedSheetId) newMappings else null,
+                        overrideDateOrder = newDateOrder
+                    )
+                }
+                parsedDoc = updated
+                drafts = updated.drafts
+            } finally {
+                isProcessing = false
+            }
+        }
     }
 
     fun advanceFromStage() {
@@ -215,9 +231,20 @@ fun FinancialImportWizardDialog(
     }
 
     Dialog(
-        onDismissRequest = { if (!isProcessing) onDismiss() },
+        onDismissRequest = {
+            if (!isProcessing) {
+                if (currentStage == ImportStage.UPLOAD || currentStage == ImportStage.COMPLETE) {
+                    onDismiss()
+                } else {
+                    goBackStage()
+                }
+            }
+        },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = !isProcessing)
     ) {
+        BackHandler(enabled = !isProcessing && currentStage != ImportStage.UPLOAD && currentStage != ImportStage.COMPLETE) {
+            goBackStage()
+        }
         Surface(
             modifier = Modifier
                 .fillMaxSize()
@@ -225,7 +252,13 @@ fun FinancialImportWizardDialog(
                 .testTag("intelligent_import_wizard"),
             color = colorScheme.background
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
+            ) {
                 // TOP HEADER BAR
                 Surface(
                     color = financeColors.heroCardContainer,
@@ -368,7 +401,12 @@ fun FinancialImportWizardDialog(
                                 onTogglePaste = { showPasteInput = !showPasteInput },
                                 onPastedTextChange = { pastedText = it },
                                 onPickFile = {
-                                    filePickerLauncher.launch(arrayOf("*/*"))
+                                    try {
+                                        filePickerLauncher.launch(arrayOf("*/*"))
+                                    } catch (_: ActivityNotFoundException) {
+                                        errorBanner = "No file picker app is installed on this device. You can paste CSV or JSON data below instead."
+                                        Toast.makeText(context, "No file picker available on this device.", Toast.LENGTH_LONG).show()
+                                    }
                                 },
                                 onParsePasted = {
                                     val bytes = pastedText.toByteArray(Charsets.UTF_8)
@@ -485,7 +523,12 @@ fun FinancialImportWizardDialog(
                                 reconciliation = reconciliation,
                                 existingAccounts = existingAccounts,
                                 existingCustomCategories = existingCustomCategories,
-                                onUpdateDrafts = { drafts = it }
+                                onUpdateDrafts = { updated ->
+                                    drafts = updated
+                                    viewModel.validateImportDrafts(updated, reconciliation) { validated ->
+                                        drafts = validated
+                                    }
+                                }
                             )
 
                             ImportStage.CONFIRM -> {
@@ -502,9 +545,7 @@ fun FinancialImportWizardDialog(
                                 CompleteStageContent(
                                     report = rep,
                                     onRollback = {
-                                        viewModel.rollbackImportBatch(rep.batchUuid) {
-                                            onDismiss()
-                                        }
+                                        pendingCompleteRollbackUuid = rep.batchUuid
                                     },
                                     onDone = {
                                         onDismiss()
@@ -529,17 +570,18 @@ fun FinancialImportWizardDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             OutlinedButton(
                                 onClick = { goBackStage() },
                                 enabled = !isProcessing,
-                                shape = RoundedCornerShape(10.dp)
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Back")
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Back", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
 
                             val nextEnabled = !isProcessing && when (currentStage) {
@@ -549,12 +591,12 @@ fun FinancialImportWizardDialog(
                             }
 
                             val nextLabel = when (currentStage) {
-                                ImportStage.ANALYSE -> if (parsedDoc?.isStructuredNative == true) "Reconcile Accounts" else "Map Fields"
-                                ImportStage.MAP_FIELDS -> "Reconcile Accounts"
-                                ImportStage.RECONCILE -> "Validate & Check Duplicates"
-                                ImportStage.VALIDATE -> "Preview & Edit ($includedCount)"
+                                ImportStage.ANALYSE -> if (parsedDoc?.isStructuredNative == true) "Reconcile" else "Map Fields"
+                                ImportStage.MAP_FIELDS -> "Reconcile"
+                                ImportStage.RECONCILE -> "Validate"
+                                ImportStage.VALIDATE -> "Preview ($includedCount)"
                                 ImportStage.PREVIEW -> "Review Summary"
-                                ImportStage.CONFIRM -> "Confirm & Import ($includedCount)"
+                                ImportStage.CONFIRM -> "Import ($includedCount)"
                                 else -> "Next"
                             }
 
@@ -566,9 +608,18 @@ fun FinancialImportWizardDialog(
                                     contentColor = PureWhite
                                 ),
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.testTag("import_wizard_next_button")
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("import_wizard_next_button")
                             ) {
-                                Text(nextLabel, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(
+                                    text = nextLabel,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 if (currentStage != ImportStage.CONFIRM) {
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -621,6 +672,35 @@ fun FinancialImportWizardDialog(
             },
             dismissButton = {
                 TextButton(onClick = { showSaveProfileDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Rollback Stage 8 Completed Batch Confirmation
+    pendingCompleteRollbackUuid?.let { batchUuid ->
+        AlertDialog(
+            onDismissRequest = { pendingCompleteRollbackUuid = null },
+            title = { Text("Rollback Completed Import?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "This will permanently remove every record imported in this batch and restore your prior account balances. Continue?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingCompleteRollbackUuid = null
+                        viewModel.rollbackImportBatch(batchUuid) {
+                            onDismiss()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonExpense, contentColor = PureWhite)
+                ) {
+                    Text("Confirm Rollback", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCompleteRollbackUuid = null }) { Text("Cancel") }
             }
         )
     }
@@ -741,7 +821,13 @@ private fun UploadStageContent(
                     ) {
                         Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Select Financial File (.mmbak / Excel / JSON)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                        Text(
+                            text = "Select File (.mmbak / Excel / JSON)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     Row(
@@ -751,23 +837,31 @@ private fun UploadStageContent(
                         OutlinedButton(
                             onClick = onDownloadTemplate,
                             shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("download_excel_template_button")
                         ) {
-                            Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Excel Template", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Template", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
 
                         OutlinedButton(
                             onClick = onTogglePaste,
                             shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (showPasteInput) "Hide Paste" else "Paste CSV/JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (showPasteInput) "Hide Paste" else "Paste Data",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 

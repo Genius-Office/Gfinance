@@ -20,6 +20,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -59,6 +60,7 @@ import com.example.ui.components.JournalSortCustomizationDialog
 import com.example.ui.components.SyncAnimationOverlay
 import com.example.ui.screens.*
 import com.example.ui.screens.security.AppLockScreen
+import com.example.ui.screens.settings.SettingsSection
 import com.example.ui.theme.ForestGreenPrimary
 import com.example.ui.theme.LocalAnimationsEnabled
 import com.example.ui.theme.MyApplicationTheme
@@ -82,12 +84,19 @@ sealed class AppDestination {
     abstract val navToken: Long
 
     data class Home(override val navToken: Long = System.nanoTime()) : AppDestination()
-    data class Transactions(val initialTab: Int = 0, override val navToken: Long = System.nanoTime()) : AppDestination()
+    data class Transactions(
+        val initialTab: Int = 0,
+        val highlightTxId: Long = 0L,
+        override val navToken: Long = System.nanoTime()
+    ) : AppDestination()
     data class Budgets(val initialPage: Int = 1, override val navToken: Long = System.nanoTime()) : AppDestination()
     data class GoalsHabits(val initialTab: Int = 0, override val navToken: Long = System.nanoTime()) : AppDestination()
     data class Journal(val initialTag: String = "ALL", override val navToken: Long = System.nanoTime()) : AppDestination()
     data class Advisory(override val navToken: Long = System.nanoTime()) : AppDestination()
-    data class Settings(override val navToken: Long = System.nanoTime()) : AppDestination()
+    data class Settings(
+        val initialSection: SettingsSection? = null,
+        override val navToken: Long = System.nanoTime()
+    ) : AppDestination()
 }
 
 data class PendingDeepLink(
@@ -144,17 +153,31 @@ class MainActivity : FragmentActivity() {
                 ) {
                     val isAppLocked by AppLockManager.isAppLocked.collectAsState()
                     val deepLink by pendingDeepLink.collectAsState()
-                    if (isAppLocked) {
-                        AppLockScreen(
-                            activity = this@MainActivity,
-                            onUnlocked = { AppLockManager.unlock() }
-                        )
-                    } else {
+                    Box(modifier = Modifier.fillMaxSize()) {
                         MainAppScaffold(
                             viewModel = viewModel,
                             pendingDeepLink = deepLink,
                             onConsumeDeepLink = { _pendingDeepLink.value = null }
                         )
+                        if (isAppLocked) {
+                            BackHandler(enabled = true) {
+                                moveTaskToBack(true)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {}
+                                    )
+                            ) {
+                                AppLockScreen(
+                                    activity = this@MainActivity,
+                                    onUnlocked = { AppLockManager.unlock() }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -260,15 +283,21 @@ fun MainAppScaffold(
         val last = backStack.lastOrNull()
         val isSame = when {
             last is AppDestination.Home && dest is AppDestination.Home -> true
-            last is AppDestination.Transactions && dest is AppDestination.Transactions && last.initialTab == dest.initialTab -> true
+            last is AppDestination.Transactions && dest is AppDestination.Transactions &&
+                last.initialTab == dest.initialTab && last.highlightTxId == dest.highlightTxId -> true
             last is AppDestination.Budgets && dest is AppDestination.Budgets && last.initialPage == dest.initialPage -> true
             last is AppDestination.GoalsHabits && dest is AppDestination.GoalsHabits && last.initialTab == dest.initialTab -> true
             last is AppDestination.Journal && dest is AppDestination.Journal && last.initialTag == dest.initialTag -> true
             last is AppDestination.Advisory && dest is AppDestination.Advisory -> true
-            last is AppDestination.Settings && dest is AppDestination.Settings -> true
+            last is AppDestination.Settings && dest is AppDestination.Settings && last.initialSection == dest.initialSection -> true
             else -> false
         }
         if (isSame) return
+
+        // Reset transient subpage/tab flags so stale states never leak across destinations
+        viewModel.setAccountsTabActive(false)
+        viewModel.setSettingsSubPageActive(false)
+        viewModel.setDetailedFinancialPageActive(false)
 
         // Remove any prior occurrence of the same top-level screen (except Home root)
         val targetScreen = screenOf(dest)
@@ -283,6 +312,9 @@ fun MainAppScaffold(
 
     fun navigateBack(): Boolean {
         if (backStack.size > 1) {
+            viewModel.setAccountsTabActive(false)
+            viewModel.setSettingsSubPageActive(false)
+            viewModel.setDetailedFinancialPageActive(false)
             backStack.removeAt(backStack.size - 1)
             return true
         }
@@ -321,7 +353,6 @@ fun MainAppScaffold(
     var showLostDevicePrompt by remember {
         mutableStateOf(!onboardingPrefs.getBoolean("cloud_restore_prompt_dismissed", false))
     }
-    val txList by viewModel.transactions.collectAsState()
     val isCloudAuthorized by viewModel.isCloudAuthorized.collectAsState()
 
     // Consume notification deep links
@@ -329,7 +360,7 @@ fun MainAppScaffold(
         val dl = pendingDeepLink ?: return@LaunchedEffect
         when (dl.openScreen) {
             "quick_add" -> showComprehensiveEntryDialog = true
-            "transactions" -> navigateTo(AppDestination.Transactions(0))
+            "transactions" -> navigateTo(AppDestination.Transactions(initialTab = 0, highlightTxId = dl.highlightTxId))
             "settings" -> navigateTo(AppDestination.Settings())
         }
         onConsumeDeepLink()
@@ -409,6 +440,8 @@ fun MainAppScaffold(
                 val hideFab = currentScreen == Screen.Journal ||
                         currentScreen == Screen.Settings ||
                         currentScreen == Screen.Budgets ||
+                        currentScreen == Screen.Advisory ||
+                        isDetailedFinancialPageActive ||
                         (currentScreen == Screen.Transactions && isAccountsTabActive)
 
                 Scaffold(
@@ -495,15 +528,17 @@ fun MainAppScaffold(
                                             )
                                         }
                                     }
-                                    IconButton(
-                                        onClick = { showJournalSortDialog = true },
-                                        modifier = Modifier.testTag("top_bar_customization_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Tune,
-                                            contentDescription = "Customization & Sort Options",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
+                                    if (currentScreen == Screen.Journal) {
+                                        IconButton(
+                                            onClick = { showJournalSortDialog = true },
+                                            modifier = Modifier.testTag("top_bar_customization_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Tune,
+                                                contentDescription = "Customization & Sort Options",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
                                     }
                                 },
                                 colors = TopAppBarDefaults.topAppBarColors(
@@ -537,19 +572,14 @@ fun MainAppScaffold(
                     },
                     bottomBar = {
                         val tabCount = primaryNavScreens.size
-                        fun screenLabelFor(screen: Screen, compact: Boolean): String = when (screen) {
+                        fun screenLabelFor(screen: Screen): String = when (screen) {
                             Screen.Home -> LanguageService.getString("nav_dashboard", currentLanguage)
-                                .let { if (compact && it.length > 7) "Home" else it }
                             Screen.Transactions -> LanguageService.getString("nav_records", currentLanguage)
-                                .let { if (compact && it.length > 8) "Records" else it }
                             Screen.Budgets -> LanguageService.getString("nav_budgets", currentLanguage)
-                                .let { if (compact && it.length > 8) "Budget" else it }
                             Screen.GoalsHabits -> LanguageService.getString("nav_milestones", currentLanguage)
-                                .let { if (compact && it.length > 8) "Goals" else it }
-                            Screen.Journal -> if (compact) "Planner" else "Planner"
-                            Screen.Advisory -> if (compact) "AI" else "AI Advisory"
+                            Screen.Journal -> LanguageService.getString("nav_journal", currentLanguage)
+                            Screen.Advisory -> LanguageService.getString("nav_advisory", currentLanguage)
                             Screen.Settings -> LanguageService.getString("nav_settings", currentLanguage)
-                                .let { if (compact && it.length > 8) "More" else it }
                         }
                         fun destFor(screen: Screen): AppDestination = when (screen) {
                             Screen.Home -> AppDestination.Home()
@@ -563,129 +593,88 @@ fun MainAppScaffold(
                             Screen.Advisory -> AppDestination.Advisory()
                             Screen.Settings -> AppDestination.Settings()
                         }
-                        fun isTabSelected(screen: Screen): Boolean =
-                            currentScreen == screen ||
-                                (screen == Screen.GoalsHabits &&
-                                    ((!appearanceLayoutConfig.showPlannerTab && currentScreen == Screen.Journal) ||
-                                        (!appearanceLayoutConfig.showAdvisoryTab && currentScreen == Screen.Advisory)))
+                        fun isTabSelected(screen: Screen): Boolean = currentScreen == screen
 
-                        if (tabCount <= 5) {
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                contentColor = MaterialTheme.colorScheme.primary,
-                                tonalElevation = 4.dp,
-                                modifier = Modifier.testTag("bottom_nav_bar")
+                        // Unified adaptive bottom bar for 5, 6, or 7 tabs: consistent height, single inset, preserves localization
+                        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                        val labelFontSize = when {
+                            tabCount >= 7 && fontScale > 1.15f -> 9.sp
+                            tabCount >= 7 -> 9.5.sp
+                            tabCount == 6 && fontScale > 1.15f -> 9.5.sp
+                            tabCount == 6 -> 10.5.sp
+                            fontScale > 1.15f -> 10.5.sp
+                            else -> 11.sp
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 4.dp,
+                            shadowElevation = 2.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .testTag("bottom_nav_bar")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 68.dp)
+                                    .padding(horizontal = if (tabCount <= 5) 4.dp else 2.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 primaryNavScreens.forEach { screen ->
                                     val isSelected = isTabSelected(screen)
-                                    val screenTitle = screenLabelFor(screen, compact = false)
-                                    NavigationBarItem(
-                                        selected = isSelected,
-                                        onClick = {
-                                            if (currentScreen != screen) {
-                                                navigateTo(destFor(screen))
+                                    val screenTitle = screenLabelFor(screen)
+                                    val tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 60.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                if (currentScreen != screen) {
+                                                    navigateTo(destFor(screen))
+                                                }
                                             }
-                                        },
-                                        icon = {
+                                            .padding(vertical = 4.dp, horizontal = 1.dp)
+                                            .testTag("nav_${screen.route}")
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(
+                                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                                    else Color.Transparent
+                                                )
+                                                .padding(
+                                                    horizontal = when {
+                                                        tabCount >= 7 -> 8.dp
+                                                        tabCount == 6 -> 12.dp
+                                                        else -> 16.dp
+                                                    },
+                                                    vertical = 4.dp
+                                                )
+                                        ) {
                                             Icon(
                                                 imageVector = screen.icon,
                                                 contentDescription = screenTitle,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        },
-                                        label = {
-                                            Text(
-                                                text = screenTitle,
-                                                fontSize = 11.sp,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                        ),
-                                        modifier = Modifier.testTag("nav_${screen.route}")
-                                    )
-                                }
-                            }
-                        } else {
-                            // Compact adaptive bottom bar for 6 or 7 tabs: stays legible on small screens and large fonts
-                            val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-                            val labelFontSize = when {
-                                tabCount >= 7 && fontScale > 1.15f -> 9.sp
-                                tabCount >= 7 -> 10.sp
-                                fontScale > 1.15f -> 10.sp
-                                else -> 10.5.sp
-                            }
-                            Surface(
-                                color = MaterialTheme.colorScheme.surface,
-                                tonalElevation = 4.dp,
-                                shadowElevation = 2.dp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .navigationBarsPadding()
-                                    .testTag("bottom_nav_bar")
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 64.dp)
-                                        .padding(horizontal = 2.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    primaryNavScreens.forEach { screen ->
-                                        val isSelected = isTabSelected(screen)
-                                        val screenTitle = screenLabelFor(screen, compact = true)
-                                        val tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Center,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 56.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .clickable {
-                                                    if (currentScreen != screen) {
-                                                        navigateTo(destFor(screen))
-                                                    }
-                                                }
-                                                .padding(vertical = 4.dp, horizontal = 1.dp)
-                                                .testTag("nav_${screen.route}")
-                                        ) {
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(
-                                                        if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                                        else Color.Transparent
-                                                    )
-                                                    .padding(horizontal = if (tabCount >= 7) 8.dp else 12.dp, vertical = 4.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = screen.icon,
-                                                    contentDescription = screenTitle,
-                                                    tint = tint,
-                                                    modifier = Modifier.size(if (tabCount >= 7) 20.dp else 21.dp)
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = screenTitle,
-                                                fontSize = labelFontSize,
-                                                lineHeight = (labelFontSize.value + 1.5f).sp,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = tint,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
+                                                tint = tint,
+                                                modifier = Modifier.size(if (tabCount >= 7) 20.dp else 22.dp)
                                             )
                                         }
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = screenTitle,
+                                            fontSize = labelFontSize,
+                                            lineHeight = (labelFontSize.value + 1.5f).sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = tint,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -718,7 +707,7 @@ fun MainAppScaffold(
                                 is AppDestination.Home -> HomeScreen(
                                     viewModel = viewModel,
                                     onNavigateToTransactions = { navigateTo(AppDestination.Transactions(0)) },
-                                    onNavigateToBudgets = { navigateTo(AppDestination.Budgets(1)) },
+                                    onNavigateToBudgets = { navigateTo(AppDestination.Budgets(initialPage = 2)) },
                                     onNavigateToGoals = { navigateTo(AppDestination.GoalsHabits(0)) },
                                     onNavigateToHabitsPortal = { navigateTo(AppDestination.GoalsHabits(1)) },
                                     onNavigateToIncomeAllocation = { navigateTo(AppDestination.Budgets(0)) },
@@ -732,55 +721,71 @@ fun MainAppScaffold(
                                 is AppDestination.Transactions -> TransactionsScreen(
                                     viewModel = viewModel,
                                     onOpenHelp = { showHelpPortal = true },
-                                    isActive = true,
-                                    onBack = { navigateBack() }
+                                    isActive = (currentScreen == Screen.Transactions && !showHelpPortal),
+                                    onBack = { navigateBack() },
+                                    initialTab = destination.initialTab,
+                                    highlightTxId = destination.highlightTxId,
+                                    onNavigateToJournal = {
+                                        journalInitialTag = "ALL"
+                                        navigateTo(AppDestination.Journal("ALL"))
+                                    },
+                                    onNavigateToAdvisory = { navigateTo(AppDestination.Advisory()) }
                                 )
                                 is AppDestination.Budgets -> BudgetAllocationScreen(
                                     viewModel = viewModel,
                                     initialPage = destination.initialPage,
                                     navToken = destination.navToken,
-                                    isActive = true,
+                                    isActive = (currentScreen == Screen.Budgets && !showHelpPortal),
                                     onBack = { navigateBack() }
                                 )
                                 is AppDestination.GoalsHabits -> GoalsHabitsScreen(
                                     viewModel = viewModel,
                                     initialTab = destination.initialTab,
                                     navToken = destination.navToken,
-                                    isActive = true,
+                                    isActive = (currentScreen == Screen.GoalsHabits && !showHelpPortal),
                                     onBack = { navigateBack() }
                                 )
                                 is AppDestination.Journal -> JournalRemindersScreen(
                                     viewModel = viewModel,
                                     initialTagFilter = destination.initialTag.ifBlank { journalInitialTag },
-                                    isActive = true,
+                                    isActive = (currentScreen == Screen.Journal && !showHelpPortal),
                                     onBack = { navigateBack() }
                                 )
                                 is AppDestination.Advisory -> AdvisoryFeedbackScreen(
                                     viewModel = viewModel,
-                                    isActive = true,
+                                    isActive = (currentScreen == Screen.Advisory && !showHelpPortal),
                                     onBack = { navigateBack() },
                                     onNavigateToTarget = { target ->
                                         when (target) {
                                             com.example.domain.advisory.AdvisoryAppTarget.RECORDS -> navigateTo(AppDestination.Transactions())
-                                            com.example.domain.advisory.AdvisoryAppTarget.BUDGETS -> navigateTo(AppDestination.Budgets(initialPage = 1))
+                                            com.example.domain.advisory.AdvisoryAppTarget.BUDGETS -> navigateTo(AppDestination.Budgets(initialPage = 2))
                                             com.example.domain.advisory.AdvisoryAppTarget.ALLOCATION -> navigateTo(AppDestination.Budgets(initialPage = 0))
                                             com.example.domain.advisory.AdvisoryAppTarget.GOALS -> navigateTo(AppDestination.GoalsHabits(initialTab = 0))
                                             com.example.domain.advisory.AdvisoryAppTarget.HABITS -> navigateTo(AppDestination.GoalsHabits(initialTab = 1))
-                                            com.example.domain.advisory.AdvisoryAppTarget.BACKUP,
-                                            com.example.domain.advisory.AdvisoryAppTarget.DATA_ENTRY_SETTINGS -> navigateTo(AppDestination.Settings())
+                                            com.example.domain.advisory.AdvisoryAppTarget.BACKUP -> navigateTo(
+                                                AppDestination.Settings(initialSection = SettingsSection.BACKUP_AND_RESTORE)
+                                            )
+                                            com.example.domain.advisory.AdvisoryAppTarget.DATA_ENTRY_SETTINGS -> navigateTo(
+                                                AppDestination.Settings(initialSection = SettingsSection.DATA_ENTRY_SETTINGS)
+                                            )
                                         }
                                     }
                                 )
                                 is AppDestination.Settings -> SettingsScreen(
                                     viewModel = viewModel,
-                                    isActive = true,
+                                    isActive = (currentScreen == Screen.Settings && !showHelpPortal),
                                     onBack = { navigateBack() },
                                     onNavigateToHome = {
                                         onboardingPrefs.edit().putBoolean("cloud_restore_prompt_dismissed", true).apply()
                                         showLostDevicePrompt = false
+                                        viewModel.setAccountsTabActive(false)
+                                        viewModel.setSettingsSubPageActive(false)
+                                        viewModel.setDetailedFinancialPageActive(false)
                                         backStack.clear()
                                         backStack.add(AppDestination.Home())
-                                    }
+                                    },
+                                    initialSection = destination.initialSection,
+                                    navToken = destination.navToken
                                 )
                             }
                         }
@@ -788,12 +793,10 @@ fun MainAppScaffold(
                         // In-App Floating Quick-Entry Widget Button — positioned cleanly above primary FAB (zero overlap!)
                         val showInAppWidget = widgetConfig.isEnabled &&
                                 widgetConfig.showInAppFloatingButton &&
-                                currentScreen != Screen.Home &&
-                                currentScreen != Screen.Settings &&
-                                currentScreen != Screen.Journal &&
-                                currentScreen != Screen.Budgets &&
-                                currentScreen != Screen.GoalsHabits &&
-                                currentScreen != Screen.Transactions
+                                !isDetailedFinancialPageActive &&
+                                (currentScreen == Screen.Home ||
+                                        (currentScreen == Screen.Transactions && !isAccountsTabActive) ||
+                                        currentScreen == Screen.Budgets)
 
                         if (showInAppWidget) {
                             val iconItem = remember(widgetConfig.selectedIconId) {
@@ -832,60 +835,21 @@ fun MainAppScaffold(
         }
     }
 
-    // Lost-Device Cloud Recovery Onboarding Dialog (shown once on fresh empty install)
-    if (showLostDevicePrompt && txList.isEmpty() && !isCloudAuthorized) {
-        AlertDialog(
-            onDismissRequest = {
+    // Isolated child composable: only collects transactions when Lost-Device prompt is active
+    if (showLostDevicePrompt && !isCloudAuthorized) {
+        LostDeviceCloudRecoveryDialog(
+            viewModel = viewModel,
+            onDismiss = {
                 onboardingPrefs.edit().putBoolean("cloud_restore_prompt_dismissed", true).apply()
                 showLostDevicePrompt = false
             },
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.CloudDownload,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            },
-            title = {
-                Text(
-                    text = "Welcome to GFinance",
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            },
-            text = {
-                Text(
-                    text = "Lost or replaced your previous device? Sign in with Google Drive to securely detect and restore your encrypted cloud backup, or start fresh right away.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onboardingPrefs.edit().putBoolean("cloud_restore_prompt_dismissed", true).apply()
-                        showLostDevicePrompt = false
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, viewModel.buildGoogleDriveAuthUri()))
-                        } catch (_: Exception) {
-                            navigateTo(AppDestination.Settings())
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ForestGreenPrimary,
-                        contentColor = PureWhite
-                    )
-                ) {
-                    Text("Restore from Cloud")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        onboardingPrefs.edit().putBoolean("cloud_restore_prompt_dismissed", true).apply()
-                        showLostDevicePrompt = false
-                    }
-                ) {
-                    Text("Start Fresh", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            onRestoreFromCloud = {
+                onboardingPrefs.edit().putBoolean("cloud_restore_prompt_dismissed", true).apply()
+                showLostDevicePrompt = false
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, viewModel.buildGoogleDriveAuthUri()))
+                } catch (_: Exception) {
+                    navigateTo(AppDestination.Settings(initialSection = SettingsSection.BACKUP_AND_RESTORE))
                 }
             }
         )
@@ -982,4 +946,54 @@ fun MainAppScaffold(
             onDismiss = { showJournalSortDialog = false }
         )
     }
+}
+
+@Composable
+private fun LostDeviceCloudRecoveryDialog(
+    viewModel: FinanceViewModel,
+    onDismiss: () -> Unit,
+    onRestoreFromCloud: () -> Unit
+) {
+    val txList by viewModel.transactions.collectAsState()
+    if (txList.isNotEmpty()) return
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.CloudDownload,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = {
+            Text(
+                text = "Welcome to GFinance",
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        text = {
+            Text(
+                text = "Lost or replaced your previous device? Sign in with Google Drive to securely detect and restore your encrypted cloud backup, or start fresh right away.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onRestoreFromCloud,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestGreenPrimary,
+                    contentColor = PureWhite
+                )
+            ) {
+                Text("Restore from Cloud")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Start Fresh", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    )
 }

@@ -81,6 +81,7 @@ fun SplitDetectedExpenseDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .padding(16.dp)
                 .widthIn(max = 560.dp)
                 .testTag("split_detected_expense_dialog"),
@@ -126,6 +127,7 @@ fun SplitDetectedExpenseDialog(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     rows.forEachIndexed { index, row ->
+                        key(row.id) {
                         var catExpanded by remember(row.id) { mutableStateOf(false) }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -174,7 +176,7 @@ fun SplitDetectedExpenseDialog(
                                     if (rows.size > 2) {
                                         IconButton(
                                             onClick = {
-                                                rows = rows.toMutableList().also { it.removeAt(index) }
+                                                rows = rows.filterNot { it.id == row.id }
                                             },
                                             modifier = Modifier.size(48.dp)
                                         ) {
@@ -229,6 +231,7 @@ fun SplitDetectedExpenseDialog(
                                     }
                                 }
                             }
+                        }
                         }
                     }
 

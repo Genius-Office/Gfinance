@@ -59,6 +59,7 @@ import com.example.domain.TransferTariffMatcher
 import com.example.domain.storage.ReceiptStorageManager
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -92,7 +93,13 @@ fun ComprehensiveEntryDialog(
         focusManager.clearFocus()
     }
 
-    val accounts by viewModel.accounts.collectAsState()
+    val allAccounts by viewModel.accounts.collectAsState()
+    val visibleAccounts by viewModel.visibleAccounts.collectAsState()
+    val accounts = remember(visibleAccounts, allAccounts) {
+        visibleAccounts.ifEmpty { allAccounts }
+    }
+    val visibleExpenseCats by viewModel.visibleExpenseCatalogCategories.collectAsState()
+    val visibleIncomeCats by viewModel.visibleIncomeCatalogCategories.collectAsState()
     val transactions by viewModel.transactions.collectAsState()
     val baseCurrency by viewModel.baseCurrency.collectAsState()
     val customCategories by viewModel.customCategories.collectAsState()
@@ -164,6 +171,22 @@ fun ComprehensiveEntryDialog(
     // Receipt photo attachment state & image picker launcher
     val coroutineScope = rememberCoroutineScope()
     var attachedReceiptPath by remember { mutableStateOf<String?>(null) }
+    var receiptCommitted by remember { mutableStateOf(false) }
+    val latestReceiptPath = rememberUpdatedState(attachedReceiptPath)
+    val latestReceiptCommitted = rememberUpdatedState(receiptCommitted)
+
+    // Delete any uncommitted receipt photo if the user cancels/dismisses the dialog
+    DisposableEffect(Unit) {
+        onDispose {
+            val orphanPath = latestReceiptPath.value
+            if (!orphanPath.isNullOrBlank() && !latestReceiptCommitted.value) {
+                CoroutineScope(Dispatchers.IO).launch {
+                    ReceiptStorageManager.deleteReceipt(orphanPath)
+                }
+            }
+        }
+    }
+
     val attachedReceiptBitmap by produceState<Bitmap?>(initialValue = null, key1 = attachedReceiptPath) {
         value = if (!attachedReceiptPath.isNullOrBlank()) {
             withContext(Dispatchers.IO) {
@@ -178,11 +201,18 @@ fun ComprehensiveEntryDialog(
     ) { uri ->
         if (uri != null) {
             coroutineScope.launch {
+                val previousPath = attachedReceiptPath
                 val savedPath = withContext(Dispatchers.IO) {
                     ReceiptStorageManager.saveReceiptFromUri(context, uri)
                 }
                 if (savedPath != null) {
                     attachedReceiptPath = savedPath
+                    receiptCommitted = false
+                    if (!previousPath.isNullOrBlank() && previousPath != savedPath) {
+                        withContext(Dispatchers.IO) {
+                            ReceiptStorageManager.deleteReceipt(previousPath)
+                        }
+                    }
                 } else {
                     viewModel.showMessage("Could not save receipt image")
                 }
@@ -199,38 +229,42 @@ fun ComprehensiveEntryDialog(
     var selectedDateMillis by remember { mutableLongStateOf(calendar.timeInMillis) }
     val displayDateFormat = remember { SimpleDateFormat("dd/MM/yyyy (EEE)", Locale.US) }
 
-    // Account Selection - Prefer explicit arg -> last used/default from Data Entry Settings -> Cash -> first DB account
-    var selectedAccountId by remember(accounts, initialAccountId) {
-        val preferred = if (initialAccountId != null) {
-            accounts.find { it.id == initialAccountId }
-        } else {
-            val configAccId = if (dataEntryConfig.canSuggestAccounts() || dataEntryConfig.defaultAccountId > 0L) {
-                dataEntryConfig.resolvedInitialAccountId()
-            } else 0L
-            if (configAccId > 0L) accounts.find { it.id == configAccId } else null
+    // Account Selection — NEVER key remember on `accounts` (live balance updates would wipe user selection!)
+    var selectedAccountId by remember(initialAccountId) { mutableStateOf<Long?>(initialAccountId) }
+    var toAccountId by remember(initialAccountId) { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(accounts, initialAccountId) {
+        if (accounts.isEmpty()) return@LaunchedEffect
+        val currentValid = selectedAccountId != null && accounts.any { it.id == selectedAccountId }
+        if (!currentValid) {
+            val preferred = if (initialAccountId != null) {
+                accounts.find { it.id == initialAccountId }
+            } else {
+                val configAccId = if (dataEntryConfig.canSuggestAccounts() || dataEntryConfig.defaultAccountId > 0L) {
+                    dataEntryConfig.resolvedInitialAccountId()
+                } else 0L
+                if (configAccId > 0L) accounts.find { it.id == configAccId } else null
+            }
+            val physicalCash = preferred ?: accounts.find {
+                it.name.contains("Physical Cash", ignoreCase = true) ||
+                it.name.contains("Cash Wallet", ignoreCase = true)
+            } ?: accounts.find { it.group.contains("Cash", ignoreCase = true) || it.type.contains("Cash", ignoreCase = true) }
+            ?: accounts.firstOrNull()
+            selectedAccountId = physicalCash?.id ?: initialAccountId
         }
-
-        val physicalCash = preferred ?: accounts.find {
-            it.name.contains("Physical Cash", ignoreCase = true) ||
-            it.name.contains("Cash Wallet", ignoreCase = true)
-        } ?: accounts.find { it.group.contains("Cash", ignoreCase = true) || it.type.contains("Cash", ignoreCase = true) }
-        ?: accounts.firstOrNull()
-
-        mutableStateOf<Long?>(physicalCash?.id ?: initialAccountId)
-    }
-
-    // For Transfer mode: To Account
-    var toAccountId by remember(accounts, selectedAccountId) {
-        val dest = accounts.find {
-            it.id != selectedAccountId && (
-                it.name.contains("M-Pesa", ignoreCase = true) ||
-                it.name.contains("Airtel", ignoreCase = true) ||
-                it.group.contains("Network", ignoreCase = true) ||
-                it.group.contains("Savings", ignoreCase = true) ||
-                it.group.contains("Banks", ignoreCase = true)
-            )
-        } ?: accounts.firstOrNull { it.id != selectedAccountId }
-        mutableStateOf<Long?>(dest?.id)
+        val destValid = toAccountId != null && toAccountId != selectedAccountId && accounts.any { it.id == toAccountId }
+        if (!destValid) {
+            val dest = accounts.find {
+                it.id != selectedAccountId && (
+                    it.name.contains("M-Pesa", ignoreCase = true) ||
+                    it.name.contains("Airtel", ignoreCase = true) ||
+                    it.group.contains("Network", ignoreCase = true) ||
+                    it.group.contains("Savings", ignoreCase = true) ||
+                    it.group.contains("Banks", ignoreCase = true)
+                )
+            } ?: accounts.firstOrNull { it.id != selectedAccountId }
+            toAccountId = dest?.id
+        }
     }
 
     // Category & Subcategory Selection (prefill last used / default from Data Entry Settings)
@@ -324,34 +358,28 @@ fun ComprehensiveEntryDialog(
         )
     }
 
-    val currentCategoryGroups = remember(selectedType, customCategories) {
+    val currentCategoryGroups = remember(selectedType, visibleExpenseCats, visibleIncomeCats, customCategories) {
         val map = linkedMapOf<String, List<String>>()
         if (selectedType == "INCOME") {
-            map.putAll(incomeCategoryGroups)
-            customCategories.filter { it.type.equals("INCOME", ignoreCase = true) }.forEach { customCat ->
-                val subs = customCat.subcategoriesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
-                val matchKey = map.keys.firstOrNull { it.equals(customCat.name, ignoreCase = true) }
-                if (matchKey != null) {
-                    map[matchKey] = (map[matchKey].orEmpty() + subs).distinct()
-                } else {
-                    map[customCat.name] = if (subs.isNotEmpty()) subs else listOf("General")
+            if (visibleIncomeCats.isNotEmpty()) {
+                visibleIncomeCats.forEach { cat ->
+                    val subs = cat.subcategories.map { it.name }
+                    map[cat.name] = if (subs.isNotEmpty()) subs else listOf("General")
                 }
+            } else {
+                map.putAll(incomeCategoryGroups)
             }
         } else if (selectedType == "TRANSFER") {
             map.putAll(transferCategoryGroups)
         } else {
-            // Expenses: Load base groups from Settings / CategoryRegistry
-            CategoryRegistry.expenseCategories.forEach { (cat, defaultSubs) ->
-                map[cat] = defaultSubs
-            }
-            // Merge with any custom category additions or subcategory extensions from Settings
-            customCategories.filter { it.type.equals("EXPENSE", ignoreCase = true) }.forEach { customCat ->
-                val subs = customCat.subcategoriesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
-                val matchKey = map.keys.firstOrNull { it.equals(customCat.name, ignoreCase = true) }
-                if (matchKey != null) {
-                    map[matchKey] = (map[matchKey].orEmpty() + subs).distinct()
-                } else {
-                    map[customCat.name] = if (subs.isNotEmpty()) subs else listOf("General")
+            if (visibleExpenseCats.isNotEmpty()) {
+                visibleExpenseCats.forEach { cat ->
+                    val subs = cat.subcategories.map { it.name }
+                    map[cat.name] = if (subs.isNotEmpty()) subs else listOf("General")
+                }
+            } else {
+                CategoryRegistry.expenseCategories.forEach { (cat, defaultSubs) ->
+                    map[cat] = defaultSubs
                 }
             }
         }
@@ -623,6 +651,7 @@ fun ComprehensiveEntryDialog(
                 transferFeeStr.replace(",", "").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
             } else 0.0
             isSaving = true
+            receiptCommitted = true
             viewModel.recordGroupExpenses(
                 items = validItems,
                 currency = baseCurrency,
@@ -643,7 +672,9 @@ fun ComprehensiveEntryDialog(
                         selectedFeeRailOverride = null
                         feeStatusMessage = null
                         feeHasNoTariffMatch = false
+                        selectedRecurrenceType = null
                         attachedReceiptPath = null
+                        receiptCommitted = false
                     } else {
                         onDismiss()
                     }
@@ -680,6 +711,7 @@ fun ComprehensiveEntryDialog(
         }
 
         isSaving = true
+        receiptCommitted = true
         viewModel.recordComprehensiveTransaction(
             title = effectiveTitle,
             amount = parsedAmount,
@@ -737,7 +769,9 @@ fun ComprehensiveEntryDialog(
             selectedFeeRailOverride = null
             feeStatusMessage = null
             feeHasNoTariffMatch = false
+            selectedRecurrenceType = null
             attachedReceiptPath = null
+            receiptCommitted = false
             isSaving = false
         } else {
             onDismiss()
@@ -947,7 +981,8 @@ fun ComprehensiveEntryDialog(
                                         isCompleted -> Color(0xFF4ADE80)
                                         else -> Color(0xFF94A3B8)
                                     },
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1627,9 +1662,10 @@ fun ComprehensiveEntryDialog(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 val bmp = attachedReceiptBitmap
-                                                if (bmp != null) {
+                                                val receiptImageBitmap = remember(bmp) { bmp?.asImageBitmap() }
+                                                if (receiptImageBitmap != null) {
                                                     Image(
-                                                        bitmap = bmp.asImageBitmap(),
+                                                        bitmap = receiptImageBitmap,
                                                         contentDescription = "Receipt thumbnail",
                                                         contentScale = ContentScale.Crop,
                                                         modifier = Modifier
@@ -1651,7 +1687,15 @@ fun ComprehensiveEntryDialog(
                                                     color = Color.White
                                                 )
                                                 IconButton(
-                                                    onClick = { attachedReceiptPath = null },
+                                                    onClick = {
+                                                        val toDelete = attachedReceiptPath
+                                                        attachedReceiptPath = null
+                                                        if (!toDelete.isNullOrBlank()) {
+                                                            coroutineScope.launch(Dispatchers.IO) {
+                                                                ReceiptStorageManager.deleteReceipt(toDelete)
+                                                            }
+                                                        }
+                                                    },
                                                     modifier = Modifier
                                                         .size(48.dp)
                                                         .testTag("entry_remove_receipt_button")
@@ -1809,8 +1853,15 @@ fun ComprehensiveEntryDialog(
                     actionButtonsContent()
                     Spacer(modifier = Modifier.height(8.dp))
                 } else {
-                    topFormFieldsContent()
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        topFormFieldsContent()
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
                     actionButtonsContent()
                     Spacer(modifier = Modifier.height(8.dp))
                 }
@@ -1819,7 +1870,7 @@ fun ComprehensiveEntryDialog(
                 if (inGroupView) {
                     // Group mode renders rows above pinned Total + Save; system keypad handles input
                 } else if (showKeypad) {
-                    // Custom 4x4 keypad
+                    // Custom 4x4 keypad (fixed intrinsic height so it never gets crushed on compact screens)
                     FinancialKeypad(
                         currentAmount = amountStr,
                         onAmountChange = { newFormatted ->
@@ -1830,13 +1881,14 @@ fun ComprehensiveEntryDialog(
                             activePickerMode = PickerMode.NOTES
                             isSelectionAreaVisible = true
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     )
                 } else if (isSelectionAreaVisible) {
                     // ================= 2-COLUMN GROUPED PICKER (Accounts / Categories / Notes) =================
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 220.dp)
                             .fillMaxWidth()
                     ) {
                         // Header of picker section: Title + Swap Icon + Actions (including "X" close/minimize button)

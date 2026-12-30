@@ -82,7 +82,7 @@ data class BackupManifest(
     val backupFormat: String = "MMBAK",
     val backupVersion: Int = 2,
     val appVersion: String = "1.0.0",
-    val databaseVersion: Int = 11,
+    val databaseVersion: Int = 17,
     val createdAt: Long = System.currentTimeMillis(),
     val currency: String = "TZS",
     val totalTransactions: Int = 0,

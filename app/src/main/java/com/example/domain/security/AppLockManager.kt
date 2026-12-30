@@ -2,14 +2,17 @@ package com.example.domain.security
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import android.os.SystemClock
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
@@ -55,6 +58,7 @@ object AppLockManager {
     private const val MAX_LOCKOUT_DURATION_MS = 60_000L
 
     private lateinit var prefs: SharedPreferences
+    @Volatile
     private var isInitialized = false
 
     private val _isAppLocked = MutableStateFlow(false)
@@ -78,8 +82,12 @@ object AppLockManager {
     private val _configuredPinLengthFlow = MutableStateFlow(4)
     val configuredPinLengthFlow: StateFlow<Int> = _configuredPinLengthFlow.asStateFlow()
 
+    private val _isKeystoreRecoveryNeededFlow = MutableStateFlow(false)
+    val isKeystoreRecoveryNeededFlow: StateFlow<Boolean> = _isKeystoreRecoveryNeededFlow.asStateFlow()
+
     private var lastBackgroundTimeMillis: Long = 0L
 
+    @Synchronized
     fun init(context: Context) {
         if (isInitialized) return
         prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -105,6 +113,13 @@ object AppLockManager {
         _failedAttemptsFlow.value = prefs.getInt(KEY_FAILED_ATTEMPTS, 0)
         _privacyScreenEnabledFlow.value = prefs.getBoolean(KEY_PRIVACY_SCREEN_ENABLED, false)
         _configuredPinLengthFlow.value = prefs.getInt(KEY_PIN_LENGTH, 4).coerceIn(4, 6)
+
+        // Detect Keystore invalidation (e.g. after OS security patch or hardware key reset)
+        val saltResult = KeystorePrefsHelper.getEncryptedStringWithStatus(prefs, KEY_PIN_SALT)
+        val hashResult = KeystorePrefsHelper.getEncryptedStringWithStatus(prefs, KEY_PIN_HASH)
+        val keystoreCorrupted = saltResult.status == DecryptStatus.KEYSTORE_INVALIDATED ||
+            hashResult.status == DecryptStatus.KEYSTORE_INVALIDATED
+        _isKeystoreRecoveryNeededFlow.value = keystoreCorrupted
 
         // Validate lockout timestamp against device reboot
         sanitizeElapsedLockout()
@@ -219,6 +234,14 @@ object AppLockManager {
 
     // ================= Cryptographic PIN Operations =================
 
+    suspend fun savePinAsync(pin: String): Boolean = withContext(Dispatchers.Default) {
+        savePin(pin)
+    }
+
+    suspend fun verifyPinAsync(pin: String): Boolean = withContext(Dispatchers.Default) {
+        verifyPin(pin)
+    }
+
     fun savePin(pin: String): Boolean {
         if (!isInitialized || pin.length !in 4..6 || !pin.all { it.isDigit() }) return false
         return try {
@@ -235,6 +258,7 @@ object AppLockManager {
                 .apply()
 
             _configuredPinLengthFlow.value = pin.length
+            _isKeystoreRecoveryNeededFlow.value = false
             resetFailedAttempts()
             true
         } catch (e: Exception) {
@@ -247,8 +271,18 @@ object AppLockManager {
         if (!isInitialized) return false
         if (isLockoutActive()) return false
 
-        val storedSaltHex = KeystorePrefsHelper.getEncryptedString(prefs, KEY_PIN_SALT) ?: return false
-        val storedHashHex = KeystorePrefsHelper.getEncryptedString(prefs, KEY_PIN_HASH) ?: return false
+        val saltResult = KeystorePrefsHelper.getEncryptedStringWithStatus(prefs, KEY_PIN_SALT)
+        val hashResult = KeystorePrefsHelper.getEncryptedStringWithStatus(prefs, KEY_PIN_HASH)
+
+        if (saltResult.status == DecryptStatus.KEYSTORE_INVALIDATED ||
+            hashResult.status == DecryptStatus.KEYSTORE_INVALIDATED
+        ) {
+            _isKeystoreRecoveryNeededFlow.value = true
+            return false
+        }
+
+        val storedSaltHex = saltResult.value ?: return false
+        val storedHashHex = hashResult.value ?: return false
         val version = prefs.getString(KEY_PIN_HASH_VERSION, null)
 
         return try {
@@ -310,6 +344,7 @@ object AppLockManager {
         _failedAttemptsFlow.value = 0
         _configuredPinLengthFlow.value = 4
         _currentAuthMethodFlow.value = AuthMethod.PIN
+        _isKeystoreRecoveryNeededFlow.value = false
     }
 
     // ================= Lockout & Attempt Throttling (ElapsedRealtime) =================
@@ -402,37 +437,105 @@ object AppLockManager {
         onError: (errorCode: Int, errString: CharSequence) -> Unit = { _, _ -> },
         onFailed: () -> Unit = {}
     ) {
-        val executor = ContextCompat.getMainExecutor(activity)
-        val prompt = BiometricPrompt(
-            activity,
-            executor,
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    super.onAuthenticationSucceeded(result)
-                    unlock()
-                    onSuccess()
-                }
+        if (activity.isFinishing || activity.isDestroyed) return
+        try {
+            val executor = ContextCompat.getMainExecutor(activity)
+            val prompt = BiometricPrompt(
+                activity,
+                executor,
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        super.onAuthenticationSucceeded(result)
+                        unlock()
+                        onSuccess()
+                    }
 
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    super.onAuthenticationError(errorCode, errString)
-                    onError(errorCode, errString)
-                }
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        super.onAuthenticationError(errorCode, errString)
+                        onError(errorCode, errString)
+                    }
 
-                override fun onAuthenticationFailed() {
-                    super.onAuthenticationFailed()
-                    onFailed()
+                    override fun onAuthenticationFailed() {
+                        super.onAuthenticationFailed()
+                        onFailed()
+                    }
                 }
+            )
+
+            val promptInfo = BiometricPrompt.PromptInfo.Builder()
+                .setTitle(title)
+                .setSubtitle(subtitle)
+                .setNegativeButtonText(negativeButtonText)
+                .setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        BiometricManager.Authenticators.BIOMETRIC_WEAK
+                )
+                .setConfirmationRequired(false)
+                .build()
+
+            prompt.authenticate(promptInfo)
+        } catch (e: Exception) {
+            onError(
+                BiometricPrompt.ERROR_UNABLE_TO_PROCESS,
+                e.localizedMessage ?: "Biometric prompt unavailable"
+            )
+        }
+    }
+
+    /**
+     * Authenticates the user with biometrics OR OS device credential (PIN / pattern / password)
+     * for secure "Forgot PIN?" or Keystore recovery flows.
+     * Note: Does NOT call `setNegativeButtonText` because Android throws `IllegalArgumentException`
+     * when both `DEVICE_CREDENTIAL` and a negative button are specified.
+     */
+    fun authenticateWithDeviceCredential(
+        activity: FragmentActivity,
+        title: String = "Verify Device Identity",
+        subtitle: String = "Confirm your screen lock or biometric credential to continue",
+        onSuccess: () -> Unit,
+        onError: (Int, CharSequence) -> Unit = { _, _ -> }
+    ) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        try {
+            val authenticators = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                    BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            } else {
+                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
             }
-        )
 
-        val promptInfo = BiometricPrompt.PromptInfo.Builder()
-            .setTitle(title)
-            .setSubtitle(subtitle)
-            .setNegativeButtonText(negativeButtonText)
-            .setConfirmationRequired(false)
-            .build()
+            val executor = ContextCompat.getMainExecutor(activity)
+            val prompt = BiometricPrompt(
+                activity,
+                executor,
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        super.onAuthenticationSucceeded(result)
+                        onSuccess()
+                    }
 
-        prompt.authenticate(promptInfo)
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        super.onAuthenticationError(errorCode, errString)
+                        onError(errorCode, errString)
+                    }
+                }
+            )
+
+            val promptInfo = BiometricPrompt.PromptInfo.Builder()
+                .setTitle(title)
+                .setSubtitle(subtitle)
+                .setAllowedAuthenticators(authenticators)
+                .build()
+
+            prompt.authenticate(promptInfo)
+        } catch (e: Exception) {
+            onError(
+                BiometricPrompt.ERROR_UNABLE_TO_PROCESS,
+                e.localizedMessage ?: "Device credential verification unavailable"
+            )
+        }
     }
 
     // ================= Private Cryptographic Helpers =================
@@ -463,10 +566,14 @@ object AppLockManager {
 
     private fun hexToBytes(hex: String): ByteArray {
         val len = hex.length
+        require(len > 0 && len % 2 == 0) { "Invalid hex string length: $len" }
         val data = ByteArray(len / 2)
         var i = 0
         while (i < len) {
-            data[i / 2] = ((Character.digit(hex[i], 16) shl 4) + Character.digit(hex[i + 1], 16)).toByte()
+            val hi = Character.digit(hex[i], 16)
+            val lo = Character.digit(hex[i + 1], 16)
+            require(hi != -1 && lo != -1) { "Invalid hex character at index $i" }
+            data[i / 2] = ((hi shl 4) or lo).toByte()
             i += 2
         }
         return data

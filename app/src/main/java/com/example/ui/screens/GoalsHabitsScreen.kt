@@ -74,43 +74,21 @@ fun GoalsHabitsScreen(
     val currencySymbol = CurrencyService.getSymbol(baseCurrency)
     val financeColors = LocalFinanceColors.current
     val animationsEnabled = LocalAnimationsEnabled.current
-    val todayStr = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    val todayDateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+    val todayStr = todayDateFormat.format(Date())
 
     var selectedGoalIdForTracker by remember { mutableStateOf<Long?>(null) }
     var selectedHabitIdForDetail by remember { mutableStateOf<Long?>(null) }
-
-    if (selectedGoalIdForTracker != null) {
-        GoalTrackerScreen(
-            goalId = selectedGoalIdForTracker!!,
-            onBack = { selectedGoalIdForTracker = null },
-            viewModel = viewModel,
-            modifier = modifier
-        )
-        return
-    }
-
-    if (selectedHabitIdForDetail != null) {
-        val selectedHabit = habits.find { it.id == selectedHabitIdForDetail }
-        if (selectedHabit != null) {
-            com.example.ui.screens.habits.HabitDetailScreen(
-                habit = selectedHabit,
-                onBack = { selectedHabitIdForDetail = null },
-                viewModel = viewModel,
-                modifier = modifier
-            )
-            return
-        } else {
-            selectedHabitIdForDetail = null
-        }
-    }
-
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
     val tabHistory = remember { mutableStateListOf<Int>() }
 
+    // Keep navToken handling ABOVE early detail-screen returns so bottom-bar nav resets detail views
     var lastNavToken by remember { mutableLongStateOf(navToken) }
     LaunchedEffect(navToken) {
         if (navToken != 0L && navToken != lastNavToken) {
             lastNavToken = navToken
+            selectedGoalIdForTracker = null
+            selectedHabitIdForDetail = null
             selectedTab = initialTab
             tabHistory.clear()
         }
@@ -121,6 +99,35 @@ fun GoalsHabitsScreen(
             selectedTab = initialTab
             tabHistory.clear()
         }
+    }
+
+    val selectedHabitForDetail = remember(selectedHabitIdForDetail, habits) {
+        selectedHabitIdForDetail?.let { id -> habits.find { it.id == id } }
+    }
+    LaunchedEffect(selectedHabitIdForDetail, selectedHabitForDetail) {
+        if (selectedHabitIdForDetail != null && selectedHabitForDetail == null) {
+            selectedHabitIdForDetail = null
+        }
+    }
+
+    selectedGoalIdForTracker?.let { trackerGoalId ->
+        GoalTrackerScreen(
+            goalId = trackerGoalId,
+            onBack = { selectedGoalIdForTracker = null },
+            viewModel = viewModel,
+            modifier = modifier
+        )
+        return
+    }
+
+    selectedHabitForDetail?.let { selectedHabit ->
+        com.example.ui.screens.habits.HabitDetailScreen(
+            habit = selectedHabit,
+            onBack = { selectedHabitIdForDetail = null },
+            viewModel = viewModel,
+            modifier = modifier
+        )
+        return
     }
 
     BackHandler(enabled = isActive) {
@@ -139,6 +146,7 @@ fun GoalsHabitsScreen(
     var goalToContribute by remember { mutableStateOf<GoalEntity?>(null) }
     var goalToEdit by remember { mutableStateOf<GoalEntity?>(null) }
     var goalToChangeDeadline by remember { mutableStateOf<GoalEntity?>(null) }
+    var goalToDelete by remember { mutableStateOf<GoalEntity?>(null) }
     var goalContextMenuTarget by remember { mutableStateOf<GoalEntity?>(null) }
 
     var habitContextMenuTarget by remember { mutableStateOf<HabitEntity?>(null) }
@@ -300,13 +308,62 @@ fun GoalsHabitsScreen(
                                     context.startActivity(Intent.createChooser(shareIntent, "Share Milestone"))
                                 },
                                 onDeleteGoal = {
-                                    viewModel.deleteGoal(goal)
+                                    goalToDelete = goal
                                 }
                             )
                         }
                     }
                 } else {
                     // ================= TAB 1: HABITS & LIFESTYLE TRACKER =================
+                    if (habits.isEmpty()) {
+                        item {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, financeColors.cardBorder),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.SelfImprovement,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(38.dp)
+                                    )
+                                    Text(
+                                        text = "No habits tracked yet",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Build daily financial, health, or lifestyle streaks and track your monthly consistency.",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Button(
+                                        onClick = { showAddHabitDialog = true },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = ForestGreenPrimary,
+                                            contentColor = PureWhite
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.testTag("empty_state_add_habit_button")
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Create First Habit", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
                     items(habits, key = { it.id }) { habit ->
                         val habitThemeColor = remember(habit.colorHex) {
                             try {
@@ -365,13 +422,14 @@ fun GoalsHabitsScreen(
                                     IconButton(
                                         onClick = {
                                             if (!isDoneToday) {
+                                                val freshTodayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 bounceTriggered = true
                                                 val updatedDates = habit.historyDates
                                                     .split(",")
                                                     .filter { it.isNotBlank() }
                                                     .toMutableSet()
-                                                    .apply { add(todayStr) }
+                                                    .apply { add(freshTodayStr) }
                                                 val cal = Calendar.getInstance()
                                                 val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
                                                 var newStreak = 0
@@ -575,6 +633,7 @@ fun GoalsHabitsScreen(
                             }
                         }
                     }
+                    }
                 }
 
                 // #GRACED footer
@@ -592,9 +651,41 @@ fun GoalsHabitsScreen(
     )
     }
 
+    // ================= GOAL DELETE CONFIRMATION DIALOG =================
+    goalToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { goalToDelete = null },
+            title = { Text("Delete Milestone?", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
+            text = {
+                Text(
+                    text = "Are you sure you want to delete '${target.title}' along with its sub-tasks and trend history?",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteGoal(target)
+                        goalToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ExpenseRed,
+                        contentColor = PureWhite
+                    )
+                ) {
+                    Text("Delete", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { goalToDelete = null }) {
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        )
+    }
+
     // ================= HABIT DELETE CONFIRMATION DIALOG =================
-    if (habitToDelete != null) {
-        val target = habitToDelete!!
+    habitToDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { habitToDelete = null },
             title = { Text("Delete Habit?", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
@@ -940,15 +1031,14 @@ fun GoalsHabitsScreen(
     }
 
     // ================= EDIT / UPDATE GOAL DETAILS DIALOG =================
-    if (goalToEdit != null) {
-        val targetGoal = goalToEdit!!
-        var editTitle by remember { mutableStateOf(targetGoal.title) }
-        var editTargetStr by remember { mutableStateOf(String.format(Locale.US, "%.2f", targetGoal.targetAmount)) }
-        var editCurrentStr by remember { mutableStateOf(String.format(Locale.US, "%.2f", targetGoal.currentAmount)) }
-        var editType by remember { mutableStateOf(targetGoal.type) }
-        var editPeriod by remember { mutableStateOf(targetGoal.period) }
-        var editNotes by remember { mutableStateOf(targetGoal.notes) }
-        var editAccountId by remember { mutableStateOf(targetGoal.linkedAccountId) }
+    goalToEdit?.let { targetGoal ->
+        var editTitle by remember(targetGoal.id) { mutableStateOf(targetGoal.title) }
+        var editTargetStr by remember(targetGoal.id) { mutableStateOf(String.format(Locale.US, "%.2f", targetGoal.targetAmount)) }
+        var editCurrentStr by remember(targetGoal.id) { mutableStateOf(String.format(Locale.US, "%.2f", targetGoal.currentAmount)) }
+        var editType by remember(targetGoal.id) { mutableStateOf(targetGoal.type) }
+        var editPeriod by remember(targetGoal.id) { mutableStateOf(targetGoal.period) }
+        var editNotes by remember(targetGoal.id) { mutableStateOf(targetGoal.notes) }
+        var editAccountId by remember(targetGoal.id) { mutableStateOf(targetGoal.linkedAccountId) }
 
         AlertDialog(
             onDismissRequest = { goalToEdit = null },
@@ -1120,9 +1210,8 @@ fun GoalsHabitsScreen(
     }
 
     // ================= CONTRIBUTE FUNDS DIALOG =================
-    if (goalToContribute != null) {
-        val targetGoal = goalToContribute!!
-        var contribStr by remember { mutableStateOf("50000") }
+    goalToContribute?.let { targetGoal ->
+        var contribStr by remember(targetGoal.id) { mutableStateOf("50000") }
 
         AlertDialog(
             onDismissRequest = { goalToContribute = null },
@@ -1312,12 +1401,12 @@ fun GoalsHabitsScreen(
         )
     }
 
-    if (goalToChangeDeadline != null) {
+    goalToChangeDeadline?.let { targetGoal ->
         ChangeGoalDeadlineDialog(
-            goal = goalToChangeDeadline!!,
+            goal = targetGoal,
             onDismiss = { goalToChangeDeadline = null },
             onConfirmNewDeadline = { newDeadline ->
-                viewModel.updateGoalDeadline(goalToChangeDeadline!!.id, newDeadline)
+                viewModel.updateGoalDeadline(targetGoal.id, newDeadline)
                 goalToChangeDeadline = null
             }
         )

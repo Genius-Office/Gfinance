@@ -6,7 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,6 +70,7 @@ fun EvaluatorGroupSettingsDialog(
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0: Distribute Expenses, 1: Manage Groups
     var searchQuery by remember { mutableStateOf("") }
+    var showResetConfirmDialog by remember { mutableStateOf(false) }
 
     // New group creation state
     var newGroupName by remember { mutableStateOf("") }
@@ -114,6 +115,7 @@ fun EvaluatorGroupSettingsDialog(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.88f)
+                .imePadding()
                 .clip(RoundedCornerShape(16.dp))
                 .testTag("evaluator_group_settings_dialog"),
             color = Color(0xFF1E1E24)
@@ -460,7 +462,7 @@ fun EvaluatorGroupSettingsDialog(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            items(filteredCategories, key = { it }) { category ->
+                            itemsIndexed(filteredCategories, key = { idx, cat -> "${idx}_$cat" }) { _, category ->
                                 val currentGroupName = categoryGroupMap[category] ?: "Essentials"
                                 val currentGroup = expenseGroups.find { it.name.equals(currentGroupName, ignoreCase = true) }
                                     ?: expenseGroups.firstOrNull()
@@ -589,7 +591,7 @@ fun EvaluatorGroupSettingsDialog(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(expenseGroups, key = { it.name }) { group ->
+                            itemsIndexed(expenseGroups, key = { idx, grp -> "${idx}_${grp.name}" }) { _, group ->
                                 val color = parseHexColor(group.colorHex).ensureDarkSurfaceReadable()
                                 Surface(
                                     color = Color(0xFF272732),
@@ -784,7 +786,7 @@ fun EvaluatorGroupSettingsDialog(
                             // Reset defaults button
                             item {
                                 TextButton(
-                                    onClick = { viewModel.resetExpenseGroupsToDefault() },
+                                    onClick = { showResetConfirmDialog = true },
                                     modifier = Modifier.fillMaxWidth().testTag("reset_evaluator_groups_button")
                                 ) {
                                     Icon(Icons.Default.Restore, contentDescription = null, tint = SlateGrey400, modifier = Modifier.size(16.dp))
@@ -815,5 +817,29 @@ fun EvaluatorGroupSettingsDialog(
                 }
             }
         }
+    }
+
+    if (showResetConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirmDialog = false },
+            title = { Text("Reset Expense Groups?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("This will restore Necessity, Essentials, and Investments to default and remove any custom expense groups and category mappings.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.resetExpenseGroupsToDefault()
+                        showResetConfirmDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626), contentColor = PureWhite)
+                ) {
+                    Text("Reset to Default", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirmDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 }

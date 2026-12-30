@@ -5,8 +5,11 @@ import com.example.data.local.*
 import com.example.domain.CategoryRegistry
 import com.example.domain.CurrencyService
 import com.example.domain.TransactionFeeHelper
+import com.example.domain.storage.ReceiptStorageManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -65,7 +68,10 @@ class FinanceRepository(
     }
 
     suspend fun deleteAccount(account: AccountEntity) {
-        accountDao.deleteAccount(account)
+        database.withTransaction {
+            goalDao.clearLinkedAccountIds(listOf(account.id))
+            accountDao.deleteAccount(account)
+        }
     }
 
     suspend fun updateAccountHidden(id: Long, hidden: Boolean) {
@@ -89,12 +95,14 @@ class FinanceRepository(
         dateMillis: Long = System.currentTimeMillis()
     ): Boolean {
         return database.withTransaction {
+            if (fromAccountId == toAccountId) return@withTransaction false
             val fromAccount = accountDao.getAccountById(fromAccountId) ?: return@withTransaction false
             val toAccount = accountDao.getAccountById(toAccountId) ?: return@withTransaction false
 
             val totalDebit = amount + transferFee
+            val creditAmount = convertAmount(amount, fromAccount.currency, toAccount.currency)
             accountDao.updateBalance(fromAccountId, fromAccount.currentBalance - totalDebit)
-            accountDao.updateBalance(toAccountId, toAccount.currentBalance + amount)
+            accountDao.updateBalance(toAccountId, toAccount.currentBalance + creditAmount)
 
             // Record transaction
             transactionDao.insertTransaction(
@@ -109,6 +117,7 @@ class FinanceRepository(
                     notes = if (transferFee > 0) "$notes (Fee: ${fromAccount.currency}$transferFee)".trim() else notes,
                     fromAccountId = fromAccountId,
                     toAccountId = toAccountId,
+                    accountId = fromAccountId,
                     transferRateOrFee = transferFee
                 )
             )
@@ -116,12 +125,12 @@ class FinanceRepository(
             // Record trend & update linked goals for destination account
             val toGoals = goalDao.getGoalsByAccountId(toAccountId)
             toGoals.forEach { g ->
-                val newAmount = g.currentAmount + amount
+                val newAmount = g.currentAmount + creditAmount
                 goalDao.updateGoal(g.copy(currentAmount = newAmount, isAchieved = newAmount >= g.targetAmount))
                 goalTrendDao.insertTrend(
                     GoalTrendEntity(
                         goalId = g.id,
-                        amountChange = amount,
+                        amountChange = creditAmount,
                         resultingAmount = newAmount,
                         note = "Transfer into ${toAccount.name}",
                         timestampMillis = dateMillis
@@ -349,6 +358,13 @@ class FinanceRepository(
     ): AtomicRecordResult = database.withTransaction {
         val deltas = mutableListOf<AtomicBalanceDelta>()
         val typeUpper = parent.type.uppercase(Locale.ROOT)
+        if (typeUpper == "TRANSFER" && parent.fromAccountId != null && parent.fromAccountId == parent.toAccountId) {
+            return@withTransaction AtomicRecordResult(
+                parentId = -1L,
+                feeTransactionId = null,
+                balanceDeltas = emptyList()
+            )
+        }
         val feeAccountId = parent.fromAccountId ?: parent.toAccountId
         val shouldSplitFee = feeAmount > 0.0 &&
             feeAccountId != null &&
@@ -451,9 +467,11 @@ class FinanceRepository(
         val shouldSplitFee = requestedFee > 0.0 &&
             newFeeAccountId != null &&
             (newTypeUpper == "TRANSFER" || newTypeUpper == "EXPENSE")
-        val parentToSave = if (shouldSplitFee || updatedParent.transferRateOrFee > 0.0) {
+        val parentToSave = if (shouldSplitFee || newTypeUpper == "INCOME") {
             updatedParent.copy(transferRateOrFee = 0.0)
-        } else updatedParent
+        } else {
+            updatedParent.copy(transferRateOrFee = requestedFee)
+        }
 
         // 1. Revert old parent balance effects
         if (oldTx != null) {
@@ -597,69 +615,87 @@ class FinanceRepository(
      */
     suspend fun deleteTransactionWithFeeAtomically(
         transaction: TransactionEntity
-    ): AtomicDeleteResult = database.withTransaction {
-        val deltas = mutableListOf<AtomicBalanceDelta>()
-        val freshParent = transactionDao.getTransactionById(transaction.id) ?: transaction
-        val linkedFee = transactionDao.getTransactionBySourceId(TransactionFeeHelper.linkedSourceId(freshParent.id))
+    ): AtomicDeleteResult {
+        val result = database.withTransaction {
+            val deltas = mutableListOf<AtomicBalanceDelta>()
+            val freshParent = transactionDao.getTransactionById(transaction.id) ?: transaction
+            val linkedFee = transactionDao.getTransactionBySourceId(TransactionFeeHelper.linkedSourceId(freshParent.id))
 
-        when (freshParent.type.uppercase(Locale.ROOT)) {
-            "EXPENSE" -> {
-                val accId = freshParent.fromAccountId ?: freshParent.toAccountId
-                accId?.let { id ->
-                    accountDao.getAccountById(id)?.let { acc ->
-                        val restore = convertAmount(freshParent.amount + freshParent.transferRateOrFee, freshParent.currency, acc.currency)
-                        accountDao.updateBalance(id, acc.currentBalance + restore)
-                        deltas.add(AtomicBalanceDelta(id, restore, "Revert deleted expense: ${freshParent.title}"))
+            when (freshParent.type.uppercase(Locale.ROOT)) {
+                "EXPENSE" -> {
+                    val accId = freshParent.fromAccountId ?: freshParent.toAccountId
+                    accId?.let { id ->
+                        accountDao.getAccountById(id)?.let { acc ->
+                            val restore = convertAmount(freshParent.amount + freshParent.transferRateOrFee, freshParent.currency, acc.currency)
+                            accountDao.updateBalance(id, acc.currentBalance + restore)
+                            deltas.add(AtomicBalanceDelta(id, restore, "Revert deleted expense: ${freshParent.title}"))
+                        }
+                    }
+                }
+                "INCOME" -> {
+                    val accId = freshParent.toAccountId ?: freshParent.fromAccountId
+                    accId?.let { id ->
+                        accountDao.getAccountById(id)?.let { acc ->
+                            val revert = convertAmount(freshParent.amount, freshParent.currency, acc.currency)
+                            accountDao.updateBalance(id, acc.currentBalance - revert)
+                            deltas.add(AtomicBalanceDelta(id, -revert, "Revert deleted income: ${freshParent.title}"))
+                        }
+                    }
+                }
+                "TRANSFER" -> {
+                    freshParent.fromAccountId?.let { id ->
+                        accountDao.getAccountById(id)?.let { acc ->
+                            val restore = convertAmount(freshParent.amount + freshParent.transferRateOrFee, freshParent.currency, acc.currency)
+                            accountDao.updateBalance(id, acc.currentBalance + restore)
+                            deltas.add(AtomicBalanceDelta(id, restore, "Revert deleted transfer from ${acc.name}"))
+                        }
+                    }
+                    freshParent.toAccountId?.let { id ->
+                        accountDao.getAccountById(id)?.let { acc ->
+                            val revert = convertAmount(freshParent.amount, freshParent.currency, acc.currency)
+                            accountDao.updateBalance(id, acc.currentBalance - revert)
+                            deltas.add(AtomicBalanceDelta(id, -revert, "Revert deleted transfer to ${acc.name}"))
+                        }
                     }
                 }
             }
-            "INCOME" -> {
-                val accId = freshParent.toAccountId ?: freshParent.fromAccountId
-                accId?.let { id ->
+
+            if (linkedFee != null) {
+                val feeAccId = linkedFee.fromAccountId ?: linkedFee.toAccountId
+                feeAccId?.let { id ->
                     accountDao.getAccountById(id)?.let { acc ->
-                        val revert = convertAmount(freshParent.amount, freshParent.currency, acc.currency)
-                        accountDao.updateBalance(id, acc.currentBalance - revert)
-                        deltas.add(AtomicBalanceDelta(id, -revert, "Revert deleted income: ${freshParent.title}"))
+                        val restoreFee = convertAmount(linkedFee.amount, linkedFee.currency, acc.currency)
+                        accountDao.updateBalance(id, acc.currentBalance + restoreFee)
+                        deltas.add(AtomicBalanceDelta(id, restoreFee, "Revert deleted transaction fee: ${linkedFee.title}"))
                     }
                 }
+                transactionDao.deleteTransaction(linkedFee)
             }
-            "TRANSFER" -> {
-                freshParent.fromAccountId?.let { id ->
-                    accountDao.getAccountById(id)?.let { acc ->
-                        val restore = convertAmount(freshParent.amount + freshParent.transferRateOrFee, freshParent.currency, acc.currency)
-                        accountDao.updateBalance(id, acc.currentBalance + restore)
-                        deltas.add(AtomicBalanceDelta(id, restore, "Revert deleted transfer from ${acc.name}"))
-                    }
-                }
-                freshParent.toAccountId?.let { id ->
-                    accountDao.getAccountById(id)?.let { acc ->
-                        val revert = convertAmount(freshParent.amount, freshParent.currency, acc.currency)
-                        accountDao.updateBalance(id, acc.currentBalance - revert)
-                        deltas.add(AtomicBalanceDelta(id, -revert, "Revert deleted transfer to ${acc.name}"))
+
+            transactionDao.deleteTransaction(freshParent)
+
+            AtomicDeleteResult(
+                deletedParent = freshParent,
+                deletedFee = linkedFee,
+                balanceDeltas = deltas
+            )
+        }
+
+        val receiptPaths = listOfNotNull(
+            result.deletedParent.receiptPath?.takeIf { it.isNotBlank() },
+            result.deletedFee?.receiptPath?.takeIf { it.isNotBlank() }
+        ).distinct()
+        if (receiptPaths.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                receiptPaths.forEach { path ->
+                    if (transactionDao.countTransactionsWithReceipt(path) == 0) {
+                        ReceiptStorageManager.deleteReceipt(path)
                     }
                 }
             }
         }
 
-        if (linkedFee != null) {
-            val feeAccId = linkedFee.fromAccountId ?: linkedFee.toAccountId
-            feeAccId?.let { id ->
-                accountDao.getAccountById(id)?.let { acc ->
-                    val restoreFee = convertAmount(linkedFee.amount, linkedFee.currency, acc.currency)
-                    accountDao.updateBalance(id, acc.currentBalance + restoreFee)
-                    deltas.add(AtomicBalanceDelta(id, restoreFee, "Revert deleted transaction fee: ${linkedFee.title}"))
-                }
-            }
-            transactionDao.deleteTransaction(linkedFee)
-        }
-
-        transactionDao.deleteTransaction(freshParent)
-
-        AtomicDeleteResult(
-            deletedParent = freshParent,
-            deletedFee = linkedFee,
-            balanceDeltas = deltas
-        )
+        return result
     }
 
     /**
@@ -739,22 +775,28 @@ class FinanceRepository(
         groupFeeEntry: TransactionEntity? = null
     ): List<Long> = database.withTransaction {
         val insertedIds = mutableListOf<Long>()
+        val account = if (accountId != null && accountId > 0L) accountDao.getAccountById(accountId) else null
         var totalDeducted = 0.0
         for (entry in entries) {
             val id = transactionDao.insertTransaction(entry)
             insertedIds.add(id)
-            totalDeducted += entry.amount
+            totalDeducted += if (account != null) {
+                convertAmount(entry.amount, entry.currency, account.currency)
+            } else {
+                entry.amount
+            }
         }
         if (groupFeeEntry != null && groupFeeEntry.amount > 0.0) {
             ensureTransactionFeeCategory(groupFeeEntry.subcategory)
             transactionDao.insertTransaction(groupFeeEntry)
-            totalDeducted += groupFeeEntry.amount
-        }
-        if (accountId != null && accountId > 0L && totalDeducted > 0.0) {
-            val account = accountDao.getAccountById(accountId)
-            if (account != null) {
-                accountDao.updateBalance(accountId, account.currentBalance - totalDeducted)
+            totalDeducted += if (account != null) {
+                convertAmount(groupFeeEntry.amount, groupFeeEntry.currency, account.currency)
+            } else {
+                groupFeeEntry.amount
             }
+        }
+        if (account != null && totalDeducted > 0.0) {
+            accountDao.updateBalance(account.id, account.currentBalance - totalDeducted)
         }
         insertedIds
     }
@@ -769,16 +811,23 @@ class FinanceRepository(
         if (items.isEmpty()) return@withTransaction emptyList()
 
         // Refund per account in case user edited one item's account before undo (defensive)
+        val accountsById = mutableMapOf<Long, AccountEntity>()
         val refundByAccount = mutableMapOf<Long, Double>()
         items.forEach { item ->
             val accId = item.fromAccountId ?: item.accountId
             if (accId != null && accId > 0L && item.type == "EXPENSE") {
-                refundByAccount[accId] = (refundByAccount[accId] ?: 0.0) + item.amount
+                val account = accountsById[accId] ?: accountDao.getAccountById(accId)?.also { accountsById[accId] = it }
+                val converted = if (account != null) {
+                    convertAmount(item.amount, item.currency, account.currency)
+                } else {
+                    item.amount
+                }
+                refundByAccount[accId] = (refundByAccount[accId] ?: 0.0) + converted
             }
         }
         transactionDao.deleteTransactionsByGroupId(groupId)
         refundByAccount.forEach { (accId, refund) ->
-            val account = accountDao.getAccountById(accId)
+            val account = accountsById[accId] ?: accountDao.getAccountById(accId)
             if (account != null) {
                 accountDao.updateBalance(accId, account.currentBalance + refund)
             }
@@ -803,12 +852,20 @@ class FinanceRepository(
         insertedIds
     }
 
-    suspend fun clearTransactions() {
+    suspend fun clearTransactions() = withContext(Dispatchers.IO) {
+        val receiptPaths = transactionDao.getAllTransactionsList()
+            .mapNotNull { it.receiptPath?.takeIf { p -> p.isNotBlank() } }
+            .distinct()
         transactionDao.clearAll()
+        receiptPaths.forEach { ReceiptStorageManager.deleteReceipt(it) }
     }
 
-    suspend fun clearAllFinancialData() {
+    suspend fun clearAllFinancialData() = withContext(Dispatchers.IO) {
+        val receiptPaths = transactionDao.getAllTransactionsList()
+            .mapNotNull { it.receiptPath?.takeIf { p -> p.isNotBlank() } }
+            .distinct()
         database.clearAllTables()
+        receiptPaths.forEach { ReceiptStorageManager.deleteReceipt(it) }
     }
 
     // Budgets
@@ -985,9 +1042,27 @@ class FinanceRepository(
         monthYear: String
     ): String {
         val dateFormat = SimpleDateFormat("MMM dd, yyyy", Locale.US)
-        val totalIncome = transactions.filter { it.type == "INCOME" }.sumOf { it.amount }
-        val totalExpense = transactions.filter { it.type == "EXPENSE" }.sumOf { it.amount }
-        val totalInvest = transactions.filter { it.type in listOf("INVESTMENT", "SAVINGS_TRANSFER") }.sumOf { it.amount }
+        var totalIncome = 0.0
+        var totalExpense = 0.0
+        var totalInvest = 0.0
+        val expenseByCategory = HashMap<String, Double>()
+        val expenseByCategorySub = HashMap<Pair<String, String>, Double>()
+
+        for (tx in transactions) {
+            val converted = convertAmount(tx.amount, tx.currency, baseCurrency)
+            when (tx.type) {
+                "INCOME" -> totalIncome += converted
+                "EXPENSE" -> {
+                    totalExpense += converted
+                    expenseByCategory[tx.category] = (expenseByCategory[tx.category] ?: 0.0) + converted
+                    if (tx.subcategory.isNotBlank()) {
+                        val key = tx.category to tx.subcategory
+                        expenseByCategorySub[key] = (expenseByCategorySub[key] ?: 0.0) + converted
+                    }
+                }
+                "INVESTMENT", "SAVINGS_TRANSFER" -> totalInvest += converted
+            }
+        }
         val netBalance = totalIncome - totalExpense
 
         val sb = StringBuilder()
@@ -1006,7 +1081,11 @@ class FinanceRepository(
 
         sb.append("--- BUDGET STATUS & LIMITS ---\n")
         budgets.forEach { b ->
-            val spent = transactions.filter { it.type == "EXPENSE" && it.category == b.category }.sumOf { it.amount }
+            val spent = if (b.subcategory.isNotBlank()) {
+                expenseByCategorySub[b.category to b.subcategory] ?: 0.0
+            } else {
+                expenseByCategory[b.category] ?: 0.0
+            }
             val pct = if (b.monthlyLimit > 0) (spent / b.monthlyLimit * 100).toInt() else 0
             val status = if (spent > b.monthlyLimit) "EXCEEDED!" else if (pct >= b.alertThresholdPercent) "ALERT WARNING" else "ON TRACK"
             sb.append(String.format(Locale.US, "- %-18s: Spent %s%,.2f of %s%,.2f (%d%%) -> %s\n", b.category, baseCurrency, spent, baseCurrency, b.monthlyLimit, pct, status))
@@ -1193,7 +1272,9 @@ class FinanceRepository(
         }
 
         if (parsedEntities.isNotEmpty()) {
-            transactionDao.insertTransactions(parsedEntities)
+            parsedEntities.chunked(500).forEach { chunk ->
+                transactionDao.insertTransactions(chunk)
+            }
         }
         return parsedEntities.size
     }
@@ -1206,26 +1287,27 @@ class FinanceRepository(
         root.put("timestamp", System.currentTimeMillis())
         root.put("signature", "#GRACED")
         root.put("status", "SECURE_CLOUD_ENCRYPTED_BACKUP")
-        return root.toString(2)
+        return root.toString()
     }
 
-    suspend fun exportFullDatabaseFromDb(): String {
-        return exportFullDatabaseJson(
-            transactions = allTransactions.firstOrNull() ?: emptyList(),
-            accounts = allAccounts.firstOrNull() ?: emptyList(),
-            budgets = allBudgets.firstOrNull() ?: emptyList(),
-            goals = allGoals.firstOrNull() ?: emptyList(),
-            habits = allHabits.firstOrNull() ?: emptyList(),
-            notes = allNotes.firstOrNull() ?: emptyList(),
-            categories = allCustomCategories.firstOrNull() ?: emptyList(),
+    suspend fun exportFullDatabaseFromDb(): String = withContext(Dispatchers.IO) {
+        exportFullDatabaseJson(
+            transactions = transactionDao.getAllTransactionsList(),
+            accounts = accountDao.getAllAccountsList(),
+            budgets = budgetDao.getAllBudgetsList(),
+            goals = goalDao.getAllGoalsList(),
+            habits = habitDao.getAllHabitsList(),
+            notes = noteDao.getAllNotesList(),
+            categories = customCategoryDao.getAllCategoriesList(),
             allocationGroups = allAllocationGroups.firstOrNull() ?: emptyList(),
-            rateGuides = allTransferRateGuides.firstOrNull() ?: emptyList(),
-            nextExpenses = allNextExpenses.firstOrNull() ?: emptyList(),
+            rateGuides = transferRateGuideDao.getAllGuidesList(),
+            nextExpenses = nextExpenseDao.getAllNextExpensesList(),
             allocationBuckets = allAllocationBuckets.firstOrNull() ?: emptyList(),
             allocationSubdivisions = allAllocationSubdivisions.firstOrNull() ?: emptyList(),
             goalSubTasks = goalSubTaskDao.getAllSubTasksList(),
             goalTrends = goalTrendDao.getAllTrendsList(),
-            userFeedback = feedbackDao.getAllFeedbackList()
+            userFeedback = feedbackDao.getAllFeedbackList(),
+            importBatches = importBatchDao.getAllBatchesList()
         )
     }
 
@@ -1244,14 +1326,15 @@ class FinanceRepository(
         allocationSubdivisions: List<AllocationSubdivisionEntity> = emptyList(),
         goalSubTasks: List<GoalSubTaskEntity> = emptyList(),
         goalTrends: List<GoalTrendEntity> = emptyList(),
-        userFeedback: List<UserFeedbackEntity> = emptyList()
+        userFeedback: List<UserFeedbackEntity> = emptyList(),
+        importBatches: List<ImportBatchEntity> = emptyList()
     ): String {
         val root = JSONObject()
         root.put("app", "GFinance")
         root.put("version", 4)
         root.put("backupDateMillis", System.currentTimeMillis())
         root.put("signature", "#GFINANCE_BACKUP_SIG")
-        root.put("description", "Complete 15-Table Financial Database GFinance Backup")
+        root.put("description", "Complete 16-Table Financial Database GFinance Backup")
 
         // 1. Transactions (all columns)
         val txArray = JSONArray()
@@ -1527,20 +1610,50 @@ class FinanceRepository(
         }
         root.put("nextExpenses", nextExpArray)
 
-        return root.toString(2)
+        // 16. Import Batches
+        val importBatchArray = JSONArray()
+        importBatches.forEach { batch ->
+            val obj = JSONObject()
+            obj.put("id", batch.id)
+            obj.put("batchUuid", batch.batchUuid)
+            obj.put("fileName", batch.fileName)
+            obj.put("fileFormat", batch.fileFormat)
+            obj.put("fileSizeBytes", batch.fileSizeBytes)
+            obj.put("fileSha256", batch.fileSha256)
+            obj.put("importedAtMillis", batch.importedAtMillis)
+            obj.put("totalRowsRead", batch.totalRowsRead)
+            obj.put("importedCount", batch.importedCount)
+            obj.put("expensesCount", batch.expensesCount)
+            obj.put("incomeCount", batch.incomeCount)
+            obj.put("transfersCount", batch.transfersCount)
+            obj.put("skippedCount", batch.skippedCount)
+            obj.put("duplicatesSkippedCount", batch.duplicatesSkippedCount)
+            obj.put("accountsCreatedCount", batch.accountsCreatedCount)
+            obj.put("categoriesCreatedCount", batch.categoriesCreatedCount)
+            obj.put("subcategoriesCreatedCount", batch.subcategoriesCreatedCount)
+            obj.put("status", batch.status)
+            obj.put("notes", batch.notes)
+            importBatchArray.put(obj)
+        }
+        root.put("importBatches", importBatchArray)
+
+        return root.toString()
     }
 
     /**
-     * Atomically imports all 15 Room tables inside a single database transaction.
+     * Atomically imports all 16 Room tables inside a single database transaction.
      *
      * - [replaceMode] = true: clears existing tables inside the transaction (so any parse/insert
      *   failure rolls back atomically) and restores exact primary keys & relationships.
      * - [replaceMode] = false (Merge mode): inserts with `id = 0` and remaps foreign keys across
      *   accounts, goals, allocation groups, and notes so existing local rows are never overwritten.
      */
-    suspend fun importFullDatabaseJson(jsonString: String, replaceMode: Boolean = false): Int {
-        val root = JSONObject(jsonString)
+    suspend fun importFullDatabaseJson(jsonString: String, replaceMode: Boolean = false): Int =
+        withContext(Dispatchers.IO) {
+            importFullDatabaseJsonObject(JSONObject(jsonString), replaceMode)
+        }
 
+    private suspend fun importFullDatabaseJsonObject(root: JSONObject, replaceMode: Boolean): Int {
         return database.withTransaction {
             if (replaceMode) {
                 database.clearAllTables()
@@ -1551,6 +1664,16 @@ class FinanceRepository(
             val goalIdMap = mutableMapOf<Long, Long>()
             val allocationGroupIdMap = mutableMapOf<Long, Long>()
             val noteIdMap = mutableMapOf<Long, Long>()
+
+            // Track valid parent IDs to avoid FK constraint crashes on orphaned child rows
+            val validGoalIds = mutableSetOf<Long>()
+            val validAllocationGroupIds = mutableSetOf<Long>()
+            if (!replaceMode) {
+                goalDao.getAllGoalsList().forEach { validGoalIds.add(it.id) }
+                (allocationGroupDao.getAllGroups().firstOrNull() ?: emptyList()).forEach {
+                    validAllocationGroupIds.add(it.id)
+                }
+            }
 
             fun optNullableLong(obj: JSONObject, key: String): Long? {
                 return if (!obj.has(key) || obj.isNull(key)) null else obj.optLong(key)
@@ -1656,7 +1779,9 @@ class FinanceRepository(
                     totalRestored++
                 }
                 if (txList.isNotEmpty()) {
-                    transactionDao.insertTransactions(txList)
+                    txList.chunked(500).forEach { chunk ->
+                        transactionDao.insertTransactions(chunk)
+                    }
                 }
             }
 
@@ -1702,16 +1827,18 @@ class FinanceRepository(
                         )
                     )
                     if (oldId > 0L) goalIdMap[oldId] = insertedId
+                    validGoalIds.add(insertedId)
                     totalRestored++
                 }
             }
 
-            // 5. Import Goal Sub-Tasks
+            // 5. Import Goal Sub-Tasks (skip orphaned rows whose parent goal does not exist)
             if (root.has("goalSubTasks")) {
                 val subTaskArray = root.getJSONArray("goalSubTasks")
                 for (i in 0 until subTaskArray.length()) {
                     val obj = subTaskArray.getJSONObject(i)
                     val mappedGoalId = remapId(obj.optLong("goalId", 0L), goalIdMap) ?: obj.optLong("goalId", 0L)
+                    if (mappedGoalId !in validGoalIds) continue
                     goalSubTaskDao.insertSubTask(
                         GoalSubTaskEntity(
                             id = if (replaceMode) obj.optLong("id", 0L) else 0L,
@@ -1726,12 +1853,13 @@ class FinanceRepository(
                 }
             }
 
-            // 6. Import Goal Trends
+            // 6. Import Goal Trends (skip orphaned rows whose parent goal does not exist)
             if (root.has("goalTrends")) {
                 val trendArray = root.getJSONArray("goalTrends")
                 for (i in 0 until trendArray.length()) {
                     val obj = trendArray.getJSONObject(i)
                     val mappedGoalId = remapId(obj.optLong("goalId", 0L), goalIdMap) ?: obj.optLong("goalId", 0L)
+                    if (mappedGoalId !in validGoalIds) continue
                     goalTrendDao.insertTrend(
                         GoalTrendEntity(
                             id = if (replaceMode) obj.optLong("id", 0L) else 0L,
@@ -1856,17 +1984,19 @@ class FinanceRepository(
                         )
                     )
                     if (oldId > 0L) allocationGroupIdMap[oldId] = insertedId
+                    validAllocationGroupIds.add(insertedId)
                     totalRestored++
                 }
             }
 
-            // 12. Import Allocation Subdivisions
+            // 12. Import Allocation Subdivisions (skip orphaned rows whose parent group does not exist)
             if (root.has("allocationSubdivisions")) {
                 val subArray = root.getJSONArray("allocationSubdivisions")
                 for (i in 0 until subArray.length()) {
                     val obj = subArray.getJSONObject(i)
                     val oldGroupId = obj.optLong("groupId", 1L)
                     val mappedGroupId = remapId(oldGroupId, allocationGroupIdMap) ?: oldGroupId
+                    if (mappedGroupId !in validAllocationGroupIds) continue
                     allocationSubdivisionDao.insertSubdivision(
                         AllocationSubdivisionEntity(
                             id = if (replaceMode) obj.optLong("id", 0L) else 0L,
@@ -1947,6 +2077,45 @@ class FinanceRepository(
                 }
             }
 
+            // 16. Import Batches
+            val batchesKey = when {
+                root.has("importBatches") -> "importBatches"
+                root.has("import_batches") -> "import_batches"
+                else -> null
+            }
+            if (batchesKey != null) {
+                val batchArray = root.getJSONArray(batchesKey)
+                for (i in 0 until batchArray.length()) {
+                    val obj = batchArray.getJSONObject(i)
+                    val batchUuid = obj.optString("batchUuid", "")
+                    if (batchUuid.isBlank()) continue
+                    importBatchDao.insertBatch(
+                        ImportBatchEntity(
+                            id = if (replaceMode) obj.optLong("id", 0L) else 0L,
+                            batchUuid = batchUuid,
+                            fileName = obj.optString("fileName", ""),
+                            fileFormat = obj.optString("fileFormat", ""),
+                            fileSizeBytes = obj.optLong("fileSizeBytes", 0L),
+                            fileSha256 = obj.optString("fileSha256", ""),
+                            importedAtMillis = obj.optLong("importedAtMillis", System.currentTimeMillis()),
+                            totalRowsRead = obj.optInt("totalRowsRead", 0),
+                            importedCount = obj.optInt("importedCount", 0),
+                            expensesCount = obj.optInt("expensesCount", 0),
+                            incomeCount = obj.optInt("incomeCount", 0),
+                            transfersCount = obj.optInt("transfersCount", 0),
+                            skippedCount = obj.optInt("skippedCount", 0),
+                            duplicatesSkippedCount = obj.optInt("duplicatesSkippedCount", 0),
+                            accountsCreatedCount = obj.optInt("accountsCreatedCount", 0),
+                            categoriesCreatedCount = obj.optInt("categoriesCreatedCount", 0),
+                            subcategoriesCreatedCount = obj.optInt("subcategoriesCreatedCount", 0),
+                            status = obj.optString("status", "COMPLETED"),
+                            notes = obj.optString("notes", "")
+                        )
+                    )
+                    totalRestored++
+                }
+            }
+
             totalRestored
         }
     }
@@ -1959,7 +2128,7 @@ class FinanceRepository(
         parsedData: com.example.domain.MmbakImportService.MmbakParsedData,
         accountMappings: List<com.example.domain.MmbakImportService.AccountMappingItem>,
         strategy: com.example.domain.MmbakImportService.DuplicateStrategy
-    ): com.example.domain.MmbakImportService.MmbakImportReport {
+    ): com.example.domain.MmbakImportService.MmbakImportReport = withContext(Dispatchers.IO) {
         var report: com.example.domain.MmbakImportService.MmbakImportReport? = null
 
         database.withTransaction {
@@ -2037,19 +2206,22 @@ class FinanceRepository(
                 }
             }
 
+            val accountsById = existingAccounts.associateBy { it.id }
             val defaultDestAccountId = existingAccounts.firstOrNull()?.id
 
-            // 2. Resolve Categories & Subcategories
+            // 2. Resolve Categories & Subcategories (match by BOTH name and type)
             var categoriesLinked = 0
             var categoriesCreated = 0
             var subcategoriesCreated = 0
 
             parsedData.categories.forEach { srcCat ->
                 val catName = srcCat.name.trim()
-                val isExpense = srcCat.type == "EXPENSE"
+                val isExpense = srcCat.type.equals("EXPENSE", ignoreCase = true)
                 val builtInCats = if (isExpense) com.example.domain.CategoryRegistry.expenseCategories else com.example.domain.CategoryRegistry.incomeCategories
                 val inBuiltIn = builtInCats.keys.any { it.equals(catName, ignoreCase = true) }
-                val matchCustom = existingCustomCats.find { it.name.equals(catName, ignoreCase = true) }
+                val matchCustom = existingCustomCats.find {
+                    it.name.equals(catName, ignoreCase = true) && it.type.equals(srcCat.type, ignoreCase = true)
+                }
 
                 if (inBuiltIn || matchCustom != null) {
                     categoriesLinked++
@@ -2066,7 +2238,10 @@ class FinanceRepository(
                     if (missingSubs.isNotEmpty()) {
                         if (matchCustom != null) {
                             val combined = (existingSubs + missingSubs).distinct().joinToString(", ")
-                            customCategoryDao.updateCategory(matchCustom.copy(subcategoriesCsv = combined))
+                            val updatedCustom = matchCustom.copy(subcategoriesCsv = combined)
+                            customCategoryDao.updateCategory(updatedCustom)
+                            val idx = existingCustomCats.indexOfFirst { it.id == matchCustom.id }
+                            if (idx >= 0) existingCustomCats[idx] = updatedCustom
                         } else {
                             val newCustom = CustomCategoryEntity(
                                 name = catName,
@@ -2101,6 +2276,7 @@ class FinanceRepository(
 
             val existingDayBuckets = existingTransactions.groupBy { it.dateMillis / (1000 * 60 * 60 * 24) }
             val accountBalanceDeltas = mutableMapOf<Long, Double>()
+            val toInsert = ArrayList<TransactionEntity>(parsedData.transactions.size)
 
             parsedData.transactions.forEach { tx ->
                 // Duplicate check if strategy is SKIP_DUPLICATES or IMPORT_ONLY_NEW
@@ -2125,6 +2301,27 @@ class FinanceRepository(
 
                 val finalType = if (tx.isTransfer || tx.type == "TRANSFER" || mappedToId != null) "TRANSFER" else tx.type
 
+                if (finalType == "TRANSFER" && mappedFromId != null && mappedFromId == mappedToId) {
+                    return@forEach
+                }
+
+                val txFromId: Long?
+                val txToId: Long?
+                when (finalType) {
+                    "INCOME" -> {
+                        txFromId = null
+                        txToId = mappedFromId
+                    }
+                    "TRANSFER" -> {
+                        txFromId = mappedFromId
+                        txToId = mappedToId
+                    }
+                    else -> {
+                        txFromId = mappedFromId
+                        txToId = null
+                    }
+                }
+
                 val entity = TransactionEntity(
                     title = tx.title,
                     amount = tx.amount,
@@ -2134,39 +2331,54 @@ class FinanceRepository(
                     subcategory = tx.subcategoryName,
                     dateMillis = tx.dateMillis,
                     notes = tx.memo,
-                    fromAccountId = mappedFromId,
-                    toAccountId = if (finalType == "TRANSFER") mappedToId else null,
+                    fromAccountId = txFromId,
+                    toAccountId = txToId,
+                    accountId = txFromId ?: txToId,
                     transferRateOrFee = tx.fee,
                     isAutoParsed = false,
                     rawSharedText = "Imported from MMBAK (${parsedData.fileName})"
                 )
 
-                transactionDao.insertTransaction(entity)
+                toInsert.add(entity)
 
                 if (tx.memo.isNotBlank()) notesImported++
 
                 when (finalType) {
                     "INCOME" -> {
                         incomeImported++
-                        if (mappedFromId != null) {
-                            accountBalanceDeltas[mappedFromId] = accountBalanceDeltas.getOrDefault(mappedFromId, 0.0) + tx.amount
+                        if (txToId != null) {
+                            val acc = accountsById[txToId]
+                            val delta = if (acc != null) convertAmount(tx.amount, tx.currency, acc.currency) else tx.amount
+                            accountBalanceDeltas[txToId] = accountBalanceDeltas.getOrDefault(txToId, 0.0) + delta
                         }
                     }
                     "TRANSFER" -> {
                         transfersImported++
-                        if (mappedFromId != null) {
-                            accountBalanceDeltas[mappedFromId] = accountBalanceDeltas.getOrDefault(mappedFromId, 0.0) - (tx.amount + tx.fee)
+                        if (txFromId != null) {
+                            val fromAcc = accountsById[txFromId]
+                            val debit = if (fromAcc != null) convertAmount(tx.amount + tx.fee, tx.currency, fromAcc.currency) else (tx.amount + tx.fee)
+                            accountBalanceDeltas[txFromId] = accountBalanceDeltas.getOrDefault(txFromId, 0.0) - debit
                         }
-                        if (mappedToId != null) {
-                            accountBalanceDeltas[mappedToId] = accountBalanceDeltas.getOrDefault(mappedToId, 0.0) + tx.amount
+                        if (txToId != null) {
+                            val toAcc = accountsById[txToId]
+                            val credit = if (toAcc != null) convertAmount(tx.amount, tx.currency, toAcc.currency) else tx.amount
+                            accountBalanceDeltas[txToId] = accountBalanceDeltas.getOrDefault(txToId, 0.0) + credit
                         }
                     }
                     else -> {
                         expensesImported++
-                        if (mappedFromId != null) {
-                            accountBalanceDeltas[mappedFromId] = accountBalanceDeltas.getOrDefault(mappedFromId, 0.0) - tx.amount
+                        if (txFromId != null) {
+                            val acc = accountsById[txFromId]
+                            val debit = if (acc != null) convertAmount(tx.amount + tx.fee, tx.currency, acc.currency) else (tx.amount + tx.fee)
+                            accountBalanceDeltas[txFromId] = accountBalanceDeltas.getOrDefault(txFromId, 0.0) - debit
                         }
                     }
+                }
+            }
+
+            if (toInsert.isNotEmpty()) {
+                toInsert.chunked(500).forEach { chunk ->
+                    transactionDao.insertTransactions(chunk)
                 }
             }
 
@@ -2210,13 +2422,14 @@ class FinanceRepository(
             )
         }
 
-        return report ?: com.example.domain.MmbakImportService.MmbakImportReport(
+        report ?: com.example.domain.MmbakImportService.MmbakImportReport(
             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, listOf("Import failed.")
         )
     }
 
     /**
      * Creates a complete, versioned local backup of OUR application data and settings.
+     * Avoids double-parsing [dataJsonString] and emits compact JSON to prevent heap spikes.
      */
     suspend fun createCompleteLocalBackup(
         dataJsonString: String,
@@ -2232,22 +2445,8 @@ class FinanceRepository(
         appearanceLayoutJson: JSONObject? = null,
         tariffFeeSettingsJson: JSONObject? = null,
         tariffSchedulesJson: JSONArray? = null
-    ): String {
-        val root = JSONObject()
-        root.put("app", "GFinance")
-        root.put("app_version", "1.0.0")
-        root.put("backup_format", com.example.domain.LocalBackupService.BACKUP_FORMAT_TAG)
-        root.put("backup_version", com.example.domain.LocalBackupService.CURRENT_BACKUP_VERSION)
-        root.put("signature", com.example.domain.LocalBackupService.BACKUP_SIGNATURE)
+    ): String = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        root.put("created_at_millis", now)
-        root.put("created_at_formatted", SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(now)))
-
-        // 1. Data object with all financial data
-        val dataObj = JSONObject(dataJsonString)
-        root.put("data", dataObj)
-
-        // 2. Settings object with complete application configuration
         val settingsObj = JSONObject()
         settingsObj.put("baseCurrency", baseCurrency)
         settingsObj.put("appMode", appMode)
@@ -2261,24 +2460,46 @@ class FinanceRepository(
         if (appearanceLayoutJson != null) settingsObj.put("appearanceLayoutConfig", appearanceLayoutJson)
         if (tariffFeeSettingsJson != null) settingsObj.put("tariffFeeSettings", tariffFeeSettingsJson)
         if (tariffSchedulesJson != null) settingsObj.put("tariffSchedules", tariffSchedulesJson)
-        root.put("settings", settingsObj)
 
-        return root.toString(2)
+        val metaObj = JSONObject()
+        metaObj.put("app", "GFinance")
+        metaObj.put("app_version", "1.0.0")
+        metaObj.put("backup_format", com.example.domain.LocalBackupService.BACKUP_FORMAT_TAG)
+        metaObj.put("backup_version", com.example.domain.LocalBackupService.CURRENT_BACKUP_VERSION)
+        metaObj.put("signature", com.example.domain.LocalBackupService.BACKUP_SIGNATURE)
+        metaObj.put("created_at_millis", now)
+        metaObj.put("created_at_formatted", SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(now)))
+        metaObj.put("settings", settingsObj)
+
+        val trimmedData = dataJsonString.trim()
+        if (trimmedData.startsWith("{") && trimmedData.endsWith("}")) {
+            val metaStr = metaObj.toString()
+            val sb = StringBuilder(metaStr.length + trimmedData.length + 12)
+            sb.append(metaStr, 0, metaStr.length - 1)
+            sb.append(",\"data\":")
+            sb.append(trimmedData)
+            sb.append('}')
+            sb.toString()
+        } else {
+            metaObj.put("data", JSONObject(dataJsonString))
+            metaObj.toString()
+        }
     }
 
     /**
      * Restores complete local backup of our application with Replace or Merge option atomically.
+     * Passes parsed JSONObject directly without re-serializing and re-parsing.
      */
     suspend fun restoreCompleteLocalBackup(
         backupJson: String,
         replaceMode: Boolean
-    ): Pair<Int, JSONObject> {
+    ): Pair<Int, JSONObject> = withContext(Dispatchers.IO) {
         val root = JSONObject(backupJson)
         val dataObj = if (root.has("data")) root.getJSONObject("data") else root
         val settingsObj = root.optJSONObject("settings") ?: JSONObject()
 
-        val restoredCount = importFullDatabaseJson(dataObj.toString(), replaceMode = replaceMode)
-        return Pair(restoredCount, settingsObj)
+        val restoredCount = importFullDatabaseJsonObject(dataObj, replaceMode = replaceMode)
+        Pair(restoredCount, settingsObj)
     }
 
     // =========================================================================
@@ -2300,7 +2521,7 @@ class FinanceRepository(
         drafts: List<com.example.domain.importer.ImportTransactionDraft>,
         reconciliation: com.example.domain.importer.ReconciliationState,
         defaultCurrency: String = "TZS"
-    ): IntelligentImportCommitOutput {
+    ): IntelligentImportCommitOutput = withContext(Dispatchers.IO) {
         val batchUuid = "imp_${java.util.UUID.randomUUID().toString().take(12)}"
         val learnedAccounts = mutableMapOf<String, Long>()
         val learnedCategories = mutableMapOf<String, String>()
@@ -2671,7 +2892,7 @@ class FinanceRepository(
             )
         }
 
-        return IntelligentImportCommitOutput(
+        IntelligentImportCommitOutput(
             report = report,
             learnedAccountMappings = learnedAccounts,
             learnedCategoryMappings = learnedCategories
@@ -2680,63 +2901,81 @@ class FinanceRepository(
 
     /**
      * Safely rolls back a previously imported batch by deleting all transactions tagged with
-     * [batchUuid], reverting their exact account balance effects, and marking the batch ROLLED_BACK.
+     * [batchUuid], reverting their exact account balance & linked goal effects, and marking
+     * the batch ROLLED_BACK.
      */
-    suspend fun rollbackImportBatch(batchUuid: String): Int = database.withTransaction {
-        val batchTxs = transactionDao.getTransactionsByImportBatchId(batchUuid)
-        if (batchTxs.isEmpty()) {
-            importBatchDao.updateBatchStatus(batchUuid, "ROLLED_BACK", "Rolled back (0 transactions remained)")
-            return@withTransaction 0
-        }
+    suspend fun rollbackImportBatch(batchUuid: String): Int = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val batchTxs = transactionDao.getTransactionsByImportBatchId(batchUuid)
+            if (batchTxs.isEmpty()) {
+                importBatchDao.updateBatchStatus(batchUuid, "ROLLED_BACK", "Rolled back (0 transactions remained)")
+                return@withTransaction 0
+            }
 
-        val reverseDeltas = mutableMapOf<Long, Double>()
-        val accountsById = accountDao.getAllAccountsList().associateBy { it.id }
+            val reverseDeltas = mutableMapOf<Long, Double>()
+            val accountsById = accountDao.getAllAccountsList().associateBy { it.id }
 
-        batchTxs.forEach { tx ->
-            when (tx.type.uppercase(Locale.ROOT)) {
-                "INCOME" -> {
-                    val accId = tx.toAccountId ?: tx.fromAccountId
-                    if (accId != null) {
-                        val acc = accountsById[accId]
-                        val amt = if (acc != null) convertAmount(tx.amount, tx.currency, acc.currency) else tx.amount
-                        reverseDeltas[accId] = (reverseDeltas[accId] ?: 0.0) - amt
+            batchTxs.forEach { tx ->
+                when (tx.type.uppercase(Locale.ROOT)) {
+                    "INCOME" -> {
+                        val accId = tx.toAccountId ?: tx.fromAccountId
+                        if (accId != null) {
+                            val acc = accountsById[accId]
+                            val amt = if (acc != null) convertAmount(tx.amount, tx.currency, acc.currency) else tx.amount
+                            reverseDeltas[accId] = (reverseDeltas[accId] ?: 0.0) - amt
+                        }
                     }
-                }
-                "TRANSFER" -> {
-                    tx.fromAccountId?.let { id ->
-                        val acc = accountsById[id]
-                        val amt = if (acc != null) convertAmount(tx.amount + tx.transferRateOrFee, tx.currency, acc.currency) else (tx.amount + tx.transferRateOrFee)
-                        reverseDeltas[id] = (reverseDeltas[id] ?: 0.0) + amt
+                    "TRANSFER" -> {
+                        tx.fromAccountId?.let { id ->
+                            val acc = accountsById[id]
+                            val amt = if (acc != null) convertAmount(tx.amount + tx.transferRateOrFee, tx.currency, acc.currency) else (tx.amount + tx.transferRateOrFee)
+                            reverseDeltas[id] = (reverseDeltas[id] ?: 0.0) + amt
+                        }
+                        tx.toAccountId?.let { id ->
+                            val acc = accountsById[id]
+                            val amt = if (acc != null) convertAmount(tx.amount, tx.currency, acc.currency) else tx.amount
+                            reverseDeltas[id] = (reverseDeltas[id] ?: 0.0) - amt
+                        }
                     }
-                    tx.toAccountId?.let { id ->
-                        val acc = accountsById[id]
-                        val amt = if (acc != null) convertAmount(tx.amount, tx.currency, acc.currency) else tx.amount
-                        reverseDeltas[id] = (reverseDeltas[id] ?: 0.0) - amt
-                    }
-                }
-                else -> {
-                    val accId = tx.fromAccountId ?: tx.toAccountId
-                    if (accId != null) {
-                        val acc = accountsById[accId]
-                        val amt = if (acc != null) convertAmount(tx.amount + tx.transferRateOrFee, tx.currency, acc.currency) else (tx.amount + tx.transferRateOrFee)
-                        reverseDeltas[accId] = (reverseDeltas[accId] ?: 0.0) + amt
+                    else -> {
+                        val accId = tx.fromAccountId ?: tx.toAccountId
+                        if (accId != null) {
+                            val acc = accountsById[accId]
+                            val amt = if (acc != null) convertAmount(tx.amount + tx.transferRateOrFee, tx.currency, acc.currency) else (tx.amount + tx.transferRateOrFee)
+                            reverseDeltas[accId] = (reverseDeltas[accId] ?: 0.0) + amt
+                        }
                     }
                 }
             }
-        }
 
-        transactionDao.deleteTransactionsByImportBatchId(batchUuid)
-        reverseDeltas.forEach { (accId, delta) ->
-            val acc = accountDao.getAccountById(accId)
-            if (acc != null) {
-                accountDao.updateBalance(accId, acc.currentBalance + delta)
+            val now = System.currentTimeMillis()
+            transactionDao.deleteTransactionsByImportBatchId(batchUuid)
+            reverseDeltas.forEach { (accId, delta) ->
+                val acc = accountDao.getAccountById(accId)
+                if (acc != null) {
+                    accountDao.updateBalance(accId, acc.currentBalance + delta)
+                    val linkedGoals = goalDao.getGoalsByAccountId(accId)
+                    linkedGoals.forEach { g ->
+                        val newAmt = (g.currentAmount + delta).coerceAtLeast(0.0)
+                        goalDao.updateGoal(g.copy(currentAmount = newAmt, isAchieved = newAmt >= g.targetAmount))
+                        goalTrendDao.insertTrend(
+                            GoalTrendEntity(
+                                goalId = g.id,
+                                amountChange = delta,
+                                resultingAmount = newAmt,
+                                note = "Rolled back import batch: $batchUuid",
+                                timestampMillis = now
+                            )
+                        )
+                    }
+                }
             }
+            importBatchDao.updateBatchStatus(
+                batchUuid,
+                "ROLLED_BACK",
+                "Rolled back ${batchTxs.size} imported transactions on ${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(now))}"
+            )
+            batchTxs.size
         }
-        importBatchDao.updateBatchStatus(
-            batchUuid,
-            "ROLLED_BACK",
-            "Rolled back ${batchTxs.size} imported transactions on ${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())}"
-        )
-        batchTxs.size
     }
 }

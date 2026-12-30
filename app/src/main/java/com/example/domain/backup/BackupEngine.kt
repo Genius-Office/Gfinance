@@ -37,6 +37,8 @@ object BackupEngine {
 
     private const val CHECKSUM_MODE_CANONICAL_V4 = "CANONICAL_V4"
     private const val MAX_BACKUP_FILE_BYTES = 50 * 1024 * 1024 // 50 MB safety cap
+    private const val MAX_DECOMPRESSED_BYTES = 50 * 1024 * 1024 // 50 MB ZIP decompression cap
+    private const val MAX_CANONICAL_DEPTH = 64
 
     /**
      * Packages full financial database data and complete app configurations
@@ -95,7 +97,7 @@ object BackupEngine {
             put("settings", settingsObj)
         }
 
-        return envelope.toString(2)
+        return envelope.toString()
     }
 
     /**
@@ -348,7 +350,10 @@ object BackupEngine {
      * Produces a deterministic canonical JSON string with lexicographically sorted object keys
      * and normalized numeric formatting so re-parsing JSON never causes false checksum mismatches.
      */
-    internal fun canonicalizeJson(value: Any?): String {
+    internal fun canonicalizeJson(value: Any?, depth: Int = 0): String {
+        if (depth > MAX_CANONICAL_DEPTH) {
+            throw IllegalArgumentException("JSON nesting exceeds maximum safe depth ($MAX_CANONICAL_DEPTH).")
+        }
         return when (value) {
             null, JSONObject.NULL -> "null"
             is JSONObject -> {
@@ -363,7 +368,7 @@ object BackupEngine {
                     if (idx > 0) sb.append(',')
                     sb.append(JSONObject.quote(key))
                     sb.append(':')
-                    sb.append(canonicalizeJson(value.opt(key)))
+                    sb.append(canonicalizeJson(value.opt(key), depth + 1))
                 }
                 sb.append('}')
                 sb.toString()
@@ -372,7 +377,7 @@ object BackupEngine {
                 val sb = StringBuilder("[")
                 for (i in 0 until value.length()) {
                     if (i > 0) sb.append(',')
-                    sb.append(canonicalizeJson(value.opt(i)))
+                    sb.append(canonicalizeJson(value.opt(i), depth + 1))
                 }
                 sb.append(']')
                 sb.toString()
@@ -390,7 +395,7 @@ object BackupEngine {
             }
             is Float -> {
                 val d = value.toDouble()
-                canonicalizeJson(d)
+                canonicalizeJson(d, depth + 1)
             }
             is Number -> value.toString()
             else -> JSONObject.quote(value.toString())
@@ -403,17 +408,21 @@ object BackupEngine {
                 var entry = zis.nextEntry
                 var backupJson: String? = null
                 while (entry != null) {
-                    if (entry.name.endsWith(".json", ignoreCase = true) ||
-                        entry.name.endsWith(".mmbak", ignoreCase = true) ||
-                        entry.name.endsWith(".gfenc", ignoreCase = true)
+                    if (!entry.isDirectory &&
+                        (entry.name.endsWith(".json", ignoreCase = true) ||
+                            entry.name.endsWith(".mmbak", ignoreCase = true) ||
+                            entry.name.endsWith(".gfenc", ignoreCase = true))
                     ) {
-                        backupJson = zis.bufferedReader(Charsets.UTF_8).readText()
+                        val decompressed = readBytesWithLimit(zis, MAX_DECOMPRESSED_BYTES)
+                        backupJson = String(decompressed, Charsets.UTF_8)
                         break
                     }
                     entry = zis.nextEntry
                 }
                 backupJson
             }
+        } catch (e: IllegalArgumentException) {
+            throw e
         } catch (_: Exception) {
             null
         }

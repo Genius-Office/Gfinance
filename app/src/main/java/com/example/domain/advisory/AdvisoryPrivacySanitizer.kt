@@ -13,6 +13,11 @@ import java.util.Locale
  */
 object AdvisoryPrivacySanitizer {
 
+    private val isoDateFormat: ThreadLocal<SimpleDateFormat> =
+        object : ThreadLocal<SimpleDateFormat>() {
+            override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        }
+
     private val PHONE_REGEX = Regex("""(?:\+?255\d{9}\b|\+?254\d{9}\b|\b0[67]\d{8}\b|(?:\+\d{1,3}[\s\-]?)?(?:\(?0?\d{2,3}\)?[\s\-]\d{3}[\s\-]\d{3,4}))""")
     private val ACCOUNT_OR_CARD_NUM_REGEX = Regex("""\b\d{8,19}\b""")
     private val PIN_OR_OTP_REGEX = Regex("""(?i)\b(?:pin|otp|passcode|password|code|secret)\s*[:=#-]?\s*\d{3,8}\b""")
@@ -138,7 +143,7 @@ object AdvisoryPrivacySanitizer {
         val safeTitle = sanitizeDescriptionForCloud(tx.title)
         val safeNotes = sanitizeDescriptionForCloud(tx.notes)
         val safeAccount = redactPii(accountName)
-        val isoDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(tx.dateMillis))
+        val isoDate = isoDateFormat.get()!!.format(Date(tx.dateMillis))
         return linkedMapOf(
             "id" to tx.id,
             "date" to isoDate,

@@ -2,6 +2,7 @@ package com.example.domain
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import java.util.UUID
 
 data class AllocationSegment(
@@ -51,12 +52,12 @@ data class AllocationStrategyFramework(
 
     val formulaString: String
         get() = segments.joinToString("/") { seg ->
-            if (seg.percentage % 1.0 == 0.0) "${seg.percentage.toInt()}" else String.format("%.1f", seg.percentage)
+            if (seg.percentage % 1.0 == 0.0) "${seg.percentage.toInt()}" else String.format(Locale.US, "%.1f", seg.percentage)
         }
 
     val summaryBreakdown: String
         get() = segments.joinToString(" • ") { seg ->
-            val pctStr = if (seg.percentage % 1.0 == 0.0) "${seg.percentage.toInt()}" else String.format("%.1f", seg.percentage)
+            val pctStr = if (seg.percentage % 1.0 == 0.0) "${seg.percentage.toInt()}" else String.format(Locale.US, "%.1f", seg.percentage)
             "$pctStr% ${seg.name}"
         }
 

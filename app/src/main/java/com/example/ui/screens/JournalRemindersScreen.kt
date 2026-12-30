@@ -70,9 +70,6 @@ fun JournalRemindersScreen(
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    BackHandler(enabled = isActive) {
-        onBack()
-    }
     val notes by viewModel.notes.collectAsState()
     val goals by viewModel.goals.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
@@ -141,6 +138,13 @@ fun JournalRemindersScreen(
     var selectedTagFilter by remember(initialTagFilter) {
         val initial = if (initialTagFilter == "BOOKMARK") "NEXT_EXPENSE" else initialTagFilter
         mutableStateOf(initial)
+    }
+    BackHandler(enabled = isActive) {
+        if (selectedTagFilter == "NEXT_EXPENSE") {
+            selectedTagFilter = "ALL"
+        } else {
+            onBack()
+        }
     }
     val tags = listOf("ALL", "NEXT_EXPENSE", "REMINDER", "NOTE", "RULE", "COMPLETED")
 
@@ -503,6 +507,7 @@ fun JournalRemindersScreen(
                         } else {
                             items(sortedNotes, key = { it.id }) { item ->
                                 val isReminder = item.tag == "REMINDER"
+                                val useDarkReminderSurface = isReminder && !item.isCompleted
                                 val linkedGoal = goals.find { it.id == item.linkedGoalId }
 
                                 // Countdown calculations: days remaining based on phone local time zone
@@ -578,7 +583,7 @@ fun JournalRemindersScreen(
                                     colors = CardDefaults.cardColors(
                                         containerColor = when {
                                             item.isCompleted -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                            isReminder -> Color(0xFF1E293B)
+                                            useDarkReminderSurface -> Color(0xFF1E293B)
                                             isDueOrOverdue -> financeColors.expenseContainer
                                             else -> MaterialTheme.colorScheme.surface
                                         }
@@ -587,7 +592,7 @@ fun JournalRemindersScreen(
                                         width = 1.dp,
                                         color = when {
                                             item.isCompleted -> MintAccent
-                                            isReminder -> Color(0xFF334155)
+                                            useDarkReminderSurface -> Color(0xFF334155)
                                             isDueOrOverdue -> financeColors.expense.copy(alpha = 0.5f)
                                             else -> financeColors.cardBorder
                                         }
@@ -611,7 +616,7 @@ fun JournalRemindersScreen(
                                                         .background(
                                                             when {
                                                                 item.isCompleted -> MaterialTheme.colorScheme.primaryContainer
-                                                                isReminder -> Color(0xFF334155)
+                                                                useDarkReminderSurface -> Color(0xFF334155)
                                                                 item.tag == "BOOKMARK" -> MaterialTheme.colorScheme.secondaryContainer
                                                                 item.tag == "RULE" -> MaterialTheme.colorScheme.primaryContainer
                                                                 else -> MaterialTheme.colorScheme.surfaceVariant
@@ -647,7 +652,7 @@ fun JournalRemindersScreen(
                                                         text = item.title,
                                                         style = MaterialTheme.typography.titleMedium,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = if (isReminder) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                        color = if (useDarkReminderSurface) Color.White else MaterialTheme.colorScheme.onSurface,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
@@ -655,8 +660,8 @@ fun JournalRemindersScreen(
                                                         Text(
                                                             text = "${item.tag} • ${dateFormat.format(Date(item.timestampMillis))}",
                                                             style = MaterialTheme.typography.labelSmall,
-                                                            color = if (isReminder) SlateGrey300 else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            fontWeight = if (isReminder) FontWeight.SemiBold else FontWeight.Normal
+                                                            color = if (useDarkReminderSurface) SlateGrey300 else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            fontWeight = if (useDarkReminderSurface) FontWeight.SemiBold else FontWeight.Normal
                                                         )
                                                         if (item.tag == "RULE" && pinnedRuleId == item.id) {
                                                             Spacer(modifier = Modifier.width(6.dp))
@@ -735,7 +740,7 @@ fun JournalRemindersScreen(
                                             Text(
                                                 text = item.content,
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                color = if (isReminder) Color(0xFFCBD5E1) else MaterialTheme.colorScheme.onSurface
+                                                color = if (useDarkReminderSurface) Color(0xFFCBD5E1) else MaterialTheme.colorScheme.onSurface
                                             )
                                         }
 
@@ -744,7 +749,7 @@ fun JournalRemindersScreen(
                                             Spacer(modifier = Modifier.height(8.dp))
                                             Surface(
                                                 shape = RoundedCornerShape(6.dp),
-                                                color = if (isReminder) Color(0xFF334155) else MaterialTheme.colorScheme.secondaryContainer,
+                                                color = if (useDarkReminderSurface) Color(0xFF334155) else MaterialTheme.colorScheme.secondaryContainer,
                                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
                                                 modifier = Modifier.clickable { noteToDetail = item }
                                             ) {
@@ -755,7 +760,7 @@ fun JournalRemindersScreen(
                                                     Icon(
                                                         Icons.Default.Flag,
                                                         contentDescription = null,
-                                                        tint = if (isReminder) Color(0xFF38BDF8) else MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        tint = if (useDarkReminderSurface) Color(0xFF38BDF8) else MaterialTheme.colorScheme.onSecondaryContainer,
                                                         modifier = Modifier.size(12.dp)
                                                     )
                                                     Spacer(modifier = Modifier.width(4.dp))
@@ -763,7 +768,7 @@ fun JournalRemindersScreen(
                                                         text = "Linked Goal: ${linkedGoal.title} (Tap to update progress)",
                                                         fontSize = 11.sp,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = if (isReminder) Color.White else MaterialTheme.colorScheme.onSecondaryContainer
+                                                        color = if (useDarkReminderSurface) Color.White else MaterialTheme.colorScheme.onSecondaryContainer
                                                     )
                                                 }
                                             }
@@ -771,7 +776,7 @@ fun JournalRemindersScreen(
 
                                         // Bottom actions row for Reminders
                                         Spacer(modifier = Modifier.height(12.dp))
-                                        HorizontalDivider(color = if (isReminder) Color(0xFF334155) else MaterialTheme.colorScheme.outlineVariant)
+                                        HorizontalDivider(color = if (useDarkReminderSurface) Color(0xFF334155) else MaterialTheme.colorScheme.outlineVariant)
                                         Spacer(modifier = Modifier.height(8.dp))
 
                                         Row(
@@ -787,9 +792,9 @@ fun JournalRemindersScreen(
                                                         style = MaterialTheme.typography.bodySmall,
                                                         fontWeight = FontWeight.Bold,
                                                         color = if (item.activityType == "INCOME") {
-                                                            if (isReminder) MintAccent else financeColors.positive
+                                                            if (useDarkReminderSurface) MintAccent else financeColors.positive
                                                         } else {
-                                                            if (isReminder) ExpenseRedDarkSurface else financeColors.expense
+                                                            if (useDarkReminderSurface) ExpenseRedDarkSurface else financeColors.expense
                                                         }
                                                     )
                                                 }
@@ -798,7 +803,7 @@ fun JournalRemindersScreen(
                                                         text = "Deadline: ${DateCountdownUtil.formatDeadline(item.dueDateMillis)} (${DateCountdownUtil.formatCountdownLabel(item.dueDateMillis)})",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = if (isReminder) Color.White else if (isDueOrOverdue && !item.isCompleted) financeColors.expense else MaterialTheme.colorScheme.onSurfaceVariant
+                                                        color = if (useDarkReminderSurface) Color.White else if (isDueOrOverdue && !item.isCompleted) financeColors.expense else MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
                                             }
@@ -840,7 +845,7 @@ fun JournalRemindersScreen(
                                                         Icon(
                                                             Icons.Default.MoreVert,
                                                             contentDescription = "Options",
-                                                            tint = if (isReminder) SlateGrey300 else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            tint = if (useDarkReminderSurface) SlateGrey300 else MaterialTheme.colorScheme.onSurfaceVariant,
                                                             modifier = Modifier.size(18.dp)
                                                         )
                                                     }
@@ -1309,6 +1314,16 @@ fun JournalRemindersScreen(
                             .height(80.dp)
                     )
 
+                    if (selectedTag == "NEXT_EXPENSE") {
+                        OutlinedTextField(
+                            value = amountStr,
+                            onValueChange = { amountStr = it },
+                            label = { Text("Planned Amount ($baseCurrency)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
                     if (selectedTag == "REMINDER") {
                         // Activity classification: Expense vs Income
                         Text("Financial Category for Reminder:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1513,6 +1528,7 @@ fun JournalRemindersScreen(
         }
         var editDeadlineDays by remember(target) { mutableStateOf(initialDaysRemaining) }
         var editCustomDaysStr by remember(target) { mutableStateOf(initialDaysRemaining.toString()) }
+        var dueDateModified by remember(target) { mutableStateOf(false) }
         var editSelectedGoalId by remember(target) { mutableStateOf(target.linkedGoalId) }
 
         AlertDialog(
@@ -1557,7 +1573,7 @@ fun JournalRemindersScreen(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf("REMINDER", "NOTE", "NEXT_EXPENSE", "RULE").forEach { t ->
+                        listOf("REMINDER", "NOTE", "RULE").forEach { t ->
                             FilterChip(
                                 selected = editTag == t,
                                 onClick = { editTag = t },
@@ -1566,7 +1582,6 @@ fun JournalRemindersScreen(
                                         text = when (t) {
                                             "REMINDER" -> "Reminder"
                                             "NOTE" -> "Note"
-                                            "NEXT_EXPENSE" -> "Next Expense"
                                             "RULE" -> "Rule"
                                             else -> t
                                         },
@@ -1719,6 +1734,7 @@ fun JournalRemindersScreen(
                                     onClick = {
                                         editDeadlineDays = days
                                         editCustomDaysStr = days.toString()
+                                        dueDateModified = true
                                     },
                                     label = { Text("${days}d") },
                                     colors = FilterChipDefaults.filterChipColors(
@@ -1733,7 +1749,10 @@ fun JournalRemindersScreen(
                             value = editCustomDaysStr,
                             onValueChange = {
                                 editCustomDaysStr = it
-                                it.toIntOrNull()?.let { d -> editDeadlineDays = d }
+                                it.toIntOrNull()?.let { d ->
+                                    editDeadlineDays = d
+                                    dueDateModified = true
+                                }
                             },
                             label = { Text("Custom Deadline in Days") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1772,9 +1791,13 @@ fun JournalRemindersScreen(
                 Button(
                     onClick = {
                         if (editTitle.isNotBlank()) {
-                            val parsedAmt = editAmountStr.toDoubleOrNull()
+                            val parsedAmt = editAmountStr.replace(",", "").toDoubleOrNull()
                             val computedDueDate = if (editTag == "REMINDER") {
-                                System.currentTimeMillis() + (editDeadlineDays.toLong() * 86400000L)
+                                if (dueDateModified || target.dueDateMillis == null) {
+                                    System.currentTimeMillis() + (editDeadlineDays.toLong() * 86400000L)
+                                } else {
+                                    target.dueDateMillis
+                                }
                             } else null
 
                             val updated = target.copy(

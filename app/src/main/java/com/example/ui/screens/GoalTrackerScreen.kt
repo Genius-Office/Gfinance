@@ -906,8 +906,8 @@ fun GoalTrackerScreen(
                 }
             }
 
-            // ================= 4. TREND & ACTIVITY LOG CARD =================
-            item {
+            // ================= 4. TREND & ACTIVITY LOG CARD (HEADER + CHART) =================
+            item(key = "goal_trend_header") {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -962,85 +962,82 @@ fun GoalTrackerScreen(
                                     .fillMaxWidth()
                                     .height(130.dp)
                             )
-                            Spacer(modifier = Modifier.height(16.dp))
-                        }
-
-                        // Event history list
-                        if (trends.isEmpty()) {
+                        } else {
                             Text(
                                 text = "No trend events recorded yet. Any deposit or withdrawal in the linked account will automatically be logged here.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                trends.reversed().forEach { trend ->
-                                    val isPositive = trend.amountChange >= 0
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant,
-                                        border = BorderStroke(1.dp, financeColors.cardBorder),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(32.dp)
-                                                        .background(
-                                                            if (isPositive) financeColors.positiveContainer else financeColors.expenseContainer,
-                                                            CircleShape
-                                                        ),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = if (isPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
-                                                        contentDescription = null,
-                                                        tint = if (isPositive) financeColors.positive else financeColors.expense,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.width(10.dp))
-                                                Column {
-                                                    Text(
-                                                        text = trend.note,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    Text(
-                                                        text = timeFormat.format(Date(trend.timestampMillis)),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
+                        }
+                    }
+                }
+            }
 
-                                            Column(horizontalAlignment = Alignment.End) {
-                                                Text(
-                                                    text = "${if (isPositive) "+" else ""}$currencySymbol${String.format(Locale.US, "%,.2f", trend.amountChange)}",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (isPositive) financeColors.positive else financeColors.expense
-                                                )
-                                                Text(
-                                                    text = "Bal: $currencySymbol${String.format(Locale.US, "%,.0f", trend.resultingAmount)}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontSize = 10.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                    }
+            // Lazy-rendered trend history items (avoids composing unbounded forEach inside a single item)
+            if (trends.isNotEmpty()) {
+                items(trends.asReversed(), key = { it.id }) { trend ->
+                    val isPositive = trend.amountChange >= 0
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, financeColors.cardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .background(
+                                            if (isPositive) financeColors.positiveContainer else financeColors.expenseContainer,
+                                            CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
+                                        contentDescription = null,
+                                        tint = if (isPositive) financeColors.positive else financeColors.expense,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = trend.note,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = timeFormat.format(Date(trend.timestampMillis)),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "${if (isPositive) "+" else ""}$currencySymbol${String.format(Locale.US, "%,.2f", trend.amountChange)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isPositive) financeColors.positive else financeColors.expense
+                                )
+                                Text(
+                                    text = "Bal: $currencySymbol${String.format(Locale.US, "%,.0f", trend.resultingAmount)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
@@ -1088,8 +1085,7 @@ fun GoalTrackerScreen(
     }
 
     // ================= DELETE SUB-TASK CONFIRMATION =================
-    if (subtaskToDelete != null) {
-        val targetSub = subtaskToDelete!!
+    subtaskToDelete?.let { targetSub ->
         AlertDialog(
             onDismissRequest = { subtaskToDelete = null },
             title = { Text("Delete Sub-Task?", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
@@ -1674,8 +1670,8 @@ private fun GoalTrendChart(
                 val chartHeight = height - paddingBottom
 
                 if (values.size < 2) {
-                    // Draw single point or flat line
-                    val y = chartHeight - ((values.firstOrNull() ?: 0f) / maxVal) * chartHeight
+                    // Draw single point or flat line (clamped safely within chart bounds)
+                    val y = (chartHeight - ((values.firstOrNull() ?: 0f) / maxVal) * chartHeight).coerceIn(0f, chartHeight)
                     drawLine(
                         color = chartLineColor,
                         start = Offset(0f, y),

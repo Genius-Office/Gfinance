@@ -1,7 +1,6 @@
 package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
-import kotlin.math.abs
 
 /**
  * Curated Color Palettes and Selection Rules for Pie Charts in Visual Breakdown
@@ -428,7 +427,7 @@ object ChartColorPalettes {
                 lower.contains("divid") || lower.contains("invest") || lower.contains("rent") ||
                         lower.contains("interest") || lower.contains("royalt") -> Color(0xFF005197)
                 else -> {
-                    val hash = abs(lower.hashCode())
+                    val hash = lower.hashCode() and 0x7FFFFFFF
                     DynamicCustomPalette[hash % DynamicCustomPalette.size]
                 }
             }
@@ -474,7 +473,7 @@ object ChartColorPalettes {
                         lower.contains("hospital") -> Color(0xFFBD381F)
 
                 else -> {
-                    val hash = abs(lower.hashCode())
+                    val hash = lower.hashCode() and 0x7FFFFFFF
                     DynamicCustomPalette[hash % DynamicCustomPalette.size]
                 }
             }
@@ -508,7 +507,7 @@ object ChartColorPalettes {
         // For custom subcategories: deterministic hash that is offset from parent category
         val catColor = getColorForCategory(category, isIncome)
         val combinedKey = "${category.trim().lowercase()}:$subLower"
-        val hash = abs(combinedKey.hashCode())
+        val hash = combinedKey.hashCode() and 0x7FFFFFFF
 
         // Choose a color that doesn't collide with the parent category color
         for (i in 0 until DynamicCustomPalette.size) {

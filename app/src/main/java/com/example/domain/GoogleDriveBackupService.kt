@@ -69,17 +69,19 @@ data class GoogleDriveBackupResult(
  * backed by OAuth 2.0 PKCE + AES-256-GCM encryption. Never fakes HTTP errors as success and
  * never dumps database JSON into SharedPreferences.
  */
-class GoogleDriveBackupService(private val context: Context) {
+class GoogleDriveBackupService(context: Context) {
+
+    private val appContext: Context = context.applicationContext ?: context
 
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("google_drive_backup_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("google_drive_backup_prefs", Context.MODE_PRIVATE)
 
-    val authManager: GoogleDriveAuthManager = GoogleDriveAuthManager(context)
+    val authManager: GoogleDriveAuthManager = GoogleDriveAuthManager(appContext)
     private val driveProvider: GoogleDriveBackupStorageProvider =
-        GoogleDriveBackupStorageProvider(context, authManager)
+        GoogleDriveBackupStorageProvider(appContext, authManager)
 
     private val backupFolder: File by lazy {
-        File(context.filesDir, "google_drive_sync").apply {
+        File(appContext.filesDir, "google_drive_sync").apply {
             if (!exists()) mkdirs()
         }
     }
@@ -169,12 +171,16 @@ class GoogleDriveBackupService(private val context: Context) {
     }
 
     private fun registerEmail(email: String) {
-        if (!email.contains("@")) return
+        val cleanEmail = email.trim()
+        if (!cleanEmail.contains("@")) return
         try {
-            val list = getPreviouslyUsedEmails().toMutableSet()
-            list.add(email.trim())
+            val ordered = LinkedHashSet<String>()
+            ordered.add(cleanEmail)
+            getPreviouslyUsedEmails().forEach { existing ->
+                if (ordered.size < 15) ordered.add(existing)
+            }
             prefs.edit()
-                .putString("gdrive_registered_emails", list.joinToString(","))
+                .putString("gdrive_registered_emails", ordered.joinToString(","))
                 .apply()
         } catch (_: Exception) {}
     }

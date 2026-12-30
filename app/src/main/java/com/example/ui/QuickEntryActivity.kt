@@ -12,17 +12,23 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.example.data.local.AppDatabase
 import com.example.data.local.TransactionEntity
+import com.example.data.repository.FinanceRepository
 import com.example.domain.CurrencyService
+import com.example.domain.DataEntryPreferences
 import com.example.domain.WidgetPreferences
 import com.example.domain.security.AppLockManager
 import com.example.ui.screens.QuickEntryDialog
 import com.example.ui.screens.security.AppLockScreen
 import com.example.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 class QuickEntryActivity : FragmentActivity() {
+
+    private val isSaving = AtomicBoolean(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,6 +40,7 @@ class QuickEntryActivity : FragmentActivity() {
 
         val widgetPrefs = WidgetPreferences(this)
         val widgetConfig = widgetPrefs.loadConfig()
+        val dataEntryConfig = DataEntryPreferences.load(this)
         val database = AppDatabase.getDatabase(this)
 
         setContent {
@@ -60,6 +67,7 @@ class QuickEntryActivity : FragmentActivity() {
                         widgetConfig = widgetConfig,
                         accounts = accounts,
                         baseCurrency = baseCurrency,
+                        dataEntryConfig = dataEntryConfig,
                         onSave = { amount, type, title, category, subcategory, fromAccountId, toAccountId, note, description, dateMillis ->
                             saveTransaction(
                                 database = database,
@@ -120,6 +128,8 @@ class QuickEntryActivity : FragmentActivity() {
         dateMillis: Long,
         baseCurrency: String
     ) {
+        if (!isSaving.compareAndSet(false, true)) return
+
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 // Refresh latest account balances on IO before saving
@@ -129,6 +139,7 @@ class QuickEntryActivity : FragmentActivity() {
 
                 if (type == "TRANSFER") {
                     if (fromAcc == null || toAcc == null) {
+                        isSaving.set(false)
                         withContext(Dispatchers.Main) {
                             Toast.makeText(
                                 this@QuickEntryActivity,
@@ -139,6 +150,7 @@ class QuickEntryActivity : FragmentActivity() {
                         return@launch
                     }
                     if (fromAcc.id == toAcc.id) {
+                        isSaving.set(false)
                         withContext(Dispatchers.Main) {
                             Toast.makeText(
                                 this@QuickEntryActivity,
@@ -179,32 +191,12 @@ class QuickEntryActivity : FragmentActivity() {
                     toAccountId = if (type == "INCOME") fromAcc?.id else if (type == "TRANSFER") toAcc?.id else null
                 )
 
-                database.transactionDao().insertTransaction(transaction)
-
-                // Update account balances with multi-currency conversion
-                when (type) {
-                    "EXPENSE" -> {
-                        if (fromAcc != null) {
-                            val debitAmount = CurrencyService.convert(amount, txCurrency, fromAcc.currency)
-                            database.accountDao().updateBalance(fromAcc.id, fromAcc.currentBalance - debitAmount)
-                        }
-                    }
-                    "INCOME" -> {
-                        if (fromAcc != null) {
-                            val creditAmount = CurrencyService.convert(amount, txCurrency, fromAcc.currency)
-                            database.accountDao().updateBalance(fromAcc.id, fromAcc.currentBalance + creditAmount)
-                        }
-                    }
-                    "TRANSFER" -> {
-                        if (fromAcc != null) {
-                            val debitAmount = CurrencyService.convert(amount, txCurrency, fromAcc.currency)
-                            database.accountDao().updateBalance(fromAcc.id, fromAcc.currentBalance - debitAmount)
-                        }
-                        if (toAcc != null) {
-                            val creditAmount = CurrencyService.convert(amount, txCurrency, toAcc.currency)
-                            database.accountDao().updateBalance(toAcc.id, toAcc.currentBalance + creditAmount)
-                        }
-                    }
+                val repository = FinanceRepository(database)
+                withContext(Dispatchers.IO + NonCancellable) {
+                    repository.recordTransactionWithFeeAtomically(
+                        parent = transaction,
+                        feeAmount = 0.0
+                    )
                 }
 
                 withContext(Dispatchers.Main) {
@@ -218,6 +210,7 @@ class QuickEntryActivity : FragmentActivity() {
                     finish()
                 }
             } catch (e: Exception) {
+                isSaving.set(false)
                 withContext(Dispatchers.Main) {
                     Toast.makeText(
                         this@QuickEntryActivity,

@@ -29,8 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.AccountEntity
 import com.example.data.local.GoalEntity
+import com.example.domain.DateCountdownUtil
 import com.example.ui.theme.*
-import java.text.SimpleDateFormat
 import java.util.*
 
 // Visual palette matching the guide image
@@ -82,11 +82,10 @@ fun MilestoneGoalCard(
     }
 
     val dateFormattedStr = remember(goal.targetDateMillis) {
-        SimpleDateFormat("MMM d, yyyy", Locale.US).format(Date(goal.targetDateMillis))
+        DateCountdownUtil.formatDeadline(goal.targetDateMillis)
     }
 
-    val now = System.currentTimeMillis()
-    val daysRemaining = ((goal.targetDateMillis - now) / (1000L * 60 * 60 * 24)).toInt()
+    val daysRemaining = DateCountdownUtil.calculateDaysRemaining(goal.targetDateMillis) ?: 0
     val timeRemainingText = when {
         daysRemaining < 0 -> "Overdue"
         daysRemaining == 0 -> "Due today"
@@ -178,7 +177,10 @@ fun MilestoneGoalCard(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = GoalSlateMuted,
-                                letterSpacing = 0.5.sp
+                                letterSpacing = 0.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
 
                             if (linkedAccount != null) {

@@ -1,9 +1,12 @@
 package com.example.domain
 
 import android.content.Context
+import com.example.domain.catalog.CatalogPreferencesStore
+import java.util.Locale
 
 object CategoryRegistry {
     const val TRANSACTION_FEE_CATEGORY = "Transaction Fees"
+    const val OTHERS_CATEGORY = "Others"
 
     // Categories for EXPENSES
     val expenseCategories = mapOf(
@@ -39,51 +42,86 @@ object CategoryRegistry {
     fun getOrderedExpenseCategories(context: Context? = null): List<String> {
         val baseList = expenseCategories.keys.toList()
         if (context == null) return baseList
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val saved = prefs.getString(KEY_EXPENSE_ORDER, null) ?: return baseList
-        val customOrder = saved.split(",").map { it.trim() }.filter { it.isNotBlank() }
-        val matchedCustom = customOrder.filter { savedName ->
-            baseList.any { it.equals(savedName, ignoreCase = true) }
+        val store = CatalogPreferencesStore(context)
+        val state = store.loadState()
+        val deleted = state.deletedStandardCategories
+        val filteredBase = baseList.filter { name ->
+            val key = CatalogPreferencesStore.categoryKey("EXPENSE", name)
+            key !in deleted || name.equals(TRANSACTION_FEE_CATEGORY, ignoreCase = true)
         }
-        val remaining = baseList.filter { base -> !matchedCustom.any { it.equals(base, ignoreCase = true) } }
+        val savedList = state.expenseCategoryOrder.ifEmpty {
+            val prefs = (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.getString(KEY_EXPENSE_ORDER, null)
+                ?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() }
+                .orEmpty()
+        }
+        if (savedList.isEmpty()) return filteredBase
+        val matchedCustom = savedList.filter { savedName ->
+            filteredBase.any { it.equals(savedName, ignoreCase = true) }
+        }
+        val remaining = filteredBase.filter { base -> !matchedCustom.any { it.equals(base, ignoreCase = true) } }
         return matchedCustom + remaining
     }
 
     fun getOrderedIncomeCategories(context: Context? = null): List<String> {
         val baseList = incomeCategories.keys.toList()
         if (context == null) return baseList
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val saved = prefs.getString(KEY_INCOME_ORDER, null) ?: return baseList
-        val customOrder = saved.split(",").map { it.trim() }.filter { it.isNotBlank() }
-        val matchedCustom = customOrder.filter { savedName ->
-            baseList.any { it.equals(savedName, ignoreCase = true) }
+        val store = CatalogPreferencesStore(context)
+        val state = store.loadState()
+        val deleted = state.deletedStandardCategories
+        val filteredBase = baseList.filter { name ->
+            val key = CatalogPreferencesStore.categoryKey("INCOME", name)
+            key !in deleted
         }
-        val remaining = baseList.filter { base -> !matchedCustom.any { it.equals(base, ignoreCase = true) } }
+        val savedList = state.incomeCategoryOrder.ifEmpty {
+            val prefs = (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.getString(KEY_INCOME_ORDER, null)
+                ?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() }
+                .orEmpty()
+        }
+        if (savedList.isEmpty()) return filteredBase
+        val matchedCustom = savedList.filter { savedName ->
+            filteredBase.any { it.equals(savedName, ignoreCase = true) }
+        }
+        val remaining = filteredBase.filter { base -> !matchedCustom.any { it.equals(base, ignoreCase = true) } }
         return matchedCustom + remaining
     }
 
-    fun getOrderedSubcategories(category: String, context: Context? = null): List<String> {
+    fun getOrderedSubcategories(category: String, context: Context? = null, type: String = "EXPENSE"): List<String> {
         val baseSubs = getDefaultSubcategories(category)
         if (context == null) return baseSubs
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val saved = prefs.getString(PREFIX_SUB_ORDER + category.trim().lowercase(), null) ?: return baseSubs
-        val customOrder = saved.split(",").map { it.trim() }.filter { it.isNotBlank() }
-        val matchedCustom = customOrder.filter { savedSub ->
-            baseSubs.any { it.equals(savedSub, ignoreCase = true) }
+        val store = CatalogPreferencesStore(context)
+        val state = store.loadState()
+        val catKey = CatalogPreferencesStore.categoryKey(type, category)
+        val filteredBase = baseSubs.filter { sub ->
+            val subKey = CatalogPreferencesStore.subcategoryKey(type, category, sub)
+            subKey !in state.deletedStandardSubcategories
         }
-        val remaining = baseSubs.filter { base -> !matchedCustom.any { it.equals(base, ignoreCase = true) } }
+        val savedList = state.subcategoryOrders[catKey].orEmpty().ifEmpty {
+            val prefs = (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.getString(PREFIX_SUB_ORDER + category.trim().lowercase(Locale.ROOT), null)
+                ?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() }
+                .orEmpty()
+        }
+        if (savedList.isEmpty()) return filteredBase
+        val matchedCustom = savedList.filter { savedSub ->
+            filteredBase.any { it.equals(savedSub, ignoreCase = true) }
+        }
+        val remaining = filteredBase.filter { base -> !matchedCustom.any { it.equals(base, ignoreCase = true) } }
         return matchedCustom + remaining
     }
 
     fun saveCategoryOrder(context: Context, isExpense: Boolean, order: List<String>) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        CatalogPreferencesStore(context).saveCategoryOrder(if (isExpense) "EXPENSE" else "INCOME", order)
+        val prefs = (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val key = if (isExpense) KEY_EXPENSE_ORDER else KEY_INCOME_ORDER
         prefs.edit().putString(key, order.joinToString(",")).apply()
     }
 
-    fun saveSubcategoryOrder(context: Context, category: String, order: List<String>) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val key = PREFIX_SUB_ORDER + category.trim().lowercase()
+    fun saveSubcategoryOrder(context: Context, category: String, order: List<String>, type: String = "EXPENSE") {
+        CatalogPreferencesStore(context).saveSubcategoryOrder(type, category, order)
+        val prefs = (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val key = PREFIX_SUB_ORDER + category.trim().lowercase(Locale.ROOT)
         prefs.edit().putString(key, order.joinToString(",")).apply()
     }
 
@@ -114,14 +152,14 @@ object CategoryRegistry {
     }
 
     fun resetCategoryOrder(context: Context, isExpense: Boolean) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val key = if (isExpense) KEY_EXPENSE_ORDER else KEY_INCOME_ORDER
         prefs.edit().remove(key).apply()
     }
 
     fun resetSubcategoryOrder(context: Context, category: String) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val key = PREFIX_SUB_ORDER + category.trim().lowercase()
+        val prefs = (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val key = PREFIX_SUB_ORDER + category.trim().lowercase(Locale.ROOT)
         prefs.edit().remove(key).apply()
     }
 

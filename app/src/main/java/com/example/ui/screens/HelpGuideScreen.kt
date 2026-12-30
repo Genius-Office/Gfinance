@@ -225,10 +225,34 @@ fun HelpGuideScreen(
                 targetSection = "reminders"
             ),
             SearchSuggestion(
-                title = "AI Advisory Insights Engine",
+                title = "AI Advisory Chat, Diet Review & Routine Check-In",
                 category = HelpCategory.AI_ADVISORY,
-                snippet = "Algorithmic audit of spending leaks, savings opportunities, and pillar adjustments",
+                snippet = "Interactive Gemini AI Logic & offline advisor with evidence links, voice input, diet review & routine logging",
                 targetSection = "ai_insights"
+            ),
+            SearchSuggestion(
+                title = "Intelligent Financial Import (.mmbak, Excel, CSV, JSON)",
+                category = HelpCategory.SETTINGS,
+                snippet = "8-stage guided import wizard with account/category reconciliation, duplicate checks & batch rollback",
+                targetSection = "intelligent_import"
+            ),
+            SearchSuggestion(
+                title = "Selective Data Reset & Fresh Start",
+                category = HelpCategory.SETTINGS,
+                snippet = "Reset specific departments or full workspace while keeping default accounts, categories & backups safe",
+                targetSection = "reset_fresh_start"
+            ),
+            SearchSuggestion(
+                title = "App Lock Security (PIN & Biometrics)",
+                category = HelpCategory.SETTINGS,
+                snippet = "Protect GFinance with a PBKDF2-encrypted PIN, fingerprint/biometrics, and auto-lock timeout",
+                targetSection = "security_app_lock"
+            ),
+            SearchSuggestion(
+                title = "Auto-Entries SMS Sensor & Transfer Tariffs",
+                category = HelpCategory.SETTINGS,
+                snippet = "Auto-detect M-Pesa, Tigo Pesa, CRDB, NMB SMS alerts with fee splitting & duplicate detection",
+                targetSection = "sms_sensor"
             ),
             SearchSuggestion(
                 title = "Multi-Currency & Conversion Rates",
@@ -2419,11 +2443,12 @@ private fun LazyListScope.aiAdvisoryTopicItems(targetSection: String?) {
     item {
         HelpSectionItem(
             stepNumber = "1",
-            title = "How AI Advisory Analyzes Your Finances",
-            content = "The engine compares your recorded transactions against your selected Income Evaluator framework and Budget Limits:\n" +
-                "• Spending Leak Detection: Identifies recurring small expenses that balloon over the month.\n" +
-                "• Framework Drift: Flags when 'Wants' exceed your 30% guideline.\n" +
-                "• Surplus Allocation: Suggests how to route surplus income toward your top Milestone goals.",
+            title = "Interactive AI Chat, Diet Deep Review & Daily Routine",
+            content = "GFinance's AI Financial Advisor calculates every figure directly from your on-device ledger and explains it clearly in English or Swahili:\n" +
+                "• Grounded Financial Answers: Totals, comparisons, budgets, and recurring bills match Records 100% with tap-to-open evidence chips.\n" +
+                "• Deep Food & Diet Review: Categorizes food entries (including Group Recording items) into 7 buckets with 1-tap Remove & Recalculate.\n" +
+                "• Chat Entry Logging & Daily Routine: Type or speak (Voice Mic) multi-item purchases for Save/Edit/Cancel approval cards.\n" +
+                "• Privacy First: Requires explicit cloud consent, supports per-account/category exclusions, and redacts PINs, phone numbers, and raw SMS.",
             initialExpanded = targetSection == null || targetSection == "ai_insights",
             highlighted = targetSection == "ai_insights",
             sectionId = "ai_insights"
@@ -2499,6 +2524,41 @@ private fun LazyListScope.settingsTopicItems(targetSection: String?) {
             initialExpanded = targetSection == null || targetSection == "language_settings",
             highlighted = targetSection == "language_settings",
             sectionId = "language_settings"
+        )
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "5",
+            title = "Intelligent Import Wizard & Cloud Backup",
+            content = "Located under Settings → Data Management → Cloud Backup & Restore:\n" +
+                "• Encrypted Local & Google Drive Backups: Zero-knowledge AES-GCM snapshots with automatic lost-device recovery.\n" +
+                "• 8-Stage Intelligent Import: Import .mmbak, Excel (.xlsx/.xls), CSV, and JSON files with interactive Account/Category mapping, duplicate filtering, and 1-tap batch rollback.",
+            initialExpanded = targetSection == "intelligent_import",
+            highlighted = targetSection == "intelligent_import",
+            sectionId = "intelligent_import"
+        )
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "6",
+            title = "Selective Data Reset & Fresh Start",
+            content = "Located under Settings → Data Management → Reset & Fresh Start:\n" +
+                "• Choose individual departments (Transactions, Accounts, Budgets, Goals, Habits, Planner, Import History, AI History) or RESET ALL.\n" +
+                "• Automatically checks cross-department dependencies, creates a recovery checkpoint, preserves GFinance's 5 default accounts & built-in categories, and keeps local/cloud backup files protected unless explicitly selected.",
+            initialExpanded = targetSection == "reset_fresh_start",
+            highlighted = targetSection == "reset_fresh_start",
+            sectionId = "reset_fresh_start"
+        )
+    }
+    item {
+        HelpSectionItem(
+            stepNumber = "7",
+            title = "Security, App Lock & SMS Auto-Detection",
+            content = "• Security & Privacy: Enable PBKDF2-protected PIN + Biometric App Lock, configure auto-lock timeout, and manage AI Privacy consent.\n" +
+                "• SMS Auto-Detection: Automatically reads M-Pesa, Tigo Pesa, Airtel Money, CRDB, and NMB alerts with tiered fee splitting and duplicate protection.",
+            initialExpanded = targetSection == "security_app_lock" || targetSection == "sms_sensor",
+            highlighted = targetSection == "security_app_lock" || targetSection == "sms_sensor",
+            sectionId = "security_app_lock"
         )
     }
 }

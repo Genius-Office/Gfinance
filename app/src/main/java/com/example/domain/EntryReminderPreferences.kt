@@ -7,7 +7,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import com.example.data.local.AppDatabase
 import com.example.receiver.EntryReminderReceiver
-import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.util.Calendar
 import java.util.Locale
@@ -37,7 +37,7 @@ enum class ReminderFrequency(val displayName: String, val subtitle: String) {
     WEEKLY("Weekly Review", "Every Sunday evening to wrap up your weekly ledger")
 }
 
-class EntryReminderPreferences(private val context: Context) {
+class EntryReminderPreferences(context: Context) {
 
     companion object {
         const val EXTRA_IS_TEST_REMINDER = "IS_TEST_REMINDER"
@@ -45,8 +45,10 @@ class EntryReminderPreferences(private val context: Context) {
         private const val TWELVE_HOURS_MILLIS = 12L * 60L * 60L * 1000L
     }
 
+    private val appContext: Context = context.applicationContext ?: context
+
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("entry_reminder_settings_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("entry_reminder_settings_prefs", Context.MODE_PRIVATE)
 
     fun loadConfig(): EntryReminderConfig {
         val isEnabled = prefs.getBoolean("reminder_enabled", false)
@@ -173,10 +175,10 @@ class EntryReminderPreferences(private val context: Context) {
             return
         }
 
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val intent = Intent(context, EntryReminderReceiver::class.java)
+        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val intent = Intent(appContext, EntryReminderReceiver::class.java)
         val pendingIntent = PendingIntent.getBroadcast(
-            context,
+            appContext,
             REQUEST_CODE_REMINDER,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -202,15 +204,17 @@ class EntryReminderPreferences(private val context: Context) {
     }
 
     fun cancelReminder() {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val intent = Intent(context, EntryReminderReceiver::class.java)
+        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val intent = Intent(appContext, EntryReminderReceiver::class.java)
         val pendingIntent = PendingIntent.getBroadcast(
-            context,
+            appContext,
             REQUEST_CODE_REMINDER,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        alarmManager.cancel(pendingIntent)
+        try {
+            alarmManager.cancel(pendingIntent)
+        } catch (_: Exception) {}
     }
 
     /**
@@ -218,7 +222,7 @@ class EntryReminderPreferences(private val context: Context) {
      */
     suspend fun hasEntriesLoggedTodayAsync(): Boolean {
         return try {
-            val db = AppDatabase.getDatabase(context)
+            val db = AppDatabase.getDatabase(appContext)
             val startOfToday = Calendar.getInstance().apply {
                 set(Calendar.HOUR_OF_DAY, 0)
                 set(Calendar.MINUTE, 0)
@@ -236,7 +240,7 @@ class EntryReminderPreferences(private val context: Context) {
      */
     fun hasEntriesLoggedToday(): Boolean {
         return try {
-            val db = AppDatabase.getDatabase(context)
+            val db = AppDatabase.getDatabase(appContext)
             val cal = Calendar.getInstance().apply {
                 set(Calendar.HOUR_OF_DAY, 0)
                 set(Calendar.MINUTE, 0)
@@ -245,9 +249,8 @@ class EntryReminderPreferences(private val context: Context) {
             }
             val startOfDay = cal.timeInMillis
 
-            runBlocking {
-                val txs = db.transactionDao().getAllTransactions().firstOrNull() ?: emptyList()
-                txs.any { it.dateMillis >= startOfDay }
+            runBlocking(Dispatchers.IO) {
+                db.transactionDao().hasTransactionSince(startOfDay)
             }
         } catch (_: Exception) {
             false
@@ -258,9 +261,9 @@ class EntryReminderPreferences(private val context: Context) {
      * Trigger an instant test notification so the user can verify their reminder setup.
      */
     fun sendInstantTestReminder() {
-        val intent = Intent(context, EntryReminderReceiver::class.java).apply {
+        val intent = Intent(appContext, EntryReminderReceiver::class.java).apply {
             putExtra(EXTRA_IS_TEST_REMINDER, true)
         }
-        context.sendBroadcast(intent)
+        appContext.sendBroadcast(intent)
     }
 }

@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +52,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 data class MonthFinanceStat(
@@ -75,6 +77,13 @@ fun AccountStatsScreen(
     val accounts by viewModel.accounts.collectAsState()
     val baseCurrency by viewModel.baseCurrency.collectAsState()
     val isAnimationsEnabled by viewModel.isAnimationsEnabled.collectAsState()
+    val density = LocalDensity.current
+    val pxPerMonth = with(density) { 76.dp.toPx() }
+    val leadOffsetPx = with(density) { 60.dp.toPx() }
+
+    val liveAccount = remember(accounts, account?.id) {
+        account?.let { target -> accounts.find { it.id == target.id } ?: target }
+    }
 
     val calendar = remember {
         Calendar.getInstance().apply {
@@ -108,25 +117,25 @@ fun AccountStatsScreen(
         )
     }
 
-    val statsList = remember(transactions, account, baseCurrency, selectedYear) {
+    val statsList = remember(transactions, liveAccount, baseCurrency, selectedYear) {
         val txCal = Calendar.getInstance()
         monthsConfig.map { (mIdx, mName) ->
             val monthTx = transactions.filter { tx ->
                 txCal.timeInMillis = tx.dateMillis
                 val matchMonth = txCal.get(Calendar.YEAR) == selectedYear && txCal.get(Calendar.MONTH) == mIdx
-                val matchAcc = if (account == null) true
-                else tx.fromAccountId == account.id || tx.toAccountId == account.id || tx.notes.contains(account.name, ignoreCase = true)
+                val matchAcc = if (liveAccount == null) true
+                else tx.fromAccountId == liveAccount.id || tx.toAccountId == liveAccount.id
                 matchMonth && matchAcc
             }
 
             val inc = monthTx.filter {
-                (it.type.equals("INCOME", ignoreCase = true) && (account == null || it.toAccountId == account.id || (it.toAccountId == null && it.fromAccountId == account.id))) ||
-                        (account != null && it.type.equals("TRANSFER", ignoreCase = true) && it.toAccountId == account.id)
+                (it.type.equals("INCOME", ignoreCase = true) && (liveAccount == null || it.toAccountId == liveAccount.id || (it.toAccountId == null && it.fromAccountId == liveAccount.id))) ||
+                        (liveAccount != null && it.type.equals("TRANSFER", ignoreCase = true) && it.toAccountId == liveAccount.id)
             }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
 
             val exp = monthTx.filter {
-                (it.type.equals("EXPENSE", ignoreCase = true) && (account == null || it.fromAccountId == account.id || (it.fromAccountId == null && it.toAccountId == account.id))) ||
-                        (account != null && it.type.equals("TRANSFER", ignoreCase = true) && it.fromAccountId == account.id) ||
+                (it.type.equals("EXPENSE", ignoreCase = true) && (liveAccount == null || it.fromAccountId == liveAccount.id || (it.fromAccountId == null && it.toAccountId == liveAccount.id))) ||
+                        (liveAccount != null && it.type.equals("TRANSFER", ignoreCase = true) && it.fromAccountId == liveAccount.id) ||
                         (!it.type.equals("INCOME", ignoreCase = true) && !it.type.equals("TRANSFER", ignoreCase = true) && !it.type.equals("EXPENSE", ignoreCase = true))
             }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
 
@@ -140,9 +149,9 @@ fun AccountStatsScreen(
         }
     }
 
-    val totalBalance = remember(account, accounts, baseCurrency, statsList) {
-        if (account != null) {
-            CurrencyService.convert(account.currentBalance, account.currency, baseCurrency)
+    val totalBalance = remember(liveAccount, accounts, baseCurrency, statsList) {
+        if (liveAccount != null) {
+            CurrencyService.convert(liveAccount.currentBalance, liveAccount.currency, baseCurrency)
         } else {
             accounts.filter { !it.isExcludedFromWealth }
                 .sumOf { CurrencyService.convert(it.currentBalance, it.currency, baseCurrency) }
@@ -157,15 +166,17 @@ fun AccountStatsScreen(
     val sharedScrollState = rememberScrollState()
     var selectedPointIndex by remember { mutableStateOf<Int?>(nowMonthIndex) }
 
-    // Scroll to initial current month on mount
+    // Scroll to initial current month on mount (DP converted to pixels)
     LaunchedEffect(Unit) {
-        val targetPx = (nowMonthIndex * 76 - 60).coerceAtLeast(0)
+        val targetPx = (nowMonthIndex * pxPerMonth - leadOffsetPx).roundToInt().coerceAtLeast(0)
         sharedScrollState.scrollTo(targetPx)
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0.dp),
                 title = {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -173,47 +184,55 @@ fun AccountStatsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (account != null) "${account.name} Stats" else "Total Stats",
+                            text = if (liveAccount != null) "${liveAccount.name} Stats" else "Total Stats",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false).padding(end = 6.dp)
+                            modifier = Modifier.weight(1f).padding(end = 6.dp)
                         )
 
                         // Month switcher: < Sept 2026 > (Synchronized context - Requirement 13)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = {
-                                val c = selectedMonthYear.clone() as Calendar
-                                c.add(Calendar.MONTH, -1)
-                                selectedMonthYear = c
-                                val newMonth = c.get(Calendar.MONTH)
-                                selectedPointIndex = newMonth
-                                coroutineScope.launch {
-                                    val targetPx = (newMonth * 76 - 60).coerceAtLeast(0)
-                                    sharedScrollState.animateScrollTo(targetPx)
-                                }
-                            }) {
+                            IconButton(
+                                onClick = {
+                                    val c = selectedMonthYear.clone() as Calendar
+                                    c.add(Calendar.MONTH, -1)
+                                    selectedMonthYear = c
+                                    val newMonth = c.get(Calendar.MONTH)
+                                    selectedPointIndex = newMonth
+                                    coroutineScope.launch {
+                                        val targetPx = (newMonth * pxPerMonth - leadOffsetPx).roundToInt().coerceAtLeast(0)
+                                        sharedScrollState.animateScrollTo(targetPx)
+                                    }
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
                                 Icon(Icons.Default.ChevronLeft, contentDescription = "Previous", tint = Color.LightGray)
                             }
                             Text(
                                 text = monthYearFormat.format(selectedMonthYear.time),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
                             )
-                            IconButton(onClick = {
-                                val c = selectedMonthYear.clone() as Calendar
-                                c.add(Calendar.MONTH, 1)
-                                selectedMonthYear = c
-                                val newMonth = c.get(Calendar.MONTH)
-                                selectedPointIndex = newMonth
-                                coroutineScope.launch {
-                                    val targetPx = (newMonth * 76 - 60).coerceAtLeast(0)
-                                    sharedScrollState.animateScrollTo(targetPx)
-                                }
-                            }) {
+                            IconButton(
+                                onClick = {
+                                    val c = selectedMonthYear.clone() as Calendar
+                                    c.add(Calendar.MONTH, 1)
+                                    selectedMonthYear = c
+                                    val newMonth = c.get(Calendar.MONTH)
+                                    selectedPointIndex = newMonth
+                                    coroutineScope.launch {
+                                        val targetPx = (newMonth * pxPerMonth - leadOffsetPx).roundToInt().coerceAtLeast(0)
+                                        sharedScrollState.animateScrollTo(targetPx)
+                                    }
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
                                 Icon(Icons.Default.ChevronRight, contentDescription = "Next", tint = Color.LightGray)
                             }
                         }
@@ -359,7 +378,50 @@ fun MonthlyBalanceTrendChart(
     currentMonthIndex: Int = Calendar.getInstance().get(Calendar.MONTH)
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val pxPerMonth = with(density) { 76.dp.toPx() }
+    val leadOffsetPx = with(density) { 60.dp.toPx() }
+    val stepScrollPx = with(density) { 220.dp.toPx() }
     val currentMonthLabel = stats.getOrNull(currentMonthIndex)?.monthLabel ?: "Now"
+
+    val latestStats by rememberUpdatedState(stats)
+    val latestSelectedPointIndex by rememberUpdatedState(selectedPointIndex)
+    val latestOnSelectPoint by rememberUpdatedState(onSelectPoint)
+
+    // Hoisted native Paints to avoid per-frame allocations inside Canvas
+    val yAxisPaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.parseColor("#94A3B8")
+            textSize = with(density) { 8.5.sp.toPx() }
+            textAlign = android.graphics.Paint.Align.RIGHT
+            isAntiAlias = true
+        }
+    }
+    val monthPaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.LTGRAY
+            textSize = with(density) { 9.5.sp.toPx() }
+            textAlign = android.graphics.Paint.Align.CENTER
+            isAntiAlias = true
+        }
+    }
+    val activeMonthPaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            textSize = with(density) { 10.sp.toPx() }
+            textAlign = android.graphics.Paint.Align.CENTER
+            isFakeBoldText = true
+            isAntiAlias = true
+        }
+    }
+    val valuePaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            textSize = with(density) { 8.5.sp.toPx() }
+            textAlign = android.graphics.Paint.Align.CENTER
+            isAntiAlias = true
+        }
+    }
 
     val animProgress = remember { Animatable(if (isAnimationsEnabled) 0f else 1f) }
     LaunchedEffect(stats, isAnimationsEnabled) {
@@ -394,89 +456,85 @@ fun MonthlyBalanceTrendChart(
     }
 
     Column(modifier = modifier) {
-        // X-Axis Navigation Controls Bar (Synchronized with bar chart - Requirement 13)
+        // X-Axis Navigation Controls Bar (Synchronized with bar chart, fits 360dp cleanly)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color(0xFF1E2430),
-                    modifier = Modifier
-                        .clickable {
-                            coroutineScope.launch {
-                                sharedScrollState.animateScrollBy(-220f)
-                            }
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xFF1E2430),
+                modifier = Modifier
+                    .clickable {
+                        coroutineScope.launch {
+                            sharedScrollState.animateScrollBy(-stepScrollPx)
                         }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.ChevronLeft,
-                            contentDescription = "Scroll backward months",
-                            tint = Color.LightGray,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Text("Backward", fontSize = 11.sp, color = Color.LightGray, fontWeight = FontWeight.SemiBold)
                     }
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (selectedPointIndex == currentMonthIndex)
-                        ForestGreenPrimary.copy(alpha = 0.25f) else Color(0xFF1E2430),
-                    border = BorderStroke(0.8.dp, if (selectedPointIndex == currentMonthIndex) ForestGreenPrimary else Color.Transparent),
-                    modifier = Modifier
-                        .clickable {
-                            coroutineScope.launch {
-                                val targetPx = (currentMonthIndex * 76 - 60).coerceAtLeast(0)
-                                sharedScrollState.animateScrollTo(targetPx)
-                            }
-                            onSelectPoint(currentMonthIndex)
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text("Today ($currentMonthLabel)", fontSize = 11.sp, color = PureWhite, fontWeight = FontWeight.Bold)
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color(0xFF1E2430),
-                    modifier = Modifier
-                        .clickable {
-                            coroutineScope.launch {
-                                sharedScrollState.animateScrollBy(220f)
-                            }
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Front", fontSize = 11.sp, color = Color.LightGray, fontWeight = FontWeight.SemiBold)
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = "Scroll front months",
-                            tint = Color.LightGray,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.ChevronLeft,
+                        contentDescription = "Scroll backward months",
+                        tint = Color.LightGray,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text("Back", fontSize = 10.5.sp, color = Color.LightGray, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
             }
 
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = if (selectedPointIndex == currentMonthIndex)
+                    ForestGreenPrimary.copy(alpha = 0.25f) else Color(0xFF1E2430),
+                border = BorderStroke(0.8.dp, if (selectedPointIndex == currentMonthIndex) ForestGreenPrimary else Color.Transparent),
+                modifier = Modifier
+                    .clickable {
+                        coroutineScope.launch {
+                            val targetPx = (currentMonthIndex * pxPerMonth - leadOffsetPx).roundToInt().coerceAtLeast(0)
+                            sharedScrollState.animateScrollTo(targetPx)
+                        }
+                        onSelectPoint(currentMonthIndex)
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text("Today ($currentMonthLabel)", fontSize = 10.5.sp, color = PureWhite, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            }
+
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xFF1E2430),
+                modifier = Modifier
+                    .clickable {
+                        coroutineScope.launch {
+                            sharedScrollState.animateScrollBy(stepScrollPx)
+                        }
+                    }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Next", fontSize = 10.5.sp, color = Color.LightGray, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = "Scroll forward months",
+                        tint = Color.LightGray,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
             Text(
-                text = "Scroll X-Axis ↔",
-                fontSize = 10.5.sp,
+                text = "Swipe ↔",
+                fontSize = 10.sp,
                 color = SlateGrey400,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false
             )
         }
 
@@ -494,11 +552,6 @@ fun MonthlyBalanceTrendChart(
                         val paddingBottom = 40.dp.toPx()
                         val chartHeight = size.height - paddingTop - paddingBottom
                         val gridSteps = listOf(peakAbs * 0.85, 0.0, -peakAbs * 0.85)
-                        val textPaint = android.graphics.Paint().apply {
-                            color = android.graphics.Color.parseColor("#94A3B8")
-                            textSize = 8.5.sp.toPx()
-                            textAlign = android.graphics.Paint.Align.RIGHT
-                        }
                         gridSteps.forEach { stepVal ->
                             val ratio = ((stepVal - minVal) / range).toFloat()
                             val y = paddingTop + chartHeight * (1f - ratio)
@@ -507,7 +560,7 @@ fun MonthlyBalanceTrendChart(
                                 label,
                                 size.width - 4.dp.toPx(),
                                 y + 3.dp.toPx(),
-                                textPaint
+                                yAxisPaint
                             )
                         }
                     }
@@ -524,27 +577,29 @@ fun MonthlyBalanceTrendChart(
                         modifier = Modifier
                             .width(totalCanvasWidth)
                             .fillMaxHeight()
-                            .pointerInput(stats) {
+                            .pointerInput(Unit) {
                                 detectTapGestures { tapOffset ->
+                                    val currentStats = latestStats
                                     val paddingLeft = 24.dp.toPx()
                                     val paddingRight = 24.dp.toPx()
                                     val chartWidth = size.width - paddingLeft - paddingRight
-                                    if (stats.isNotEmpty()) {
-                                        val xSpacing = chartWidth / (stats.size - 1).coerceAtLeast(1)
-                                        val tapped = stats.minByOrNull { item ->
-                                            val idx = stats.indexOf(item)
+                                    if (currentStats.isNotEmpty()) {
+                                        val xSpacing = chartWidth / (currentStats.size - 1).coerceAtLeast(1)
+                                        var bestIdx = -1
+                                        var bestDist = Float.MAX_VALUE
+                                        currentStats.forEachIndexed { idx, _ ->
                                             val ptX = paddingLeft + idx * xSpacing
-                                            abs(tapOffset.x - ptX)
+                                            val dist = abs(tapOffset.x - ptX)
+                                            if (dist < bestDist) {
+                                                bestDist = dist
+                                                bestIdx = idx
+                                            }
                                         }
-                                        if (tapped != null) {
-                                            val idx = stats.indexOf(tapped)
-                                            val ptX = paddingLeft + idx * xSpacing
-                                            if (abs(tapOffset.x - ptX) <= xSpacing * 0.65f) {
-                                                if (selectedPointIndex == idx) {
-                                                    onSelectPoint(null) // Dismiss when tapped again
-                                                } else {
-                                                    onSelectPoint(idx)
-                                                }
+                                        if (bestIdx >= 0 && bestDist <= xSpacing * 0.65f) {
+                                            if (latestSelectedPointIndex == bestIdx) {
+                                                latestOnSelectPoint(null)
+                                            } else {
+                                                latestOnSelectPoint(bestIdx)
                                             }
                                         }
                                     }
@@ -640,23 +695,6 @@ fun MonthlyBalanceTrendChart(
                                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
                                 )
                             }
-                        }
-
-                        val monthPaint = android.graphics.Paint().apply {
-                            color = android.graphics.Color.LTGRAY
-                            textSize = 9.5.sp.toPx()
-                            textAlign = android.graphics.Paint.Align.CENTER
-                        }
-                        val activeMonthPaint = android.graphics.Paint().apply {
-                            color = android.graphics.Color.WHITE
-                            textSize = 10.sp.toPx()
-                            textAlign = android.graphics.Paint.Align.CENTER
-                            isFakeBoldText = true
-                        }
-                        val valuePaint = android.graphics.Paint().apply {
-                            color = android.graphics.Color.WHITE
-                            textSize = 8.5.sp.toPx()
-                            textAlign = android.graphics.Paint.Align.CENTER
                         }
 
                         points.forEachIndexed { idx, pt ->
@@ -784,10 +822,58 @@ fun MonthlyComparisonDualBarChart(
     modifier: Modifier = Modifier,
     isAnimationsEnabled: Boolean = LocalAnimationsEnabled.current
 ) {
+    val density = LocalDensity.current
     val totalCanvasWidth = (stats.size * 76).dp.coerceAtLeast(360.dp)
     val effMax = maxVal.coerceAtLeast(1_000.0)
     val ySteps = remember(effMax) {
         listOf(1.0, 0.8, 0.6, 0.4, 0.2, 0.0).map { effMax * it }
+    }
+
+    val latestStats by rememberUpdatedState(stats)
+    val latestSelectedPointIndex by rememberUpdatedState(selectedPointIndex)
+    val latestOnSelectPoint by rememberUpdatedState(onSelectPoint)
+
+    // Hoisted native Paints
+    val barYAxisPaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.parseColor("#94A3B8")
+            textSize = with(density) { 8.5.sp.toPx() }
+            textAlign = android.graphics.Paint.Align.RIGHT
+            isAntiAlias = true
+        }
+    }
+    val barMonthPaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.LTGRAY
+            textSize = with(density) { 9.sp.toPx() }
+            textAlign = android.graphics.Paint.Align.CENTER
+            isAntiAlias = true
+        }
+    }
+    val barActiveMonthPaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            textSize = with(density) { 9.5.sp.toPx() }
+            textAlign = android.graphics.Paint.Align.CENTER
+            isFakeBoldText = true
+            isAntiAlias = true
+        }
+    }
+    val tableIncPaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.parseColor("#90CAF9")
+            textSize = with(density) { 7.5.sp.toPx() }
+            textAlign = android.graphics.Paint.Align.CENTER
+            isAntiAlias = true
+        }
+    }
+    val tableExpPaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.parseColor("#EF9A9A")
+            textSize = with(density) { 7.5.sp.toPx() }
+            textAlign = android.graphics.Paint.Align.CENTER
+            isAntiAlias = true
+        }
     }
 
     var playBars by remember(stats) { mutableStateOf(!isAnimationsEnabled) }
@@ -820,12 +906,6 @@ fun MonthlyComparisonDualBarChart(
                 val paddingBottom = 48.dp.toPx()
                 val chartHeight = size.height - paddingTop - paddingBottom
 
-                val textPaint = android.graphics.Paint().apply {
-                    color = android.graphics.Color.parseColor("#94A3B8")
-                    textSize = 8.5.sp.toPx()
-                    textAlign = android.graphics.Paint.Align.RIGHT
-                }
-
                 ySteps.forEach { stepVal ->
                     val ratio = (stepVal / effMax).toFloat()
                     val y = paddingTop + chartHeight * (1f - ratio)
@@ -833,7 +913,7 @@ fun MonthlyComparisonDualBarChart(
                         formatBarTick(stepVal),
                         size.width - 4.dp.toPx(),
                         y + 3.dp.toPx(),
-                        textPaint
+                        barYAxisPaint
                     )
                 }
             }
@@ -850,24 +930,26 @@ fun MonthlyComparisonDualBarChart(
                 modifier = Modifier
                     .width(totalCanvasWidth)
                     .fillMaxHeight()
-                    .pointerInput(stats) {
+                    .pointerInput(Unit) {
                         detectTapGestures { tapOffset ->
+                            val currentStats = latestStats
                             val paddingLeft = 24.dp.toPx()
                             val paddingRight = 24.dp.toPx()
                             val chartWidth = size.width - paddingLeft - paddingRight
-                            if (stats.isNotEmpty()) {
-                                val xSpacing = chartWidth / (stats.size - 1).coerceAtLeast(1)
-                                val tapped = stats.minByOrNull { item ->
-                                    val idx = stats.indexOf(item)
+                            if (currentStats.isNotEmpty()) {
+                                val xSpacing = chartWidth / (currentStats.size - 1).coerceAtLeast(1)
+                                var bestIdx = -1
+                                var bestDist = Float.MAX_VALUE
+                                currentStats.forEachIndexed { idx, _ ->
                                     val ptX = paddingLeft + idx * xSpacing
-                                    abs(tapOffset.x - ptX)
-                                }
-                                if (tapped != null) {
-                                    val idx = stats.indexOf(tapped)
-                                    val ptX = paddingLeft + idx * xSpacing
-                                    if (abs(tapOffset.x - ptX) <= xSpacing * 0.65f) {
-                                        onSelectPoint(if (selectedPointIndex == idx) null else idx)
+                                    val dist = abs(tapOffset.x - ptX)
+                                    if (dist < bestDist) {
+                                        bestDist = dist
+                                        bestIdx = idx
                                     }
+                                }
+                                if (bestIdx >= 0 && bestDist <= xSpacing * 0.65f) {
+                                    latestOnSelectPoint(if (latestSelectedPointIndex == bestIdx) null else bestIdx)
                                 }
                             }
                         }
@@ -899,28 +981,6 @@ fun MonthlyComparisonDualBarChart(
                 val barWidth = 11.dp.toPx()
                 val barSpacing = 3.dp.toPx()
                 val cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-
-                val monthPaint = android.graphics.Paint().apply {
-                    color = android.graphics.Color.LTGRAY
-                    textSize = 9.sp.toPx()
-                    textAlign = android.graphics.Paint.Align.CENTER
-                }
-                val activeMonthPaint = android.graphics.Paint().apply {
-                    color = android.graphics.Color.WHITE
-                    textSize = 9.5.sp.toPx()
-                    textAlign = android.graphics.Paint.Align.CENTER
-                    isFakeBoldText = true
-                }
-                val tableIncPaint = android.graphics.Paint().apply {
-                    color = android.graphics.Color.parseColor("#90CAF9")
-                    textSize = 7.5.sp.toPx()
-                    textAlign = android.graphics.Paint.Align.CENTER
-                }
-                val tableExpPaint = android.graphics.Paint().apply {
-                    color = android.graphics.Color.parseColor("#EF9A9A")
-                    textSize = 7.5.sp.toPx()
-                    textAlign = android.graphics.Paint.Align.CENTER
-                }
 
                 stats.forEachIndexed { idx, item ->
                     val isSelected = idx == selectedPointIndex
@@ -961,7 +1021,7 @@ fun MonthlyComparisonDualBarChart(
                         item.monthLabel,
                         slotCenterX,
                         size.height - 30.dp.toPx(),
-                        if (isSelected) activeMonthPaint else monthPaint
+                        if (isSelected) barActiveMonthPaint else barMonthPaint
                     )
 
                     // Table row 1: Income

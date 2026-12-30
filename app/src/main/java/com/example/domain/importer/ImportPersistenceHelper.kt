@@ -19,12 +19,14 @@ import java.util.zip.ZipOutputStream
  */
 class ImportPreferencesStore(context: Context) {
 
-    private val prefs = context.getSharedPreferences("gfinance_intelligent_import_prefs", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext ?: context
+    private val prefs = appContext.getSharedPreferences("gfinance_intelligent_import_prefs", Context.MODE_PRIVATE)
 
     companion object {
         private const val KEY_PROFILES = "saved_mapping_profiles_v1"
         private const val KEY_ACCOUNT_MEMORY = "remembered_account_mappings_v1"
         private const val KEY_CATEGORY_MEMORY = "remembered_category_mappings_v1"
+        private const val MAX_REMEMBERED_MAPPINGS = 250
     }
 
     fun loadProfiles(): List<ImportMappingProfile> {
@@ -123,10 +125,20 @@ class ImportPreferencesStore(context: Context) {
 
     fun saveAccountMemory(additions: Map<String, Long>) {
         if (additions.isEmpty()) return
-        val merged = loadAccountMemory().toMutableMap()
-        merged.putAll(additions)
+        val merged = LinkedHashMap(loadAccountMemory())
+        additions.forEach { (k, v) ->
+            if (v > 0L) {
+                merged.remove(k)
+                merged[k] = v
+            }
+        }
+        val capped = if (merged.size > MAX_REMEMBERED_MAPPINGS) {
+            merged.entries.toList().takeLast(MAX_REMEMBERED_MAPPINGS)
+        } else {
+            merged.entries.toList()
+        }
         val obj = JSONObject()
-        merged.forEach { (k, v) -> obj.put(k, v) }
+        capped.forEach { (k, v) -> obj.put(k, v) }
         prefs.edit().putString(KEY_ACCOUNT_MEMORY, obj.toString()).apply()
     }
 
@@ -134,7 +146,7 @@ class ImportPreferencesStore(context: Context) {
         val raw = prefs.getString(KEY_CATEGORY_MEMORY, null) ?: return emptyMap()
         return try {
             val obj = JSONObject(raw)
-            val map = mutableMapOf<String, String>()
+            val map = linkedMapOf<String, String>()
             val keys = obj.keys()
             while (keys.hasNext()) {
                 val k = keys.next()
@@ -149,10 +161,20 @@ class ImportPreferencesStore(context: Context) {
 
     fun saveCategoryMemory(additions: Map<String, String>) {
         if (additions.isEmpty()) return
-        val merged = loadCategoryMemory().toMutableMap()
-        merged.putAll(additions)
+        val merged = LinkedHashMap(loadCategoryMemory())
+        additions.forEach { (k, v) ->
+            if (v.isNotBlank()) {
+                merged.remove(k)
+                merged[k] = v
+            }
+        }
+        val capped = if (merged.size > MAX_REMEMBERED_MAPPINGS) {
+            merged.entries.toList().takeLast(MAX_REMEMBERED_MAPPINGS)
+        } else {
+            merged.entries.toList()
+        }
         val obj = JSONObject()
-        merged.forEach { (k, v) -> obj.put(k, v) }
+        capped.forEach { (k, v) -> obj.put(k, v) }
         prefs.edit().putString(KEY_CATEGORY_MEMORY, obj.toString()).apply()
     }
 }

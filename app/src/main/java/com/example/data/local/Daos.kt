@@ -53,6 +53,15 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE dateMillis >= :sinceMillis ORDER BY dateMillis DESC")
     suspend fun getTransactionsSince(sinceMillis: Long): List<TransactionEntity>
 
+    @Query("SELECT * FROM transactions ORDER BY dateMillis DESC LIMIT :limit OFFSET :offset")
+    suspend fun getTransactionsPaged(limit: Int, offset: Int): List<TransactionEntity>
+
+    @Query("SELECT COUNT(*) FROM transactions")
+    suspend fun getTransactionCount(): Int
+
+    @Query("SELECT SUM(amount) FROM transactions WHERE type = :type AND dateMillis >= :startMillis AND dateMillis <= :endMillis")
+    suspend fun sumAmountByTypeBetween(type: String, startMillis: Long, endMillis: Long): Double?
+
     @Query("DELETE FROM transactions")
     suspend fun clearAll()
 }
