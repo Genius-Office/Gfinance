@@ -2,18 +2,35 @@ package com.example.domain.security
 
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.security.InvalidKeyException
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+enum class DecryptStatus {
+    SUCCESS,
+    NOT_FOUND,
+    KEYSTORE_INVALIDATED,
+    DECRYPT_ERROR
+}
+
+data class DecryptResult(
+    val value: String?,
+    val status: DecryptStatus
+)
+
 /**
  * Encrypts and decrypts sensitive preference strings using an AndroidKeyStore-backed
  * AES-256-GCM master key, with a graceful Base64 fallback for environments without
- * hardware/software KeyStore support (e.g. Robolectric JVM tests).
+ * hardware/software KeyStore support (e.g. Robolectric JVM tests) and explicit
+ * status reporting so Keystore invalidation is distinguished from missing values.
  */
 object KeystorePrefsHelper {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
@@ -25,30 +42,34 @@ object KeystorePrefsHelper {
     private const val PREFIX_ENCRYPTED = "enc_v1:"
     private const val PREFIX_FALLBACK = "plain_v1:"
 
+    private val keyLock = Any()
+
     private fun getOrCreateSecretKey(): SecretKey? {
-        return try {
-            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-            val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
-            if (existing != null) return existing
+        synchronized(keyLock) {
+            return try {
+                val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+                val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+                if (existing != null) return existing
 
-            val keyGenerator = KeyGenerator.getInstance(
-                KeyProperties.KEY_ALGORITHM_AES,
-                ANDROID_KEYSTORE
-            )
-            val spec = KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .setRandomizedEncryptionRequired(true)
-                .build()
+                val keyGenerator = KeyGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_AES,
+                    ANDROID_KEYSTORE
+                )
+                val spec = KeyGenParameterSpec.Builder(
+                    KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .setRandomizedEncryptionRequired(true)
+                    .build()
 
-            keyGenerator.init(spec)
-            keyGenerator.generateKey()
-        } catch (_: Throwable) {
-            null
+                keyGenerator.init(spec)
+                keyGenerator.generateKey()
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 
@@ -74,18 +95,23 @@ object KeystorePrefsHelper {
         )
     }
 
-    fun decrypt(storedValue: String?): String? {
-        if (storedValue.isNullOrBlank()) return null
+    fun decryptWithStatus(storedValue: String?): DecryptResult {
+        if (storedValue.isNullOrBlank()) {
+            return DecryptResult(null, DecryptStatus.NOT_FOUND)
+        }
 
         return when {
             storedValue.startsWith(PREFIX_ENCRYPTED) -> {
                 try {
-                    val secretKey = getOrCreateSecretKey() ?: return null
+                    val secretKey = getOrCreateSecretKey()
+                        ?: return DecryptResult(null, DecryptStatus.KEYSTORE_INVALIDATED)
                     val payload = Base64.decode(
                         storedValue.removePrefix(PREFIX_ENCRYPTED),
                         Base64.NO_WRAP
                     )
-                    if (payload.size <= GCM_IV_LENGTH_BYTES) return null
+                    if (payload.size <= GCM_IV_LENGTH_BYTES) {
+                        return DecryptResult(null, DecryptStatus.DECRYPT_ERROR)
+                    }
 
                     val iv = payload.copyOfRange(0, GCM_IV_LENGTH_BYTES)
                     val cipherBytes = payload.copyOfRange(GCM_IV_LENGTH_BYTES, payload.size)
@@ -95,9 +121,18 @@ object KeystorePrefsHelper {
                         secretKey,
                         GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv)
                     )
-                    String(cipher.doFinal(cipherBytes), Charsets.UTF_8)
+                    val plain = String(cipher.doFinal(cipherBytes), Charsets.UTF_8)
+                    DecryptResult(plain, DecryptStatus.SUCCESS)
+                } catch (_: AEADBadTagException) {
+                    DecryptResult(null, DecryptStatus.KEYSTORE_INVALIDATED)
+                } catch (_: KeyPermanentlyInvalidatedException) {
+                    DecryptResult(null, DecryptStatus.KEYSTORE_INVALIDATED)
+                } catch (_: UnrecoverableKeyException) {
+                    DecryptResult(null, DecryptStatus.KEYSTORE_INVALIDATED)
+                } catch (_: InvalidKeyException) {
+                    DecryptResult(null, DecryptStatus.KEYSTORE_INVALIDATED)
                 } catch (_: Throwable) {
-                    null
+                    DecryptResult(null, DecryptStatus.DECRYPT_ERROR)
                 }
             }
 
@@ -107,25 +142,34 @@ object KeystorePrefsHelper {
                         storedValue.removePrefix(PREFIX_FALLBACK),
                         Base64.NO_WRAP
                     )
-                    String(decoded, Charsets.UTF_8)
+                    DecryptResult(String(decoded, Charsets.UTF_8), DecryptStatus.SUCCESS)
                 } catch (_: Throwable) {
-                    null
+                    DecryptResult(null, DecryptStatus.DECRYPT_ERROR)
                 }
             }
 
             else -> {
                 // Legacy plaintext value stored before Keystore encryption was enabled
-                storedValue
+                DecryptResult(storedValue, DecryptStatus.SUCCESS)
             }
         }
+    }
+
+    fun decrypt(storedValue: String?): String? {
+        return decryptWithStatus(storedValue).value
     }
 
     fun putEncryptedString(prefs: SharedPreferences, key: String, value: String) {
         prefs.edit().putString(key, encrypt(value)).apply()
     }
 
+    fun getEncryptedStringWithStatus(prefs: SharedPreferences, key: String): DecryptResult {
+        val raw = prefs.getString(key, null)
+        if (raw.isNullOrBlank()) return DecryptResult(null, DecryptStatus.NOT_FOUND)
+        return decryptWithStatus(raw)
+    }
+
     fun getEncryptedString(prefs: SharedPreferences, key: String): String? {
-        val raw = prefs.getString(key, null) ?: return null
-        return decrypt(raw)
+        return getEncryptedStringWithStatus(prefs, key).value
     }
 }

@@ -44,12 +44,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.CurrencyService
@@ -194,6 +197,15 @@ fun VisualBreakdownScreen(
     val context = LocalContext.current
     var showGroupSettingsDialog by remember { mutableStateOf(false) }
 
+    // Clear selectedEvaluatorGroup if that group was deleted or renamed in Group Settings
+    LaunchedEffect(expenseGroups, selectedEvaluatorGroup) {
+        if (selectedEvaluatorGroup != null &&
+            expenseGroups.none { it.name.equals(selectedEvaluatorGroup, ignoreCase = true) }
+        ) {
+            selectedEvaluatorGroup = null
+        }
+    }
+
     // Period state: default to current calendar month ("This Month")
     var selectedCalendar by remember { mutableStateOf(Calendar.getInstance()) }
     var periodDropdownExpanded by remember { mutableStateOf(false) }
@@ -261,31 +273,22 @@ fun VisualBreakdownScreen(
         }
     }
 
-    // Filter transactions according to selected period
-    val periodTransactions = remember(transactions, allTransactions, selectedPeriodType, selectedCalendar, customStartDateMillis, customEndDateMillis) {
+    // Filter transactions according to selected period:
+    // Timeframe periods ("This Month", "Last 3 Month", "This Year", "Custom") ALWAYS filter allTransactions;
+    // "Filtered Records" uses customTransactions when provided.
+    val periodTransactions = remember(customTransactions, allTransactions, selectedPeriodType, selectedCalendar, customStartDateMillis, customEndDateMillis) {
         val targetCal = selectedCalendar
         val targetYear = targetCal.get(Calendar.YEAR)
         val targetMonth = targetCal.get(Calendar.MONTH)
+        val txCal = Calendar.getInstance()
 
         when (selectedPeriodType) {
-            "Filtered Records" -> transactions
+            "Filtered Records" -> customTransactions ?: allTransactions
             "This Month" -> {
-                val pool = if (customTransactions != null) {
-                    val inMonth = customTransactions.filter { tx ->
-                        val txCal = Calendar.getInstance().apply { timeInMillis = tx.dateMillis }
-                        txCal.get(Calendar.YEAR) == targetYear && txCal.get(Calendar.MONTH) == targetMonth
-                    }
-                    if (inMonth.isNotEmpty()) inMonth else allTransactions.filter { tx ->
-                        val txCal = Calendar.getInstance().apply { timeInMillis = tx.dateMillis }
-                        txCal.get(Calendar.YEAR) == targetYear && txCal.get(Calendar.MONTH) == targetMonth
-                    }
-                } else {
-                    allTransactions.filter { tx ->
-                        val txCal = Calendar.getInstance().apply { timeInMillis = tx.dateMillis }
-                        txCal.get(Calendar.YEAR) == targetYear && txCal.get(Calendar.MONTH) == targetMonth
-                    }
+                allTransactions.filter { tx ->
+                    txCal.timeInMillis = tx.dateMillis
+                    txCal.get(Calendar.YEAR) == targetYear && txCal.get(Calendar.MONTH) == targetMonth
                 }
-                pool
             }
             "Last 3 Month" -> {
                 val startCal = (selectedCalendar.clone() as Calendar).apply {
@@ -303,11 +306,11 @@ fun VisualBreakdownScreen(
                     set(Calendar.SECOND, 59)
                     set(Calendar.MILLISECOND, 999)
                 }
-                transactions.filter { it.dateMillis in startCal.timeInMillis..endCal.timeInMillis }
+                allTransactions.filter { it.dateMillis in startCal.timeInMillis..endCal.timeInMillis }
             }
             "This Year" -> {
-                transactions.filter { tx ->
-                    val txCal = Calendar.getInstance().apply { timeInMillis = tx.dateMillis }
+                allTransactions.filter { tx ->
+                    txCal.timeInMillis = tx.dateMillis
                     txCal.get(Calendar.YEAR) == targetYear
                 }
             }
@@ -328,11 +331,11 @@ fun VisualBreakdownScreen(
                     set(Calendar.SECOND, 59)
                     set(Calendar.MILLISECOND, 999)
                 }
-                transactions.filter { it.dateMillis in startCal.timeInMillis..endCal.timeInMillis }
+                allTransactions.filter { it.dateMillis in startCal.timeInMillis..endCal.timeInMillis }
             }
             else -> {
-                transactions.filter { tx ->
-                    val txCal = Calendar.getInstance().apply { timeInMillis = tx.dateMillis }
+                allTransactions.filter { tx ->
+                    txCal.timeInMillis = tx.dateMillis
                     txCal.get(Calendar.YEAR) == targetYear && txCal.get(Calendar.MONTH) == targetMonth
                 }
             }
@@ -411,10 +414,9 @@ fun VisualBreakdownScreen(
     ) {
         if (selectedViewType == BreakdownViewType.VISUAL_EVALUATOR) {
             if (selectedEvaluatorGroup == null) {
-                // Slices represent the Expense Groups ranked by percentage
+                // Only emit non-zero groups so zero-expense periods cleanly display the empty state (no hollow ring!)
                 val nonZeroGroups = evaluatedGroups.filter { it.totalAmount > 0 }
-                val groupsToShow = if (nonZeroGroups.isNotEmpty()) nonZeroGroups else evaluatedGroups
-                val sortedGroups = groupsToShow.sortedByDescending { it.percentageOfTotalExpenses }
+                val sortedGroups = nonZeroGroups.sortedByDescending { it.percentageOfTotalExpenses }
                 sortedGroups.mapIndexed { idx, evGroup ->
                     CategorySlice(
                         category = evGroup.group.name,
@@ -495,26 +497,30 @@ fun VisualBreakdownScreen(
                     // Month/Date Navigator with dropdown directly on the month: < [ Month ▾ ] >
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.weight(1f).padding(end = 6.dp)
                     ) {
-                        IconButton(onClick = {
-                            if (selectedPeriodType == "Custom") {
-                                showCustomDateDialog = true
-                            } else {
-                                val c = selectedCalendar.clone() as Calendar
-                                when (selectedPeriodType) {
-                                    "This Year" -> c.add(Calendar.YEAR, -1)
-                                    "Last 3 Month" -> c.add(Calendar.MONTH, -3)
-                                    else -> c.add(Calendar.MONTH, -1)
+                        IconButton(
+                            onClick = {
+                                if (selectedPeriodType == "Custom") {
+                                    showCustomDateDialog = true
+                                } else {
+                                    val c = selectedCalendar.clone() as Calendar
+                                    when (selectedPeriodType) {
+                                        "This Year" -> c.add(Calendar.YEAR, -1)
+                                        "Last 3 Month" -> c.add(Calendar.MONTH, -3)
+                                        else -> c.add(Calendar.MONTH, -1)
+                                    }
+                                    selectedCalendar = c
+                                    selectedCategory = null
                                 }
-                                selectedCalendar = c
-                                selectedCategory = null
-                            }
-                        }) {
-                            Icon(Icons.Default.ChevronLeft, contentDescription = "Previous Period", tint = Color.White)
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Default.ChevronLeft, contentDescription = "Previous Period", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
 
-                        Box {
+                        Box(modifier = Modifier.weight(1f, fill = false)) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = Color(0xFF2A2A35),
@@ -525,29 +531,30 @@ fun VisualBreakdownScreen(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                                 ) {
                                     Icon(
                                         Icons.Default.CalendarToday,
                                         contentDescription = null,
                                         tint = MintAccent,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(13.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
                                     Text(
                                         text = periodDisplayString,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.5.sp),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 12.5.sp),
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(2.dp))
                                     Icon(
                                         Icons.Default.ArrowDropDown,
                                         contentDescription = "Period Options Dropdown",
                                         tint = MintAccent,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
                             }
@@ -601,21 +608,24 @@ fun VisualBreakdownScreen(
                             }
                         }
 
-                        IconButton(onClick = {
-                            if (selectedPeriodType == "Custom") {
-                                showCustomDateDialog = true
-                            } else {
-                                val c = selectedCalendar.clone() as Calendar
-                                when (selectedPeriodType) {
-                                    "This Year" -> c.add(Calendar.YEAR, 1)
-                                    "Last 3 Month" -> c.add(Calendar.MONTH, 3)
-                                    else -> c.add(Calendar.MONTH, 1)
+                        IconButton(
+                            onClick = {
+                                if (selectedPeriodType == "Custom") {
+                                    showCustomDateDialog = true
+                                } else {
+                                    val c = selectedCalendar.clone() as Calendar
+                                    when (selectedPeriodType) {
+                                        "This Year" -> c.add(Calendar.YEAR, 1)
+                                        "Last 3 Month" -> c.add(Calendar.MONTH, 3)
+                                        else -> c.add(Calendar.MONTH, 1)
+                                    }
+                                    selectedCalendar = c
+                                    selectedCategory = null
                                 }
-                                selectedCalendar = c
-                                selectedCategory = null
-                            }
-                        }) {
-                            Icon(Icons.Default.ChevronRight, contentDescription = "Next Period", tint = Color.White)
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Default.ChevronRight, contentDescription = "Next Period", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                     }
 
@@ -625,10 +635,12 @@ fun VisualBreakdownScreen(
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
-                            text = "${periodTransactions.size} Entries",
+                            text = "${periodTransactions.size}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MintAccent,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                         )
                     }
@@ -1089,68 +1101,90 @@ fun VisualBreakdownScreen(
             } else {
                 // Summary Financial Metrics Strip: Income on left, Net Balance in center, Expenses on right
                 item {
+                    val useSlash = CurrencyService.isTshCurrency(baseCurrency)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFF262630))
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // Left: Income
-                        Column(horizontalAlignment = Alignment.Start) {
+                        Column(
+                            horizontalAlignment = Alignment.Start,
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Text(
                                 text = "Total Income",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.LightGray,
-                                fontSize = 10.5.sp
+                                fontSize = 10.sp,
+                                maxLines = 1
                             )
                             Text(
                                 text = CurrencyService.formatDisplayAmount(
                                     totalIncome,
                                     baseCurrency,
-                                    withSuffixSlashEquals = true
+                                    withSuffixSlashEquals = useSlash
                                 ),
                                 color = Color(0xFFA7F3D0),
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp
+                                fontSize = 12.5.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
                         // Center: Net Balance
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Text(
                                 text = "Net Balance",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = SlateGrey400,
-                                fontSize = 10.sp
+                                fontSize = 10.sp,
+                                maxLines = 1
                             )
                             Text(
-                                text = (if (netBalance >= 0) "+" else "") + CurrencyService.formatDisplayAmount(netBalance, baseCurrency, withSuffixSlashEquals = true),
+                                text = (if (netBalance >= 0) "+" else "") + CurrencyService.formatDisplayAmount(netBalance, baseCurrency, withSuffixSlashEquals = useSlash),
                                 color = if (netBalance >= 0) MintAccent else ExpenseRedDarkSurface,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.5.sp
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
                         // Right: Expenses
-                        Column(horizontalAlignment = Alignment.End) {
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Text(
                                 text = "Total Expenses",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.LightGray,
-                                fontSize = 10.5.sp
+                                fontSize = 10.sp,
+                                maxLines = 1
                             )
                             Text(
                                 text = CurrencyService.formatDisplayAmount(
                                     totalExpenses,
                                     baseCurrency,
-                                    withSuffixSlashEquals = true
+                                    withSuffixSlashEquals = useSlash
                                 ),
                                 color = Color(0xFFFF8A80),
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp
+                                fontSize = 12.5.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1159,11 +1193,13 @@ fun VisualBreakdownScreen(
 
             // High-Fidelity Pie Chart with Interactive Slice Explosion and In-Chart Popup
             item {
+                var pieBoxSize by remember { mutableStateOf(IntSize.Zero) }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(320.dp)
-                        .padding(4.dp),
+                        .padding(4.dp)
+                        .onSizeChanged { pieBoxSize = it },
                     contentAlignment = Alignment.Center
                 ) {
                     if (categoryTotals.isEmpty()) {
@@ -1269,11 +1305,13 @@ fun VisualBreakdownScreen(
                                 shadowElevation = 8.dp,
                                 border = androidx.compose.foundation.BorderStroke(1.5.dp, readableSliceAccent),
                                 modifier = Modifier
-                                    .pointerInput(selectedCategory) {
+                                    .pointerInput(selectedCategory, pieBoxSize) {
                                         detectDragGestures { change, dragAmount ->
                                             change.consume()
-                                            popupOffsetX = (popupOffsetX + dragAmount.x).coerceIn(-10f, 210f)
-                                            popupOffsetY = (popupOffsetY + dragAmount.y).coerceIn(-10f, 220f)
+                                            val maxX = (pieBoxSize.width - 160.dp.toPx()).coerceAtLeast(0f)
+                                            val maxY = (pieBoxSize.height - 110.dp.toPx()).coerceAtLeast(0f)
+                                            popupOffsetX = (popupOffsetX + dragAmount.x).coerceIn(0f, maxX)
+                                            popupOffsetY = (popupOffsetY + dragAmount.y).coerceIn(0f, maxY)
                                         }
                                     }
                                     .widthIn(min = 125.dp, max = 160.dp)
@@ -1499,10 +1537,12 @@ fun VisualBreakdownScreen(
                                         Box(modifier = Modifier.size(9.dp).background(grpColor, CircleShape))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "${activeGrp?.group?.name} Expenses Breakdown",
+                                            text = "${activeGrp?.group?.name ?: selectedEvaluatorGroup ?: "Group"} Expenses Breakdown",
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 13.5.sp
+                                            fontSize = 13.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     Text(
@@ -1531,7 +1571,7 @@ fun VisualBreakdownScreen(
                     if (expenseItems.isEmpty()) {
                         item {
                             Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                                Text("No expenses logged in ${activeGrp?.group?.name} for $periodDisplayString", color = SlateGrey400, fontSize = 12.sp)
+                                Text("No expenses logged in ${activeGrp?.group?.name ?: selectedEvaluatorGroup ?: "this group"} for $periodDisplayString", color = SlateGrey400, fontSize = 12.sp)
                             }
                         }
                     } else {
@@ -1657,7 +1697,10 @@ fun VisualBreakdownScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             // Left: Percentage badge + Category name
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            ) {
                                 Surface(
                                     color = slice.color,
                                     shape = RoundedCornerShape(6.dp),
@@ -1669,27 +1712,33 @@ fun VisualBreakdownScreen(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
 
                                 Text(
                                     text = slice.category,
                                     color = Color.White,
                                     fontSize = 13.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
-                            // Right: Amount with /= and arrow button to navigate
+                            // Right: Amount and arrow button to navigate
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = CurrencyService.formatDisplayAmount(slice.amount, baseCurrency, withSuffixSlashEquals = true),
+                                    text = CurrencyService.formatDisplayAmount(slice.amount, baseCurrency, withSuffixSlashEquals = CurrencyService.isTshCurrency(baseCurrency)),
                                     color = Color.White,
                                     fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 IconButton(
@@ -1915,6 +1964,7 @@ fun InteractiveLeaderPieChart(
     centerTotalLabel: String = "",
     centerPeriodLabel: String = ""
 ) {
+    val density = LocalDensity.current
     val animationsEnabled = LocalAnimationsEnabled.current
     var playSweep by remember(slices.size) { mutableStateOf(!animationsEnabled) }
     LaunchedEffect(slices) {
@@ -1935,9 +1985,48 @@ fun InteractiveLeaderPieChart(
         label = "slice_pullout_dp"
     )
 
+    val latestSlices by rememberUpdatedState(slices)
+    val latestOnSelectSlice by rememberUpdatedState(onSelectSlice)
+
+    // Hoisted native Paints to avoid per-frame allocations in Canvas
+    val totalPaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            isAntiAlias = true
+            isFakeBoldText = true
+            textAlign = android.graphics.Paint.Align.CENTER
+            textSize = with(density) { 12.sp.toPx() }
+        }
+    }
+    val periodPaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.parseColor("#94A3B8")
+            isAntiAlias = true
+            textAlign = android.graphics.Paint.Align.CENTER
+            textSize = with(density) { 8.5.sp.toPx() }
+        }
+    }
+    val leaderRightPaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            textSize = with(density) { 10.sp.toPx() }
+            isAntiAlias = true
+            textAlign = android.graphics.Paint.Align.LEFT
+        }
+    }
+    val leaderLeftPaint = remember(density) {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            textSize = with(density) { 10.sp.toPx() }
+            isAntiAlias = true
+            textAlign = android.graphics.Paint.Align.RIGHT
+        }
+    }
+
     Canvas(
-        modifier = modifier.pointerInput(slices) {
+        modifier = modifier.pointerInput(Unit) {
             detectTapGestures { tapOffset ->
+                val currentSlices = latestSlices
                 val center = Offset(size.width / 2f, size.height / 2f)
                 val diameter = minOf(size.width, size.height) * 0.52f
                 val radius = diameter / 2f
@@ -1952,10 +2041,10 @@ fun InteractiveLeaderPieChart(
                     val angleFromTop = (Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat() + 450f) % 360f
 
                     var currentStartAngle = 0f
-                    for (slice in slices) {
+                    for (slice in currentSlices) {
                         val sweep = (slice.percentage / 100f) * 360f
                         if (angleFromTop >= currentStartAngle && angleFromTop < currentStartAngle + sweep) {
-                            onSelectSlice(slice.category)
+                            latestOnSelectSlice(slice.category)
                             return@detectTapGestures
                         }
                         currentStartAngle += sweep
@@ -2065,24 +2154,12 @@ fun InteractiveLeaderPieChart(
 
         if (centerTotalLabel.isNotBlank() || centerPeriodLabel.isNotBlank()) {
             val maxInnerTextWidth = innerRadius * 1.72f
-            val totalPaint = android.graphics.Paint().apply {
-                color = android.graphics.Color.WHITE
-                isAntiAlias = true
-                isFakeBoldText = true
-                textAlign = android.graphics.Paint.Align.CENTER
-                textSize = 12.sp.toPx()
-            }
+            totalPaint.textSize = 12.sp.toPx()
             // Dynamically shrink total font size if needed so it always fits inside the donut
             while (totalPaint.measureText(centerTotalLabel) > maxInnerTextWidth && totalPaint.textSize > 7.5.sp.toPx()) {
                 totalPaint.textSize -= 0.75.sp.toPx()
             }
 
-            val periodPaint = android.graphics.Paint().apply {
-                color = android.graphics.Color.parseColor("#94A3B8")
-                isAntiAlias = true
-                textAlign = android.graphics.Paint.Align.CENTER
-                textSize = 8.5.sp.toPx()
-            }
             var fittedPeriod = centerPeriodLabel
             if (fittedPeriod.isNotBlank() && periodPaint.measureText(fittedPeriod) > maxInnerTextWidth) {
                 while (fittedPeriod.length > 3 && periodPaint.measureText("$fittedPeriod…") > maxInnerTextWidth) {
@@ -2148,13 +2225,6 @@ fun InteractiveLeaderPieChart(
                 cap = StrokeCap.Round
             )
 
-            val paint = android.graphics.Paint().apply {
-                color = android.graphics.Color.WHITE
-                textSize = 10.sp.toPx()
-                isAntiAlias = true
-                textAlign = if (item.isRightSide) android.graphics.Paint.Align.LEFT else android.graphics.Paint.Align.RIGHT
-            }
-
             val catLabel = if (item.slice.category.length > 10) item.slice.category.take(9) + "…" else item.slice.category
             val labelText = "$catLabel ${String.format(Locale.US, "%.0f", item.slice.percentage)}%"
 
@@ -2162,7 +2232,7 @@ fun InteractiveLeaderPieChart(
                 labelText,
                 if (item.isRightSide) endStub.x + textGap else endStub.x - textGap,
                 adjustedY + textVerticalOffset,
-                paint
+                if (item.isRightSide) leaderRightPaint else leaderLeftPaint
             )
         }
     }

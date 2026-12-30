@@ -3,6 +3,7 @@ package com.example.domain
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import java.util.regex.Pattern
 import kotlin.math.abs
 
@@ -16,6 +17,7 @@ import kotlin.math.abs
 object SmsTransactionParser {
 
     private val eatTimeZone: TimeZone = TimeZone.getTimeZone("Africa/Dar_es_Salaam")
+    private val wholeWordPatternCache = ConcurrentHashMap<String, Pattern>()
     private const val TEN_MINUTES_MS = 10L * 60L * 1000L
     private const val SIXTY_MINUTES_MS = 60L * 60L * 1000L
     private const val SEVENTY_TWO_HOURS_MS = 72L * 60L * 60L * 1000L
@@ -643,8 +645,14 @@ object SmsTransactionParser {
     }
 
     private fun containsWholeWord(lowerText: String, word: String): Boolean {
-        val escaped = Pattern.quote(word.trim().lowercase(Locale.ROOT))
-        return Pattern.compile("""(?<!\p{L})$escaped(?!\p{L})""").matcher(lowerText).find()
+        val key = word.trim().lowercase(Locale.ROOT)
+        if (key.isEmpty()) return false
+        val cached = wholeWordPatternCache[key] ?: Pattern.compile(
+            """(?<!\p{L})${Pattern.quote(key)}(?!\p{L})"""
+        ).also { compiled ->
+            wholeWordPatternCache.putIfAbsent(key, compiled)
+        }
+        return cached.matcher(lowerText).find()
     }
 
     private fun firstMatchIndex(lowerText: String, phrases: List<String>): Int {
@@ -969,7 +977,7 @@ object SmsTransactionParser {
         // 6. TIPS-Mixx By Yas for account 0700333444
         if (name.isBlank()) {
             val tipsPattern = Pattern.compile(
-                """(?i)(?:sent to|to|kwenda)\s+(TIPS-[A-Za-z0-9\s]+?)\s+(?:for\s+account|acc(?:ount)?)\s*[:#]?\s*(\+?\d{6,16})"""
+                """(?i)(?:sent to|to|kwenda)\s+(TIPS-[A-Za-z0-9][A-Za-z0-9\s-]{0,30}?)\s+(?:for\s+account|acc(?:ount)?)\s*[:#]?\s*(\+?\d{6,16})"""
             ).matcher(cleanedText)
             if (tipsPattern.find()) {
                 name = cleanDisplayName(tipsPattern.group(1))
@@ -1005,7 +1013,7 @@ object SmsTransactionParser {
         // 8. Generic IN patterns (careful NOT to pick up "in your account number: 0100****200"!)
         if (name.isBlank() && isMoneyIn && !isDeposit) {
             val inPatterns = listOf(
-                Pattern.compile("""(?i)(?:received\s+(?:[A-Za-z0-9$,.\s]+?\s+)?from|from|kutoka kwa|kutoka|paid by|credited by)\s+([A-Za-z][A-Za-z0-9\s&'.\-]{1,45}?)(?=\s*\(|\s+(?:on|at|via|ref|txn|tnx|risiti|bal|balance|tarehe|for)\b|\.|,|$)""")
+                Pattern.compile("""(?i)(?:received\s+(?:[A-Za-z0-9$,.]{1,20}(?:\s+[A-Za-z0-9$,.]{1,20}){0,4}\s+)?from|from|kutoka kwa|kutoka|paid by|credited by)\s+([A-Za-z][A-Za-z0-9\s&'.\-]{1,45}?)(?=\s*\(|\s+(?:on|at|via|ref|txn|tnx|risiti|bal|balance|tarehe|for)\b|\.|,|$)""")
             )
             for (p in inPatterns) {
                 val m = p.matcher(cleanedText)

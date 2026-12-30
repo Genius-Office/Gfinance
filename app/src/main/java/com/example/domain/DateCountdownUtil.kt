@@ -48,7 +48,8 @@ object DateCountdownUtil {
         }
 
         val diffMillis = targetCal.timeInMillis - todayCal.timeInMillis
-        return Math.round(diffMillis.toDouble() / MILLIS_PER_DAY).toInt()
+        val roundedDays = Math.round(diffMillis.toDouble() / MILLIS_PER_DAY)
+        return roundedDays.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
     }
 
     /**
@@ -62,7 +63,7 @@ object DateCountdownUtil {
             days == 1 -> "1 day left (Tomorrow)"
             days == 0 -> "Due today!"
             days == -1 -> "Overdue by 1 day"
-            else -> "Overdue by ${-days} days"
+            else -> "Overdue by ${kotlin.math.abs(days.toLong())} days"
         }
     }
 

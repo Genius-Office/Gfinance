@@ -303,6 +303,42 @@ fun DataEntrySettingsDetailView(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Default Records view",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Which tab Records opens on first (Today is recommended)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "TODAY" to "Today",
+                        "DAILY" to "Daily",
+                        "MONTHLY" to "Monthly",
+                        "CALENDAR" to "Calendar"
+                    ).forEach { (key, label) ->
+                        FilterChip(
+                            selected = config.defaultRecordsView.equals(key, ignoreCase = true),
+                            onClick = {
+                                viewModel.updateDataEntryConfig { copy(defaultRecordsView = key) }
+                            },
+                            label = {
+                                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                            modifier = Modifier.testTag("default_records_view_chip_${key.lowercase()}")
+                        )
+                    }
+                }
+
                 // Default account selector
                 val selectedAccName = accounts.find { it.id == config.defaultAccountId }?.name ?: "Last used account"
                 Box(modifier = Modifier.fillMaxWidth()) {
@@ -530,21 +566,21 @@ fun DataEntrySettingsDetailView(
                                 )
                             },
                             trailingIcon = {
-                                IconButton(
-                                    onClick = {
-                                        if (config.quickAmounts.size > 1) {
+                                if (config.quickAmounts.size > 1) {
+                                    IconButton(
+                                        onClick = {
                                             viewModel.updateDataEntryConfig {
                                                 copy(quickAmounts = quickAmounts.filterIndexed { i, _ -> i != idx })
                                             }
-                                        }
-                                    },
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Close,
-                                        contentDescription = "Remove preset $amt",
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                        },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "Remove preset $amt",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                             },
                             modifier = Modifier

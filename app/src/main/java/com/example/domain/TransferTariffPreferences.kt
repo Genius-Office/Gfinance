@@ -27,8 +27,9 @@ data class TariffFeeSettings(
 
 class TransferTariffPreferences(context: Context) {
 
+    private val appContext: Context = context.applicationContext ?: context
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("transfer_tariff_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("transfer_tariff_prefs", Context.MODE_PRIVATE)
 
     fun loadFeeSettings(): TariffFeeSettings {
         val autoFill = prefs.getBoolean(KEY_AUTO_FILL_FEES, false)
@@ -128,33 +129,40 @@ class TransferTariffPreferences(context: Context) {
         val arr = JSONArray(json)
         val out = mutableListOf<TariffSchedule>()
         for (i in 0 until arr.length()) {
-            val obj = arr.getJSONObject(i)
-            val rail = runCatching { TransferRail.valueOf(obj.getString("rail")) }.getOrNull() ?: continue
-            val provider = runCatching { TariffProvider.valueOf(obj.getString("provider")) }.getOrElse { rail.provider }
+            val obj = arr.optJSONObject(i) ?: continue
+            val railName = obj.optString("rail", "")
+            val rail = runCatching { TransferRail.valueOf(railName) }.getOrNull() ?: continue
+            val providerName = obj.optString("provider", "")
+            val provider = runCatching { TariffProvider.valueOf(providerName) }.getOrElse { rail.provider }
             val tiersArr = obj.optJSONArray("tiers") ?: JSONArray()
             val tiers = mutableListOf<TariffTier>()
             for (j in 0 until tiersArr.length()) {
-                val tObj = tiersArr.getJSONObject(j)
-                val toAmount = if (tObj.isNull("toAmount")) null else tObj.optDouble("toAmount", 0.0)
-                val maxFee = if (tObj.isNull("maxFee")) null else tObj.optDouble("maxFee", 0.0)
-                tiers.add(
+                val tObj = tiersArr.optJSONObject(j) ?: continue
+                val tier = runCatching {
+                    val fromAmount = tObj.optDouble("fromAmount", 0.0).takeIf { !it.isNaN() && !it.isInfinite() } ?: return@runCatching null
+                    val toAmount = if (tObj.isNull("toAmount")) null else tObj.optDouble("toAmount", Double.NaN).takeIf { !it.isNaN() && !it.isInfinite() }
+                    val fee = tObj.optDouble("fee", 0.0).takeIf { !it.isNaN() && !it.isInfinite() } ?: 0.0
+                    val govLevy = tObj.optDouble("governmentLevy", 0.0).takeIf { !it.isNaN() && !it.isInfinite() } ?: 0.0
+                    val pctRate = tObj.optDouble("percentageRate", 0.0).takeIf { !it.isNaN() && !it.isInfinite() } ?: 0.0
+                    val maxFee = if (tObj.isNull("maxFee")) null else tObj.optDouble("maxFee", Double.NaN).takeIf { !it.isNaN() && !it.isInfinite() }
                     TariffTier(
-                        id = tObj.optString("id", "tier_${i}_$j"),
-                        fromAmount = tObj.optDouble("fromAmount", 0.0),
+                        id = tObj.optString("id", "tier_${i}_$j").ifBlank { "tier_${i}_$j" },
+                        fromAmount = fromAmount,
                         toAmount = toAmount,
-                        fee = tObj.optDouble("fee", 0.0),
-                        governmentLevy = tObj.optDouble("governmentLevy", 0.0),
-                        percentageRate = tObj.optDouble("percentageRate", 0.0),
+                        fee = fee,
+                        governmentLevy = govLevy,
+                        percentageRate = pctRate,
                         maxFee = maxFee
                     )
-                )
+                }.getOrNull()
+                if (tier != null) tiers.add(tier)
             }
             out.add(
                 TariffSchedule(
-                    id = obj.optString("id", rail.id),
+                    id = obj.optString("id", rail.id).ifBlank { rail.id },
                     provider = provider,
                     rail = rail,
-                    title = obj.optString("title", rail.title),
+                    title = obj.optString("title", rail.title).ifBlank { rail.title },
                     effectiveNote = obj.optString("effectiveNote", ""),
                     tiers = tiers.sortedBy { it.fromAmount },
                     extraNotes = obj.optString("extraNotes", "")

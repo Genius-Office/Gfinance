@@ -15,6 +15,12 @@
 -keep class kotlinx.serialization.** { *; }
 -keepattributes *Annotation*
 
+# Keep Kotlin/Java enum metadata for serialization and valueOf lookups
+-keepclassmembers enum com.example.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+
 # Keep OkHttp / Retrofit
 -dontwarn okhttp3.**
 -dontwarn okio.**

@@ -268,9 +268,11 @@ private fun AccountReconciliationCard(
                 ConfidenceBadge(score = item.matchConfidence)
             }
 
-            // Action chips: Use Existing | Create New | Skip
+            // Action chips: Use Existing | Create New | Skip (horizontally scrollable so 360dp screens never clip)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 AccountReconciliationAction.values().forEach { act ->
@@ -285,8 +287,15 @@ private fun AccountReconciliationCard(
                             } else item.selectedExistingAccountId
                             onUpdate(item.copy(action = act, selectedExistingAccountId = defaultId))
                         },
-                        label = { Text(act.label, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
-                        modifier = Modifier.weight(1f),
+                        label = {
+                            Text(
+                                text = act.label,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = colorScheme.primaryContainer,
                             selectedLabelColor = colorScheme.onPrimaryContainer
@@ -967,8 +976,8 @@ private fun ValidationStatChip(
             modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(text = count.toString(), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = fg)
-            Text(text = label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = fg)
+            Text(text = count.toString(), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = fg, maxLines = 1)
+            Text(text = label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -1205,6 +1214,7 @@ private fun InlineDraftEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.imePadding(),
         title = { Text("Edit Entry #${draft.sourceRowNumber}", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
             Column(
@@ -1220,12 +1230,15 @@ private fun InlineDraftEditDialog(
                     Switch(checked = included, onCheckedChange = { included = it })
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     listOf("EXPENSE", "INCOME", "TRANSFER").forEach { t ->
                         FilterChip(
                             selected = type == t,
                             onClick = { type = t },
-                            label = { Text(t, fontSize = 11.sp) }
+                            label = { Text(t, fontSize = 11.sp, maxLines = 1) }
                         )
                     }
                 }

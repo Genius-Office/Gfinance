@@ -6,15 +6,19 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -26,6 +30,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,6 +40,16 @@ import com.example.domain.CurrencyService
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
 import java.util.Locale
+
+private fun formatAccountCurrencyAmount(amount: Double, currency: String): String {
+    return if (CurrencyService.isTshCurrency(currency)) {
+        CurrencyService.formatDisplayAmount(amount, currency, withSuffixSlashEquals = true)
+    } else {
+        val sign = if (amount < 0) "-" else ""
+        val sym = CurrencyService.getSymbol(currency)
+        "$sign$sym${CurrencyService.formatDisplayAmount(kotlin.math.abs(amount), currency, withSuffixSlashEquals = false)}"
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -129,10 +145,13 @@ fun AccountsTabContent(
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = String.format(Locale.US, "%,.0f", totalAssets),
+                        text = formatAccountCurrencyAmount(totalAssets, baseCurrency),
                         color = Color(0xFF64B5F6), // Blue matching screenshot
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -149,10 +168,13 @@ fun AccountsTabContent(
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = String.format(Locale.US, "%,.0f", totalLiabilities),
+                        text = formatAccountCurrencyAmount(totalLiabilities, baseCurrency),
                         color = Color(0xFFEF9A9A), // Red matching screenshot
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -169,10 +191,13 @@ fun AccountsTabContent(
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = String.format(Locale.US, "%,.0f", totalWealth),
+                        text = formatAccountCurrencyAmount(totalWealth, baseCurrency),
                         color = Color.White, // White/neutral matching screenshot
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -249,10 +274,28 @@ fun AccountsTabContent(
                 text = "${accounts.size} Accounts • ${groupedAccounts.size} Groups",
                 color = SlateGrey400,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // Direct Add Account (+) Button
+                IconButton(
+                    onClick = { showAddAccountDialog = true },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("accounts_add_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Add New Account",
+                        tint = MintAccent,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+
                 // Reorder Mode Toggle Button
                 IconButton(
                     onClick = {
@@ -342,13 +385,85 @@ fun AccountsTabContent(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("accounts_grouped_list"),
-            contentPadding = PaddingValues(bottom = 24.dp)
+            contentPadding = PaddingValues(bottom = 88.dp)
         ) {
+            if (displayAccounts.isEmpty()) {
+                item(key = "accounts_empty_state") {
+                    val hasHidden = accounts.any { it.isHidden }
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 24.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = DarkNavySurface),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AccountBalanceWallet,
+                                contentDescription = null,
+                                tint = MintAccent,
+                                modifier = Modifier.size(40.dp)
+                            )
+                            Text(
+                                text = if (hasHidden) "All Accounts Are Hidden" else "No Accounts Yet",
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = if (hasHidden) {
+                                    "Unhide existing accounts or create a new account to track balances."
+                                } else {
+                                    "Add your cash, mobile money, or bank accounts to start tracking wealth."
+                                },
+                                color = SlateGrey400,
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(
+                                    onClick = { showAddAccountDialog = true },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = ForestGreenPrimary,
+                                        contentColor = PureWhite
+                                    ),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Add New Account", fontWeight = FontWeight.SemiBold)
+                                }
+                                if (hasHidden && !showHiddenAccounts) {
+                                    OutlinedButton(
+                                        onClick = { showHiddenAccounts = true },
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MintAccent)
+                                    ) {
+                                        Text("Show Hidden Accounts", fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             val groupNames = groupedAccounts.keys.toList()
 
             groupNames.forEachIndexed { groupIndex, groupName ->
                 val accList = groupedAccounts[groupName] ?: emptyList()
-                val groupTotal = accList.sumOf { it.currentBalance }
+                val groupTotal = accList.sumOf { CurrencyService.convert(it.currentBalance, it.currency, baseCurrency) }
 
                 // Group Header Row
                 item(key = "group_header_$groupName") {
@@ -413,13 +528,15 @@ fun AccountsTabContent(
                                 )
                             }
 
-                            // Group Total with /= suffix
-                            val groupTotalText = if (groupTotal == 0.0) "0/=" else "${String.format(Locale.US, "%,.0f", groupTotal)}/="
+                            // Group Total converted to baseCurrency
+                            val groupTotalText = formatAccountCurrencyAmount(groupTotal, baseCurrency)
                             Text(
                                 text = groupTotalText,
                                 color = if (groupTotal > 0) Color(0xFF64B5F6) else if (groupTotal < 0) Color(0xFFEF9A9A) else Color(0xFF90A4AE),
                                 fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -427,8 +544,7 @@ fun AccountsTabContent(
                 }
 
                 // Individual Accounts within this Group
-                items(accList, key = { it.id }) { acc ->
-                    val accIndexInGroup = accList.indexOf(acc)
+                itemsIndexed(accList, key = { _, acc -> acc.id }) { accIndexInGroup, acc ->
 
                     Column(modifier = Modifier.animateItem()) {
                         Surface(
@@ -454,7 +570,7 @@ fun AccountsTabContent(
                                 // Left side: Name & subtle status icons
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f, fill = false)
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                                 ) {
                                     if (isReorderMode) {
                                         IconButton(
@@ -510,19 +626,15 @@ fun AccountsTabContent(
                                             text = "(Excluded)",
                                             color = SlateGrey400,
                                             fontSize = 10.sp,
-                                            fontWeight = FontWeight.Medium
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
 
-                                // Right side: Balance with /= suffix
-                                val balanceText = if (acc.currentBalance == 0.0) {
-                                    "0/="
-                                } else if (acc.currentBalance < 0) {
-                                    "-${String.format(Locale.US, "%,.0f", Math.abs(acc.currentBalance))}/="
-                                } else {
-                                    "${String.format(Locale.US, "%,.0f", acc.currentBalance)}/="
-                                }
+                                // Right side: Balance formatted in account's currency
+                                val balanceText = formatAccountCurrencyAmount(acc.currentBalance, acc.currency)
 
                                 val balanceColor = when {
                                     acc.currentBalance > 0 -> Color(0xFF64B5F6)
@@ -535,7 +647,9 @@ fun AccountsTabContent(
                                         text = balanceText,
                                         color = balanceColor,
                                         fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
 
                                     // Quick options trigger (enlarged tap target & readable SlateGrey400 tint)
@@ -587,7 +701,7 @@ fun AccountsTabContent(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(
-                        text = "Current Balance: ${if (acc.currentBalance == 0.0) "0/=" else "${String.format(Locale.US, "%,.0f", acc.currentBalance)}/="}",
+                        text = "Current Balance: ${formatAccountCurrencyAmount(acc.currentBalance, acc.currency)}",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
@@ -690,7 +804,10 @@ fun AccountsTabContent(
             onDismissRequest = { showAddAccountDialog = false },
             title = { Text("Add New Account", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it },
@@ -711,7 +828,7 @@ fun AccountsTabContent(
                                     FilterChip(
                                         selected = newGroup == grp,
                                         onClick = { newGroup = grp },
-                                        label = { Text(grp, fontSize = 11.sp) },
+                                        label = { Text(grp, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -731,6 +848,7 @@ fun AccountsTabContent(
                         label = { Text("Initial Balance ($baseCurrency)") },
                         placeholder = { Text("0") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

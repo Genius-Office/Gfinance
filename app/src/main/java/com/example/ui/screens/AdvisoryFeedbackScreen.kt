@@ -16,7 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -50,7 +50,9 @@ import com.example.ui.FinanceViewModel
 import com.example.ui.components.GracedFooter
 import com.example.ui.screens.advisory.*
 import com.example.ui.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -109,21 +111,63 @@ fun AdvisoryFeedbackScreen(
     val messages = activeConversation?.messages.orEmpty()
     val isSwahili = currentLanguage == AppLanguage.SWAHILI
 
-    // Real-time period snapshot calculated deterministically from Room data (matches Records 100%)
-    val snapshot = remember(transactions, settings, selectedPeriod, baseCurrency) {
-        AdvisoryDataTools.computePeriodSnapshot(transactions, settings, selectedPeriod, baseCurrency)
+    // Offload heavy O(N) analytics to Dispatchers.Default so Main thread stays 60fps smooth
+    val snapshot by produceState(
+        initialValue = PeriodSnapshot(
+            period = selectedPeriod,
+            startMillis = 0L,
+            endMillis = 0L,
+            totalIncome = 0.0,
+            totalExpenses = 0.0,
+            totalFees = 0.0,
+            netBalance = 0.0,
+            entryCount = 0,
+            currency = baseCurrency
+        ),
+        key1 = transactions,
+        key2 = settings,
+        key3 = selectedPeriod to baseCurrency
+    ) {
+        value = withContext(Dispatchers.Default) {
+            AdvisoryDataTools.computePeriodSnapshot(transactions, settings, selectedPeriod, baseCurrency)
+        }
     }
 
-    val dataQuality = remember(transactions, settings) {
-        AdvisoryDataTools.computeDataQualityScore(transactions, settings)
+    val dataQuality by produceState(
+        initialValue = DataQualityReport(
+            scorePercent = 100,
+            totalEntries = 0,
+            clearEntries = 0,
+            vagueEntries = 0,
+            vagueEntryIds = emptyList()
+        ),
+        key1 = transactions,
+        key2 = settings
+    ) {
+        value = withContext(Dispatchers.Default) {
+            AdvisoryDataTools.computeDataQualityScore(transactions, settings)
+        }
     }
 
-    val proactiveAlerts = remember(transactions, budgets, nextExpenses, accounts, settings, baseCurrency) {
-        AdvisoryDataTools.computeProactiveAlerts(transactions, budgets, nextExpenses, accounts, settings, baseCurrency)
+    val proactiveAlerts by produceState(
+        initialValue = emptyList<AdvisoryAlertItem>(),
+        key1 = transactions to budgets,
+        key2 = nextExpenses to accounts,
+        key3 = settings to baseCurrency
+    ) {
+        value = withContext(Dispatchers.Default) {
+            AdvisoryDataTools.computeProactiveAlerts(transactions, budgets, nextExpenses, accounts, settings, baseCurrency)
+        }
     }
 
-    val suggestedChips = remember(transactions, goals, settings, isSwahili) {
-        AdvisoryDataTools.buildSuggestedQuestionChips(transactions, goals, settings, isSwahili)
+    val suggestedChips by produceState(
+        initialValue = emptyList<String>(),
+        key1 = transactions to goals,
+        key2 = settings to isSwahili
+    ) {
+        value = withContext(Dispatchers.Default) {
+            AdvisoryDataTools.buildSuggestedQuestionChips(transactions, goals, settings, isSwahili)
+        }
     }
 
     val allCategoryNames = remember(customCategories, transactions) {
@@ -165,6 +209,7 @@ fun AdvisoryFeedbackScreen(
         modifier = modifier
             .fillMaxSize()
             .background(colorScheme.background)
+            .imePadding()
             .testTag("advisory_analytics_scroll")
     ) {
         // =====================================================================
@@ -267,70 +312,86 @@ fun AdvisoryFeedbackScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Period selector + Tab switcher row
+                // Dedicated Primary Tab Switcher Row (cleanly separated from Period filters)
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = if (selectedTopTab == 0) ForestGreenPrimary else DarkNavyCard,
                         modifier = Modifier
+                            .weight(1f)
                             .clip(RoundedCornerShape(16.dp))
                             .clickable { selectedTopTab = 0 }
                     ) {
-                        Text(
-                            text = if (isSwahili) "Mazungumzo AI" else "AI Chat",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = PureWhite,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                            Text(
+                                text = if (isSwahili) "Mazungumzo AI" else "AI Chat",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = PureWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = if (selectedTopTab == 1) ForestGreenPrimary else DarkNavyCard,
                         modifier = Modifier
+                            .weight(1f)
                             .clip(RoundedCornerShape(16.dp))
                             .clickable { selectedTopTab = 1 }
                     ) {
-                        Text(
-                            text = if (isSwahili) "Ripoti & Maoni" else "Overview & Feedback",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = PureWhite,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(4.dp))
-
-                    listOf(
-                        AdvisoryPeriod.THIS_WEEK,
-                        AdvisoryPeriod.THIS_MONTH,
-                        AdvisoryPeriod.LAST_30_DAYS,
-                        AdvisoryPeriod.LAST_90_DAYS,
-                        AdvisoryPeriod.LAST_MONTH
-                    ).forEach { period ->
-                        val active = period == selectedPeriod
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (active) MintAccent.copy(alpha = 0.25f) else DarkNavyCard,
-                            border = if (active) BorderStroke(1.dp, MintAccent) else null,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { viewModel.setAdvisoryPeriod(period) }
-                        ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
                             Text(
-                                text = if (isSwahili) period.swahiliLabel else period.label,
-                                fontSize = 10.5.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                color = if (active) MintAccent else SlateGrey300,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                text = if (isSwahili) "Ripoti & Maoni" else "Overview & Feedback",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = PureWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                        }
+                    }
+                }
+
+                // Period selector chips (shown ONLY on AI Chat tab where period snapshot drives chat context)
+                if (selectedTopTab == 0) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(
+                            AdvisoryPeriod.THIS_WEEK,
+                            AdvisoryPeriod.THIS_MONTH,
+                            AdvisoryPeriod.LAST_30_DAYS,
+                            AdvisoryPeriod.LAST_90_DAYS,
+                            AdvisoryPeriod.LAST_MONTH
+                        ).forEach { period ->
+                            val active = period == selectedPeriod
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (active) MintAccent.copy(alpha = 0.25f) else DarkNavyCard,
+                                border = if (active) BorderStroke(1.dp, MintAccent) else null,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { viewModel.setAdvisoryPeriod(period) }
+                            ) {
+                                Text(
+                                    text = if (isSwahili) period.swahiliLabel else period.label,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (active) MintAccent else SlateGrey300,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -408,7 +469,7 @@ fun AdvisoryFeedbackScreen(
                     }
                 }
 
-                items(messages, key = { it.id }) { msg ->
+                itemsIndexed(messages, key = { idx, it -> "${idx}_${it.id}" }) { _, msg ->
                     AdvisoryMessageBubble(
                         message = msg,
                         baseCurrency = baseCurrency,
@@ -1297,9 +1358,96 @@ private fun AdvisoryOverviewAndFeedbackTab(
             }
         }
 
+        // Data Quality & Proactive Alerts Summary inside Overview & Feedback tab
+        item(key = "overview_data_quality") {
+            val colorScheme = MaterialTheme.colorScheme
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+                border = BorderStroke(1.dp, financeColors.cardBorder)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.FactCheck, contentDescription = null, tint = colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "Data Quality Score",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = colorScheme.onSurface
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = financeColors.positiveContainer
+                        ) {
+                            Text(
+                                text = "${dataQuality.scorePercent}%",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.sp,
+                                color = financeColors.positive,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = if (dataQuality.vagueEntries > 0) {
+                            "${dataQuality.vagueEntries} of ${dataQuality.totalEntries} records have vague titles. Adding item names helps AI give sharper spending insights."
+                        } else {
+                            "Great item descriptions across ${dataQuality.totalEntries} financial records!"
+                        },
+                        fontSize = 12.sp,
+                        color = colorScheme.onSurfaceVariant,
+                        lineHeight = 16.sp
+                    )
+                    if (alerts.isNotEmpty()) {
+                        HorizontalDivider(color = financeColors.cardBorder)
+                        Text(
+                            text = "Active Alerts (${alerts.size})",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = colorScheme.onSurface
+                        )
+                        alerts.forEach { alert ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (alert.severity == "HIGH") colorScheme.errorContainer else financeColors.warningContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { alert.actionTarget?.let(onNavigateToTarget) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.NotificationsActive,
+                                        contentDescription = null,
+                                        tint = if (alert.severity == "HIGH") colorScheme.onErrorContainer else financeColors.warning,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(alert.title, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = colorScheme.onSurface)
+                                        Text(alert.detail, fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Expert Perspectives
         aiReport?.expertAdvices?.let { advices ->
-            items(advices, key = { "${it.expertName}_${it.expertTitle}" }) { advice ->
+            itemsIndexed(advices, key = { idx, it -> "${idx}_${it.expertName}_${it.expertTitle}" }) { _, advice ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),

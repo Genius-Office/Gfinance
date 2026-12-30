@@ -2,6 +2,7 @@ package com.example.domain
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.domain.backup.NetworkClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -10,11 +11,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 data class CurrencyRate(
     val code: String,
@@ -49,12 +48,16 @@ object CurrencyService {
         CurrencyRate("CHF", "Swiss Franc", "CHF ", 0.89)
     )
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build()
+    private val httpClient = NetworkClient.newClient(
+        connectTimeoutSec = 10,
+        readTimeoutSec = 15,
+        writeTimeoutSec = 15
+    )
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val initLock = Any()
+
+    @Volatile
     private var prefs: SharedPreferences? = null
 
     private val _rates = MutableStateFlow(defaultRates)
@@ -69,22 +72,26 @@ object CurrencyService {
 
     fun initialize(context: Context) {
         if (prefs != null) return
-        val sharedPrefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs = sharedPrefs
+        synchronized(initLock) {
+            if (prefs != null) return
+            val appCtx = context.applicationContext ?: context
+            val sharedPrefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs = sharedPrefs
 
-        val savedBase = sharedPrefs.getString(KEY_BASE_CURRENCY, null)
-        if (!savedBase.isNullOrBlank()) {
-            _baseCurrency.value = savedBase.uppercase(Locale.US)
-        }
+            val savedBase = sharedPrefs.getString(KEY_BASE_CURRENCY, null)
+            if (!savedBase.isNullOrBlank()) {
+                _baseCurrency.value = savedBase.uppercase(Locale.US)
+            }
 
-        val savedTimestamp = sharedPrefs.getLong(KEY_LAST_SYNCED, 0L)
-        if (savedTimestamp > 0L) {
-            _lastSyncedMillis.value = savedTimestamp
-        }
+            val savedTimestamp = sharedPrefs.getLong(KEY_LAST_SYNCED, 0L)
+            if (savedTimestamp > 0L) {
+                _lastSyncedMillis.value = savedTimestamp
+            }
 
-        val cachedRatesJson = sharedPrefs.getString(KEY_CACHED_RATES_JSON, null)
-        if (!cachedRatesJson.isNullOrBlank()) {
-            applyCachedRatesJson(cachedRatesJson)
+            val cachedRatesJson = sharedPrefs.getString(KEY_CACHED_RATES_JSON, null)
+            if (!cachedRatesJson.isNullOrBlank()) {
+                applyCachedRatesJson(cachedRatesJson)
+            }
         }
     }
 
@@ -154,11 +161,12 @@ object CurrencyService {
     }
 
     fun convert(amount: Double, fromCurrency: String, toCurrency: String): Double {
+        if (amount.isNaN() || amount.isInfinite()) return amount
         if (fromCurrency.equals(toCurrency, ignoreCase = true)) return amount
         val fromRate = _rates.value.find { it.code.equals(fromCurrency, ignoreCase = true) }?.rateAgainstUSD ?: 1.0
         val toRate = _rates.value.find { it.code.equals(toCurrency, ignoreCase = true) }?.rateAgainstUSD ?: 1.0
 
-        if (fromRate <= 0.0) return amount
+        if (fromRate <= 0.0 || toRate <= 0.0) return amount
         val amountInUSD = amount / fromRate
         return amountInUSD * toRate
     }

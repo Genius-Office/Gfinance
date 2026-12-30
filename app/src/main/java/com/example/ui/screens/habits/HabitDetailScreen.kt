@@ -146,6 +146,7 @@ fun HabitDetailScreen(
     val darkCardBorder = Color(0xFF283145)
 
     Scaffold(
+        modifier = modifier,
         containerColor = darkCanvasBg,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -250,7 +251,7 @@ fun HabitDetailScreen(
         }
     ) { innerPadding ->
         LazyColumn(
-            modifier = modifier
+            modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .testTag("habit_detail_scroll_container"),
@@ -671,16 +672,16 @@ private fun StatCard(
 ) {
     Surface(
         modifier = modifier
-            .height(140.dp)
+            .heightIn(min = 132.dp)
             .testTag(testTag),
         shape = RoundedCornerShape(16.dp),
         color = backgroundColor
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
                 .padding(14.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = title,
@@ -812,7 +813,7 @@ private fun HabitCalendarGrid(
                                 val bounceScale = remember(dateStr) { Animatable(1f) }
                                 var initialized by remember(dateStr) { mutableStateOf(false) }
 
-                                LaunchedEffect(isDone) {
+                                LaunchedEffect(dateStr, isDone) {
                                     if (!initialized) {
                                         initialized = true
                                     } else if (animationsEnabled) {

@@ -47,13 +47,20 @@ import java.util.Locale
 fun formatAmountWithCommas(raw: String): String {
     if (raw.isBlank()) return ""
     val isNegative = raw.startsWith("-")
-    val clean = raw.removePrefix("-").replace(",", "")
-    if (clean.isEmpty()) return if (isNegative) "-" else ""
+    val stripped = raw.removePrefix("-").replace(",", "").filter { it.isDigit() || it == '.' }
+    if (stripped.isEmpty()) return if (isNegative) "-" else ""
+
+    // Sanitize to at most a single decimal point
+    val firstDot = stripped.indexOf('.')
+    val clean = if (firstDot >= 0) {
+        stripped.substring(0, firstDot + 1) + stripped.substring(firstDot + 1).replace(".", "")
+    } else {
+        stripped
+    }
 
     val hasDecimal = clean.contains(".")
-    val parts = clean.split(".")
-    val intStr = parts.getOrNull(0) ?: ""
-    val decStr = if (parts.size > 1) parts[1] else null
+    val intStr = if (hasDecimal) clean.substringBefore(".") else clean
+    val decStr = if (hasDecimal) clean.substringAfter(".") else null
 
     val formattedInt = if (intStr.isNotEmpty()) {
         try {

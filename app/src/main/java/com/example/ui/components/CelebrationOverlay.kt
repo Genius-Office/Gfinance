@@ -88,7 +88,7 @@ fun CelebrationOverlay(
         }
     }
 
-    LaunchedEffect(visible, animationsEnabled) {
+    LaunchedEffect(visible, message, animationsEnabled) {
         if (!visible) {
             progress.snapTo(0f)
             return@LaunchedEffect

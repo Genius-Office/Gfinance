@@ -142,8 +142,9 @@ data class AppearanceLayoutConfig(
 
 class AppearanceLayoutPreferences(context: Context) {
 
+    private val appContext: Context = context.applicationContext ?: context
     private val prefs: SharedPreferences =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun load(): AppearanceLayoutConfig {
         val count = prefs.getInt(KEY_BOTTOM_TAB_COUNT, AppearanceLayoutConfig.DEFAULT_TAB_COUNT)

@@ -20,7 +20,9 @@ import com.example.domain.backup.BackupSyncScheduler
 import com.example.domain.backup.UnifiedBackupManager
 import com.example.domain.importer.ImportPreferencesStore
 import com.example.domain.storage.ReceiptStorageManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -40,10 +42,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  *    and privacy-safe audit logging.
  */
 class ResetManager(
-    private val context: Context,
+    context: Context,
     private val database: AppDatabase,
     private val repository: FinanceRepository,
-    val auditStore: ResetAuditStore = ResetAuditStore(context)
+    val auditStore: ResetAuditStore = ResetAuditStore(context.applicationContext ?: context)
 ) {
     private val appContext = context.applicationContext ?: context
     private val resetMutex = Mutex()
@@ -121,8 +123,8 @@ class ResetManager(
         val savedProfilesCount = importPrefs.loadProfiles().size
         val rememberedMappingsCount = importPrefs.loadAccountMemory().size + importPrefs.loadCategoryMemory().size
 
-        // Backups (protected unless explicitly selected)
-        val localBackupsCount = runCatching { unifiedBackupManager?.localProvider?.listBackups()?.size ?: 0 }.getOrDefault(0)
+        // Backups (protected unless explicitly selected) — fast directory count without reading payloads
+        val localBackupsCount = runCatching { unifiedBackupManager?.localProvider?.countBackupFilesFast() ?: 0 }.getOrDefault(0)
         val cloudBackupsCount = runCatching {
             if (unifiedBackupManager?.authManager?.isAuthorized() == true) {
                 unifiedBackupManager.availableBackups.value.count { it.destination.name == "GOOGLE_DRIVE" }
@@ -141,7 +143,7 @@ class ResetManager(
             "sort_order_prefs",
             "account_order_prefs",
             "widget_config_prefs",
-            "data_entry_config_prefs",
+            "data_entry_prefs",
             "app_animation_prefs",
             "app_mode_prefs",
             "visual_evaluator_prefs"
@@ -834,7 +836,7 @@ class ResetManager(
                         "sort_order_prefs",
                         "account_order_prefs",
                         "widget_config_prefs",
-                        "data_entry_config_prefs",
+                        "data_entry_prefs",
                         "app_animation_prefs",
                         "app_mode_prefs",
                         "visual_evaluator_prefs"
@@ -911,6 +913,12 @@ class ResetManager(
                         }
                     }
 
+                    // Refresh in-memory UnifiedBackupManager state after prefs/files reset
+                    runCatching {
+                        unifiedBackupManager?.reloadConfig()
+                        unifiedBackupManager?.refreshBackups()
+                    }
+
                     deletedByDept[ResetDepartment.BACKUP_AND_RESTORE_INFO] = 1 + localBackupsDeleted + cloudBackupsDeleted
                 }
 
@@ -983,26 +991,31 @@ class ResetManager(
                     integrityVerified = integrityOk,
                     warnings = warnings
                 )
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Throwable) {
                 // Room already rolls back its transaction automatically on exception;
-                // if anything outside the transaction failed, restore cleanly from checkpoint JSON.
+                // if anything outside the transaction failed, restore cleanly from checkpoint JSON
+                // under NonCancellable so rollback cannot be interrupted mid-flight.
                 var restored = false
-                if (!checkpointJson.isNullOrBlank()) {
-                    restored = runCatching {
-                        repository.importFullDatabaseJson(checkpointJson, replaceMode = true)
-                        true
-                    }.getOrDefault(false)
-                }
-                auditStore.recordEntry(
-                    ResetAuditEntry(
-                        isFullReset = plan.isFullReset,
-                        departmentTitles = selected.map { it.title },
-                        totalRecordsAffected = 0,
-                        status = "FAILED_ROLLED_BACK",
-                        note = "Reset aborted safely; previous data preserved."
+                withContext(NonCancellable) {
+                    if (!checkpointJson.isNullOrBlank()) {
+                        restored = runCatching {
+                            repository.importFullDatabaseJson(checkpointJson, replaceMode = true)
+                            true
+                        }.getOrDefault(false)
+                    }
+                    auditStore.recordEntry(
+                        ResetAuditEntry(
+                            isFullReset = plan.isFullReset,
+                            departmentTitles = selected.map { it.title },
+                            totalRecordsAffected = 0,
+                            status = "FAILED_ROLLED_BACK",
+                            note = "Reset aborted safely; previous data preserved."
+                        )
                     )
-                )
-                runCatching { checkpointFile?.delete() }
+                    runCatching { checkpointFile?.delete() }
+                }
 
                 ResetExecutionReport(
                     success = false,

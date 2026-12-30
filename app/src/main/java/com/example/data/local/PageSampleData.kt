@@ -156,6 +156,7 @@ object PageSampleData {
     private fun dateOf(year: Int, month0Indexed: Int, day: Int): Long {
         val cal = Calendar.getInstance()
         cal.set(year, month0Indexed, day, 12, 0, 0)
+        cal.set(Calendar.MILLISECOND, 0)
         return cal.timeInMillis
     }
 
@@ -210,7 +211,7 @@ object PageSampleData {
                 title = "Branding 26: Systems Utilities Savings",
                 amount = 5000.0,
                 currency = "TZS",
-                type = "INCOME",
+                type = "TRANSFER",
                 category = "Transfers",
                 subcategory = "Internal Transfer",
                 dateMillis = dateOf(2026, 8, 19),
@@ -250,7 +251,7 @@ object PageSampleData {
                 title = "Branding 26: Systems Utilities Savings",
                 amount = 20000.0,
                 currency = "TZS",
-                type = "INCOME",
+                type = "TRANSFER",
                 category = "Transfers",
                 subcategory = "Savings",
                 dateMillis = dateOf(2026, 8, 17),

@@ -17,8 +17,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -37,17 +37,6 @@ fun AnimationsVisualEffectsDetailView(
     val themePreference by viewModel.themePreference.collectAsState()
     val financeColors = LocalFinanceColors.current
     val colorScheme = MaterialTheme.colorScheme
-
-    val infiniteTransition = rememberInfiniteTransition(label = "preview_pulse")
-    val previewPulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = if (isAnimationsEnabled) 1.08f else 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_scale"
-    )
 
     LazyColumn(
         modifier = modifier
@@ -328,22 +317,11 @@ fun AnimationsVisualEffectsDetailView(
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
-                        Surface(
-                            shape = CircleShape,
-                            color = if (isAnimationsEnabled) colorScheme.primaryContainer else colorScheme.surfaceVariant,
-                            modifier = Modifier
-                                .size(42.dp)
-                                .scale(if (isAnimationsEnabled) previewPulseScale else 1f)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Sync,
-                                    contentDescription = null,
-                                    tint = if (isAnimationsEnabled) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
+                        PreviewSyncPulseBadge(
+                            isAnimationsEnabled = isAnimationsEnabled,
+                            containerColor = if (isAnimationsEnabled) colorScheme.primaryContainer else colorScheme.surfaceVariant,
+                            contentColor = if (isAnimationsEnabled) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -479,6 +457,50 @@ fun AnimationsVisualEffectsDetailView(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PreviewSyncPulseBadge(
+    isAnimationsEnabled: Boolean,
+    containerColor: Color,
+    contentColor: Color
+) {
+    val scaleModifier = if (isAnimationsEnabled) {
+        val infiniteTransition = rememberInfiniteTransition(label = "preview_pulse")
+        val pulseState = infiniteTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.08f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulse_scale"
+        )
+        Modifier.graphicsLayer {
+            val s = pulseState.value
+            scaleX = s
+            scaleY = s
+        }
+    } else {
+        Modifier
+    }
+
+    Surface(
+        shape = CircleShape,
+        color = containerColor,
+        modifier = Modifier
+            .size(42.dp)
+            .then(scaleModifier)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Default.Sync,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }

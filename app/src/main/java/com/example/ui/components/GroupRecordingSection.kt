@@ -326,8 +326,7 @@ fun GroupRecordingSection(
                             onRowsChange = onRowsChange,
                             onRemoveRow = { idx, removed ->
                                 lastRemovedRow = idx to removed
-                                val next = rows.toMutableList()
-                                next.removeAt(idx)
+                                val next = rows.filterNot { it.id == removed.id }
                                 onRowsChange(if (next.isEmpty()) listOf(GroupRowDraft()) else next)
                             },
                             onAddRowFromKeyboard = { addNewRow() }
@@ -358,8 +357,7 @@ fun GroupRecordingSection(
                         onRowsChange = onRowsChange,
                         onRemoveRow = { idx, removed ->
                             lastRemovedRow = idx to removed
-                            val next = rows.toMutableList()
-                            next.removeAt(idx)
+                            val next = rows.filterNot { it.id == removed.id }
                             onRowsChange(if (next.isEmpty()) listOf(GroupRowDraft()) else next)
                         },
                         onAddRowFromKeyboard = { addNewRow() }

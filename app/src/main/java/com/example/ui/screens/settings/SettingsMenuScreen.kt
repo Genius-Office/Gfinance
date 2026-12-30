@@ -49,9 +49,8 @@ private val settingsCategoryGroups = listOf(
     SettingsCategoryGroup(
         title = "ACCOUNTS & STRATEGY",
         sections = listOf(
-            SettingsSection.ACCOUNTS_AND_GROUPINGS,
+            SettingsSection.ACCOUNTS_AND_CATEGORIES,
             SettingsSection.ALLOCATION_AND_STRATEGY_FRAMEWORK,
-            SettingsSection.CATEGORIES_AND_SUB_CATEGORIES,
             SettingsSection.TRANSFER_RATES_GUIDE_AND_AI
         )
     ),
@@ -79,6 +78,27 @@ private val settingsCategoryGroups = listOf(
     )
 )
 
+private val settingsSearchKeywords: Map<SettingsSection, String> = mapOf(
+    SettingsSection.DEFAULT_BASE_CURRENCY to "currency money tzs usd eur gbp kes fx exchange rate converter symbol",
+    SettingsSection.APP_MODE to "app mode learner pro compact simple advanced tutorial",
+    SettingsSection.DATA_ENTRY_SETTINGS to "data entry group recording quick amounts defaults suggestions receipt recurrence",
+    SettingsSection.WIDGET_CUSTOMIZATION to "widget home screen floating button quick entry shortcut transparency",
+    SettingsSection.AUTO_ENTRIES_SMS_SENSOR to "sms sensor auto detect mpesa tigo airtel crdb nmb bank mobile money messages",
+    SettingsSection.ACCOUNTS_AND_CATEGORIES to "accounts categories subcategories wallets banks mobile money cash expense income reorder drag hide merge delete others fees",
+    SettingsSection.ACCOUNTS_AND_GROUPINGS to "accounts wallets banks mobile money cash savings transfer balance order",
+    SettingsSection.ALLOCATION_AND_STRATEGY_FRAMEWORK to "allocation strategy 50/30/20 budget rules framework groups subdivisions",
+    SettingsSection.CATEGORIES_AND_SUB_CATEGORIES to "categories subcategories expense income custom rearrange order",
+    SettingsSection.TRANSFER_RATES_GUIDE_AND_AI to "transfer rates fees tariffs mpesa airtel mixx bank charges guide ai",
+    SettingsSection.LANGUAGE_SETTINGS to "language swahili kiswahili english locale translate",
+    SettingsSection.SECURITY_AND_APP_LOCK to "security privacy app lock pin biometric fingerprint screenshot flag_secure ai privacy cloud consent gemini",
+    SettingsSection.APPEARANCE_LAYOUT to "layout bottom tabs navigation dashboard cards reorder shortcuts",
+    SettingsSection.ANIMATIONS_AND_VISUAL_EFFECTS to "appearance theme dark mode light mode system default animations motion effects sync",
+    SettingsSection.ENTRY_REMINDERS to "daily reminders notifications schedule alarm time entry",
+    SettingsSection.BACKUP_AND_RESTORE to "cloud backup google drive restore export import excel xlsx csv mmbak json migration encryption passphrase recovery",
+    SettingsSection.RESET_AND_FRESH_START to "reset fresh start clear delete wipe factory clean start afresh"
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsMenuScreen(
     baseCurrency: String,
@@ -101,20 +121,15 @@ fun SettingsMenuScreen(
         if (q.isEmpty()) {
             settingsCategoryGroups
         } else {
+            val tokens = q.split(Regex("\\s+")).filter { it.isNotBlank() }
             settingsCategoryGroups.mapNotNull { group ->
                 val matchesGroupTitle = group.title.lowercase().contains(q)
                 val matchedSections = if (matchesGroupTitle) {
                     group.sections
                 } else {
                     group.sections.filter { s ->
-                        s.title.lowercase().contains(q) ||
-                            s.subtitle.lowercase().contains(q) ||
-                            (s == SettingsSection.ANIMATIONS_AND_VISUAL_EFFECTS &&
-                                ("theme".contains(q) || "dark".contains(q) || "light".contains(q) || "appearance".contains(q))) ||
-                            (s == SettingsSection.BACKUP_AND_RESTORE &&
-                                ("cloud".contains(q) || "drive".contains(q) || "google".contains(q) || "recovery".contains(q))) ||
-                            (s == SettingsSection.RESET_AND_FRESH_START &&
-                                ("reset".contains(q) || "fresh".contains(q) || "clear".contains(q) || "delete".contains(q) || "wipe".contains(q)))
+                        val haystack = "${s.title} ${s.subtitle} ${settingsSearchKeywords[s].orEmpty()}".lowercase()
+                        haystack.contains(q) || tokens.all { token -> haystack.contains(token) }
                     }
                 }
                 if (matchedSections.isEmpty()) null else group.copy(sections = matchedSections)
@@ -178,10 +193,10 @@ fun SettingsMenuScreen(
                     HorizontalDivider(color = DarkNavyBorder)
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -414,16 +429,13 @@ private fun SettingsMenuTile(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = when (setting) {
-                            SettingsSection.ANIMATIONS_AND_VISUAL_EFFECTS -> "Appearance, Theme & Motion"
-                            SettingsSection.BACKUP_AND_RESTORE -> "Cloud Backup & Restore"
-                            else -> setting.title
-                        },
+                        text = setting.title,
                         fontWeight = FontWeight.Bold,
                         fontSize = if (isPro) 14.sp else 14.5.sp,
                         color = colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (setting == SettingsSection.APP_MODE) {
                         Spacer(modifier = Modifier.width(6.dp))
@@ -456,20 +468,14 @@ private fun SettingsMenuTile(
                     }
                 }
 
-                if (!isPro) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = when (setting) {
-                            SettingsSection.ANIMATIONS_AND_VISUAL_EFFECTS -> "Dark/Light/System theme mode, sync animations & chart motion"
-                            SettingsSection.BACKUP_AND_RESTORE -> "Google Drive cloud backup, AES-256 encryption, lost-device recovery & SAF export/import"
-                            else -> setting.subtitle
-                        },
-                        fontSize = 11.5.sp,
-                        color = colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = setting.subtitle,
+                    fontSize = if (isPro) 11.sp else 11.5.sp,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = if (isPro) 1 else 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Icon(

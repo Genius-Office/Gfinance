@@ -15,6 +15,7 @@ data class PastEntryRecord(
 object DescriptionWordService {
     private const val PREFS_NAME = "description_words_prefs"
     private const val KEY_CUSTOM_WORDS_JSON = "custom_words_by_category"
+    private const val MAX_CUSTOM_WORDS_PER_CATEGORY = 60
 
     // Default curated words & phrases grouped by canonical category
     val defaultCategoryWords: Map<String, List<String>> = mapOf(
@@ -110,7 +111,8 @@ object DescriptionWordService {
 
     // Load custom words added by user from SharedPreferences
     fun getCustomWords(context: Context): Map<String, List<String>> {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val appCtx = context.applicationContext ?: context
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val jsonStr = prefs.getString(KEY_CUSTOM_WORDS_JSON, null) ?: return emptyMap()
         val result = mutableMapOf<String, List<String>>()
         try {
@@ -118,10 +120,12 @@ object DescriptionWordService {
             val keys = json.keys()
             while (keys.hasNext()) {
                 val cat = keys.next()
-                val arr = json.getJSONArray(cat)
+                val arr = json.optJSONArray(cat) ?: continue
                 val list = mutableListOf<String>()
-                for (i in 0 until arr.length()) {
-                    list.add(arr.getString(i))
+                val limit = minOf(arr.length(), MAX_CUSTOM_WORDS_PER_CATEGORY)
+                for (i in 0 until limit) {
+                    val word = arr.optString(i, "")
+                    if (word.isNotBlank()) list.add(word)
                 }
                 result[cat] = list
             }
@@ -129,13 +133,18 @@ object DescriptionWordService {
         return result
     }
 
-    // Save custom words
+    // Save custom words (capped per category to prevent SharedPreferences bloat)
     fun saveCustomWords(context: Context, customWords: Map<String, List<String>>) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val appCtx = context.applicationContext ?: context
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val json = JSONObject()
         customWords.forEach { (cat, words) ->
             val arr = JSONArray()
-            words.forEach { arr.put(it) }
+            words.map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .takeLast(MAX_CUSTOM_WORDS_PER_CATEGORY)
+                .forEach { arr.put(it) }
             json.put(cat, arr)
         }
         prefs.edit().putString(KEY_CUSTOM_WORDS_JSON, json.toString()).apply()
@@ -151,7 +160,7 @@ object DescriptionWordService {
         val list = current[trimmedCat]?.toMutableList() ?: mutableListOf()
         if (!list.contains(trimmedWord)) {
             list.add(trimmedWord)
-            current[trimmedCat] = list
+            current[trimmedCat] = list.takeLast(MAX_CUSTOM_WORDS_PER_CATEGORY)
             saveCustomWords(context, current)
         }
     }

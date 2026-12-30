@@ -36,6 +36,22 @@ data class CategoryMatchResult(
 
 object ReconciliationEngine {
 
+    private const val DAY_MILLIS = 86_400_000L
+
+    /**
+     * Pre-indexes existing transactions by UTC day bucket for O(1) duplicate lookups.
+     */
+    fun indexTransactionsByDay(existingTransactions: List<TransactionEntity>): Map<Long, List<TransactionEntity>> {
+        return existingTransactions.groupBy { it.dateMillis / DAY_MILLIS }
+    }
+
+    /**
+     * Pre-indexes existing transfers by UTC day bucket for O(1) duplicate lookups.
+     */
+    fun indexTransfersByDay(existingTransfers: List<TransferEntity>): Map<Long, List<TransferEntity>> {
+        return existingTransfers.groupBy { it.dateMillis / DAY_MILLIS }
+    }
+
     /**
      * Normalizes a name string for fair comparison (lowercase, trimmed, collapsed whitespace, punctuation stripped).
      */
@@ -156,6 +172,28 @@ object ReconciliationEngine {
     }
 
     /**
+     * Duplicate detection signature for transactions using pre-indexed day buckets (O(1) lookup).
+     * Signature: date day bucket + amount + currency + accountId + type.
+     */
+    fun isDuplicateTransaction(
+        tx: NormalizedTransaction,
+        targetAccountId: Long?,
+        existingByDayBucket: Map<Long, List<TransactionEntity>>
+    ): Boolean {
+        val txDayBucket = tx.dateMillis / DAY_MILLIS
+        val candidates = existingByDayBucket[txDayBucket] ?: return false
+        return candidates.any { existing ->
+            val sameAmount = kotlin.math.abs(existing.amount - tx.amount) < 0.001
+            val sameAccount = targetAccountId == null ||
+                existing.fromAccountId == targetAccountId ||
+                existing.toAccountId == targetAccountId ||
+                existing.accountId == targetAccountId
+            val sameType = existing.type.equals(tx.type, ignoreCase = true)
+            sameAmount && sameAccount && sameType
+        }
+    }
+
+    /**
      * Duplicate detection signature for transactions.
      * Signature: date day bucket + amount + currency + accountId + categoryId/categoryName + type.
      */
@@ -164,14 +202,25 @@ object ReconciliationEngine {
         targetAccountId: Long?,
         existingTransactions: List<TransactionEntity>
     ): Boolean {
-        val txDayBucket = tx.dateMillis / (24 * 60 * 60 * 1000)
-        return existingTransactions.any { existing ->
-            val existingDayBucket = existing.dateMillis / (24 * 60 * 60 * 1000)
-            val sameDay = txDayBucket == existingDayBucket
-            val sameAmount = kotlin.math.abs(existing.amount - tx.amount) < 0.001
-            val sameAccount = targetAccountId == null || existing.fromAccountId == targetAccountId || existing.accountId == targetAccountId
-            val sameType = existing.type.equals(tx.type, ignoreCase = true)
-            sameDay && sameAmount && sameAccount && sameType
+        return isDuplicateTransaction(tx, targetAccountId, indexTransactionsByDay(existingTransactions))
+    }
+
+    /**
+     * Duplicate detection for transfers using pre-indexed day buckets (O(1) lookup).
+     */
+    fun isDuplicateTransfer(
+        transfer: NormalizedTransfer,
+        fromAccId: Long,
+        toAccId: Long,
+        existingByDayBucket: Map<Long, List<TransferEntity>>
+    ): Boolean {
+        val transferDayBucket = transfer.dateMillis / DAY_MILLIS
+        val candidates = existingByDayBucket[transferDayBucket] ?: return false
+        return candidates.any { existing ->
+            val sameAmount = kotlin.math.abs(existing.amount - transfer.amount) < 0.001
+            val sameFrom = existing.fromAccountId == fromAccId
+            val sameTo = existing.toAccountId == toAccId
+            sameAmount && sameFrom && sameTo
         }
     }
 
@@ -184,19 +233,12 @@ object ReconciliationEngine {
         toAccId: Long,
         existingTransfers: List<TransferEntity>
     ): Boolean {
-        val transferDayBucket = transfer.dateMillis / (24 * 60 * 60 * 1000)
-        return existingTransfers.any { existing ->
-            val existingDayBucket = existing.dateMillis / (24 * 60 * 60 * 1000)
-            val sameDay = transferDayBucket == existingDayBucket
-            val sameAmount = kotlin.math.abs(existing.amount - transfer.amount) < 0.001
-            val sameFrom = existing.fromAccountId == fromAccId
-            val sameTo = existing.toAccountId == toAccId
-            sameDay && sameAmount && sameFrom && sameTo
-        }
+        return isDuplicateTransfer(transfer, fromAccId, toAccId, indexTransfersByDay(existingTransfers))
     }
 
     /**
      * Reconstructs paired Transfer-Out and Transfer-In transactions into ONE logical transfer record.
+     * Uses sourceId map and day-bucket indexing for O(N) performance on large datasets.
      */
     fun reconstructTransfers(
         transactions: List<NormalizedTransaction>
@@ -204,12 +246,22 @@ object ReconciliationEngine {
         val regularTransactions = mutableListOf<NormalizedTransaction>()
         val reconstructedTransfers = mutableListOf<NormalizedTransfer>()
 
-        // Group transfer candidates by transferPairSourceId or by matching (amount, date, inverted accounts)
-        val transferCandidates = transactions.filter { it.isTransfer }
-        val nonTransferTransactions = transactions.filter { !it.isTransfer }
-        regularTransactions.addAll(nonTransferTransactions)
+        // Partition transfer candidates and regular transactions in one pass
+        val transferCandidates = mutableListOf<NormalizedTransaction>()
+        for (tx in transactions) {
+            if (tx.isTransfer) transferCandidates.add(tx) else regularTransactions.add(tx)
+        }
 
-        val pairedSourceIds = mutableSetOf<String>()
+        // Index transfer candidates by sourceId and day bucket for O(1) pair matching
+        val candidatesBySourceId = HashMap<String, NormalizedTransaction>(transferCandidates.size * 2)
+        val candidatesByDayBucket = HashMap<Long, MutableList<NormalizedTransaction>>()
+        for (candidate in transferCandidates) {
+            candidatesBySourceId[candidate.sourceId] = candidate
+            val bucket = candidate.dateMillis / DAY_MILLIS
+            candidatesByDayBucket.getOrPut(bucket) { mutableListOf() }.add(candidate)
+        }
+
+        val pairedSourceIds = HashSet<String>(transferCandidates.size * 2)
 
         for (tx in transferCandidates) {
             if (tx.sourceId in pairedSourceIds) continue
@@ -235,16 +287,26 @@ object ReconciliationEngine {
                 continue
             }
 
-            // Look for matching paired transaction (via transferPairSourceId or complementary amount & time)
+            // Look for matching paired transaction in O(1) via sourceId map or day bucket window
             val pair = if (!tx.transferPairSourceId.isNullOrBlank()) {
-                transferCandidates.find { it.sourceId == tx.transferPairSourceId && it.sourceId !in pairedSourceIds }
+                candidatesBySourceId[tx.transferPairSourceId]?.takeIf { it.sourceId !in pairedSourceIds }
             } else {
-                transferCandidates.find { candidate ->
-                    candidate.sourceId != tx.sourceId &&
+                val txBucket = tx.dateMillis / DAY_MILLIS
+                var matched: NormalizedTransaction? = null
+                outer@ for (b in (txBucket - 1)..(txBucket + 1)) {
+                    val bucketList = candidatesByDayBucket[b] ?: continue
+                    for (candidate in bucketList) {
+                        if (candidate.sourceId != tx.sourceId &&
                             candidate.sourceId !in pairedSourceIds &&
                             kotlin.math.abs(candidate.amount - tx.amount) < 0.001 &&
                             kotlin.math.abs(candidate.dateMillis - tx.dateMillis) <= 60_000
+                        ) {
+                            matched = candidate
+                            break@outer
+                        }
+                    }
                 }
+                matched
             }
 
             if (pair != null) {

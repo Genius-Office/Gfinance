@@ -44,6 +44,12 @@ enum class SettingsSection(
         icon = Icons.Default.Sms,
         testTag = "setting_item_auto_entries_sms_sensor"
     ),
+    ACCOUNTS_AND_CATEGORIES(
+        title = "Accounts & Categories",
+        subtitle = "Manage accounts, expense & income categories — reorder, edit, hide, merge & delete safely",
+        icon = Icons.Default.AccountBalanceWallet,
+        testTag = "setting_item_accounts_categories"
+    ),
     ACCOUNTS_AND_GROUPINGS(
         title = "Accounts & Groupings",
         subtitle = "Portfolios, Banks, Mobile Money, Cash & internal transfers",
@@ -63,7 +69,7 @@ enum class SettingsSection(
         testTag = "setting_item_categories_subcategories"
     ),
     TRANSFER_RATES_GUIDE_AND_AI(
-        title = "Transfer rates guide & Ai",
+        title = "Transfer Rates Guide & AI",
         subtitle = "Carrier fee guides, tariff tables, AI summaries & calculator",
         icon = Icons.Default.AutoAwesome,
         testTag = "setting_item_transfer_rates_guide_ai"
@@ -76,7 +82,7 @@ enum class SettingsSection(
     ),
     SECURITY_AND_APP_LOCK(
         title = "Security & Privacy",
-        subtitle = "App Lock, PIN code, Biometric authentication & security timeout",
+        subtitle = "App Lock, PIN code, Biometrics, Privacy Screen & AI Cloud Consent",
         icon = Icons.Default.Lock,
         testTag = "setting_item_security_app_lock"
     ),
@@ -87,8 +93,8 @@ enum class SettingsSection(
         testTag = "setting_item_appearance_layout"
     ),
     ANIMATIONS_AND_VISUAL_EFFECTS(
-        title = "Animations & Motion",
-        subtitle = "Toggle sync animations, milestone updates & chart motion",
+        title = "Appearance, Theme & Motion",
+        subtitle = "Dark/Light/System theme mode, sync animations & chart motion",
         icon = Icons.Default.Animation,
         testTag = "setting_item_animations_visual_effects"
     ),
@@ -100,7 +106,7 @@ enum class SettingsSection(
     ),
     BACKUP_AND_RESTORE(
         title = "Backup & Restore",
-        subtitle = "Export and import your financial data, create backups & safeguard records",
+        subtitle = "Export and import financial data, Google Drive cloud backup, AES-256 encryption & lost-device recovery",
         icon = Icons.Default.Backup,
         testTag = "setting_item_backup_restore"
     ),

@@ -601,12 +601,11 @@ private fun TariffScheduleExpandableCard(
                         }
                     }
 
-                    // Table header
+                    // Table header aligned identically with data rows (72.dp action cluster)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .padding(horizontal = 2.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -614,6 +613,8 @@ private fun TariffScheduleExpandableCard(
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1.3f)
                         )
                         Text(
@@ -621,9 +622,11 @@ private fun TariffScheduleExpandableCard(
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        Spacer(modifier = Modifier.width(88.dp))
+                        Spacer(modifier = Modifier.width(72.dp))
                     }
 
                     HorizontalDivider(color = financeColors.cardBorder)
@@ -632,7 +635,7 @@ private fun TariffScheduleExpandableCard(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 2.dp),
+                                .padding(horizontal = 2.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
@@ -676,8 +679,15 @@ private fun TariffScheduleExpandableCard(
                                     )
                                 }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { onEditTier(tier) }) {
+                            Row(
+                                modifier = Modifier.width(72.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                IconButton(
+                                    onClick = { onEditTier(tier) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
                                     Icon(
                                         Icons.Default.Edit,
                                         contentDescription = "Edit tier",
@@ -685,7 +695,10 @@ private fun TariffScheduleExpandableCard(
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
-                                IconButton(onClick = { onDeleteTier(tier.id) }) {
+                                IconButton(
+                                    onClick = { onDeleteTier(tier.id) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
                                     Icon(
                                         Icons.Default.Delete,
                                         contentDescription = "Delete tier",
@@ -886,14 +899,29 @@ private fun EditTariffTierDialog(
     }
     var maxFeeStr by remember { mutableStateOf(initialTier?.maxFee?.let { formatInputNumber(it) } ?: "") }
 
+    fun sanitizeSingleDecimal(raw: String): String {
+        val sb = StringBuilder()
+        var dotSeen = false
+        for (c in raw) {
+            if (c.isDigit()) sb.append(c)
+            else if (c == '.' && !dotSeen) {
+                dotSeen = true
+                sb.append(c)
+            }
+        }
+        return sb.toString()
+    }
+
     val fromVal = fromStr.replace(",", "").toDoubleOrNull()
-    val toVal = toStr.replace(",", "").takeIf { it.isNotBlank() }?.toDoubleOrNull()
+    val toCleaned = toStr.replace(",", "").trim()
+    val toVal = toCleaned.takeIf { it.isNotBlank() }?.toDoubleOrNull()
+    val toValid = toCleaned.isBlank() || (toVal != null && fromVal != null && toVal >= fromVal)
     val feeVal = feeStr.replace(",", "").toDoubleOrNull() ?: 0.0
     val levyVal = levyStr.replace(",", "").toDoubleOrNull() ?: 0.0
     val pctVal = pctStr.replace(",", "").toDoubleOrNull() ?: 0.0
     val maxFeeVal = maxFeeStr.replace(",", "").takeIf { it.isNotBlank() }?.toDoubleOrNull()
 
-    val isValid = fromVal != null && fromVal >= 0.0 && (toVal == null || toVal >= fromVal)
+    val isValid = fromVal != null && fromVal >= 0.0 && toValid
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -920,7 +948,7 @@ private fun EditTariffTierDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = fromStr,
-                        onValueChange = { fromStr = it.filter { c -> c.isDigit() || c == '.' } },
+                        onValueChange = { fromStr = sanitizeSingleDecimal(it) },
                         label = { Text("From ($currencySymbol)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -928,7 +956,7 @@ private fun EditTariffTierDialog(
                     )
                     OutlinedTextField(
                         value = toStr,
-                        onValueChange = { toStr = it.filter { c -> c.isDigit() || c == '.' } },
+                        onValueChange = { toStr = sanitizeSingleDecimal(it) },
                         label = { Text("To (blank = +)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -938,7 +966,7 @@ private fun EditTariffTierDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = feeStr,
-                        onValueChange = { feeStr = it.filter { c -> c.isDigit() || c == '.' } },
+                        onValueChange = { feeStr = sanitizeSingleDecimal(it) },
                         label = { Text("Base Fee") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -946,7 +974,7 @@ private fun EditTariffTierDialog(
                     )
                     OutlinedTextField(
                         value = levyStr,
-                        onValueChange = { levyStr = it.filter { c -> c.isDigit() || c == '.' } },
+                        onValueChange = { levyStr = sanitizeSingleDecimal(it) },
                         label = { Text("Gov Levy") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -956,7 +984,7 @@ private fun EditTariffTierDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = pctStr,
-                        onValueChange = { pctStr = it.filter { c -> c.isDigit() || c == '.' } },
+                        onValueChange = { pctStr = sanitizeSingleDecimal(it) },
                         label = { Text("% Rate (Opt)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -964,7 +992,7 @@ private fun EditTariffTierDialog(
                     )
                     OutlinedTextField(
                         value = maxFeeStr,
-                        onValueChange = { maxFeeStr = it.filter { c -> c.isDigit() || c == '.' } },
+                        onValueChange = { maxFeeStr = sanitizeSingleDecimal(it) },
                         label = { Text("Max Fee (Opt)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,

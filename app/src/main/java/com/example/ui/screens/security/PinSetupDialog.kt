@@ -16,8 +16,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Close
@@ -58,6 +60,7 @@ fun PinSetupDialog(
     var firstPin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
 
     val activePin = if (step == 1) firstPin else confirmPin
     val shakeOffset = remember { Animatable(0f) }
@@ -73,6 +76,7 @@ fun PinSetupDialog(
     }
 
     fun onNumberClick(num: String) {
+        if (isSaving) return
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         errorMessage = null
         if (step == 1) {
@@ -87,6 +91,7 @@ fun PinSetupDialog(
     }
 
     fun onBackspaceClick() {
+        if (isSaving) return
         errorMessage = null
         if (step == 1) {
             if (firstPin.isNotEmpty()) {
@@ -102,6 +107,7 @@ fun PinSetupDialog(
     }
 
     fun onContinue() {
+        if (isSaving) return
         if (step == 1) {
             if (firstPin.length < 4) {
                 errorMessage = "PIN must be between 4 and 6 digits"
@@ -121,25 +127,33 @@ fun PinSetupDialog(
                 return
             }
 
-            val saved = AppLockManager.savePin(firstPin)
-            if (saved) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onPinSetSuccess(firstPin)
-            } else {
-                errorMessage = "Failed to save PIN. Please retry."
-                triggerErrorShake()
+            isSaving = true
+            coroutineScope.launch {
+                try {
+                    val saved = AppLockManager.savePinAsync(firstPin)
+                    if (saved) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onPinSetSuccess(firstPin)
+                    } else {
+                        errorMessage = "Failed to save PIN. Please retry."
+                        triggerErrorShake()
+                    }
+                } finally {
+                    isSaving = false
+                }
             }
         }
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.65f))
+                .systemBarsPadding()
                 .clickable(enabled = false) {},
             contentAlignment = Alignment.Center
         ) {
@@ -155,6 +169,7 @@ fun PinSetupDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -362,7 +377,7 @@ fun PinSetupDialog(
                             )
                         }
 
-                        val canSubmit = if (step == 1) firstPin.length >= 4 else confirmPin.length == firstPin.length
+                        val canSubmit = !isSaving && (if (step == 1) firstPin.length >= 4 else confirmPin.length == firstPin.length)
                         Button(
                             onClick = { onContinue() },
                             enabled = canSubmit,
@@ -378,7 +393,11 @@ fun PinSetupDialog(
                             )
                         ) {
                             Text(
-                                text = if (step == 1) "Continue" else "Save PIN",
+                                text = when {
+                                    isSaving -> "Saving..."
+                                    step == 1 -> "Continue"
+                                    else -> "Save PIN"
+                                },
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             )

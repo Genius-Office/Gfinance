@@ -17,8 +17,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Check
@@ -63,6 +65,7 @@ fun AppLockScreen(
 
     var enteredPin by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isVerifying by remember { mutableStateOf(false) }
     var isLockoutActive by remember { mutableStateOf(AppLockManager.isLockoutActive()) }
     var lockoutSeconds by remember { mutableIntStateOf(AppLockManager.getRemainingLockoutSeconds()) }
     var showForgotPinDialog by remember { mutableStateOf(false) }
@@ -70,6 +73,7 @@ fun AppLockScreen(
 
     val currentAuthMethod by AppLockManager.currentAuthMethodFlow.collectAsState()
     val configuredPinLength by AppLockManager.configuredPinLengthFlow.collectAsState()
+    val isKeystoreRecoveryNeeded by AppLockManager.isKeystoreRecoveryNeededFlow.collectAsState()
     val hasExplicitLength = remember(configuredPinLength) { AppLockManager.hasExplicitPinLength() }
     val biometricStatus = remember(context) { AppLockManager.checkBiometricStatus(context) }
 
@@ -120,36 +124,45 @@ fun AppLockScreen(
     }
 
     fun submitPin(pinToCheck: String) {
-        if (isLockoutActive) return
-        val matches = AppLockManager.verifyPin(pinToCheck)
-        if (matches) {
-            errorMessage = null
-            onUnlocked()
-        } else {
-            triggerErrorShake()
-            if (AppLockManager.isLockoutActive()) {
-                isLockoutActive = true
-                lockoutSeconds = AppLockManager.getRemainingLockoutSeconds()
-                errorMessage = "Too many failed attempts. Locked for $lockoutSeconds s."
-            } else {
-                val attempts = AppLockManager.getFailedAttempts()
-                val nextLockoutAt = if (attempts < 5) 5 else 10
-                val attemptsLeft = (nextLockoutAt - attempts).coerceAtLeast(1)
-                errorMessage = "Incorrect PIN. $attemptsLeft attempt${if (attemptsLeft == 1) "" else "s"} remaining."
+        if (isLockoutActive || isVerifying) return
+        isVerifying = true
+        coroutineScope.launch {
+            try {
+                val matches = AppLockManager.verifyPinAsync(pinToCheck)
+                if (matches) {
+                    errorMessage = null
+                    onUnlocked()
+                } else {
+                    triggerErrorShake()
+                    if (AppLockManager.isLockoutActive()) {
+                        isLockoutActive = true
+                        lockoutSeconds = AppLockManager.getRemainingLockoutSeconds()
+                        errorMessage = "Too many failed attempts. Locked for $lockoutSeconds s."
+                    } else {
+                        val attempts = AppLockManager.getFailedAttempts()
+                        val nextLockoutAt = if (attempts < 5) 5 else 10
+                        val attemptsLeft = (nextLockoutAt - attempts).coerceAtLeast(1)
+                        errorMessage = "Incorrect PIN. $attemptsLeft attempt${if (attemptsLeft == 1) "" else "s"} remaining."
+                    }
+                    enteredPin = ""
+                }
+            } finally {
+                isVerifying = false
             }
-            enteredPin = ""
         }
     }
 
-    // Countdown timer for lockout
-    LaunchedEffect(isLockoutActive, lockoutSeconds) {
-        if (isLockoutActive && lockoutSeconds > 0) {
-            delay(1000L)
-            lockoutSeconds = AppLockManager.getRemainingLockoutSeconds()
-            if (lockoutSeconds <= 0) {
+    // Countdown timer for lockout (polls elapsed realtime while lockout is active so timer never freezes)
+    LaunchedEffect(isLockoutActive) {
+        while (isLockoutActive) {
+            val remaining = AppLockManager.getRemainingLockoutSeconds()
+            lockoutSeconds = remaining
+            if (remaining <= 0) {
                 isLockoutActive = false
                 errorMessage = null
+                break
             }
+            delay(500L)
         }
     }
 
@@ -162,7 +175,7 @@ fun AppLockScreen(
     }
 
     fun handlePinKey(key: String) {
-        if (isLockoutActive) return
+        if (isLockoutActive || isVerifying) return
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         errorMessage = null
 
@@ -181,6 +194,7 @@ fun AppLockScreen(
     }
 
     fun handleBackspace() {
+        if (isVerifying) return
         if (enteredPin.isNotEmpty()) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             enteredPin = enteredPin.dropLast(1)
@@ -188,7 +202,7 @@ fun AppLockScreen(
         }
     }
 
-    // Forgot PIN recovery dialog
+    // Forgot PIN recovery dialog — requires OS Device Credential / Biometric verification before resetting lock
     if (showForgotPinDialog) {
         AlertDialog(
             onDismissRequest = {
@@ -197,7 +211,7 @@ fun AppLockScreen(
             },
             title = {
                 Text(
-                    text = if (confirmResetStep) "Confirm App Lock Reset" else "Forgot Your PIN?",
+                    text = if (confirmResetStep) "Verify Device Identity" else "Forgot Your PIN?",
                     fontWeight = FontWeight.Bold,
                     color = PureWhite
                 )
@@ -207,16 +221,16 @@ fun AppLockScreen(
                     if (!confirmResetStep) {
                         Text(
                             text = if (biometricStatus == BiometricStatus.AVAILABLE && activity != null) {
-                                "You can unlock immediately using your enrolled device biometrics, or reset App Lock to clear your PIN and regain access. Your financial records remain intact."
+                                "You can unlock immediately using your enrolled device biometrics, or verify your Android screen lock (PIN, pattern, password, or biometric) to reset GFinance App Lock. Your financial records remain intact."
                             } else {
-                                "You can reset App Lock to clear your forgotten PIN and regain access to GFinance. Your financial records remain intact on this device."
+                                "To protect your financial records, resetting a forgotten App Lock PIN requires verifying your Android device screen lock (PIN, pattern, password, or biometric)."
                             },
                             fontSize = 13.5.sp,
                             color = Color(0xFFCBD5E1)
                         )
                     } else {
                         Text(
-                            text = "This will disable App Lock and remove your saved PIN so you can sign back in and set a new PIN in Security Settings. Continue?",
+                            text = "Confirm your Android device screen lock next to disable GFinance App Lock and clear the forgotten PIN. You can set a new PIN afterward in Security Settings.",
                             fontSize = 13.5.sp,
                             color = Color(0xFFCBD5E1)
                         )
@@ -260,15 +274,31 @@ fun AppLockScreen(
                         onClick = {
                             showForgotPinDialog = false
                             confirmResetStep = false
-                            AppLockManager.resetLockWithVerification()
-                            onUnlocked()
+                            if (activity != null) {
+                                AppLockManager.authenticateWithDeviceCredential(
+                                    activity = activity,
+                                    title = "Verify Device Screen Lock",
+                                    subtitle = "Confirm device ownership to reset GFinance App Lock",
+                                    onSuccess = {
+                                        AppLockManager.resetLockWithVerification()
+                                        onUnlocked()
+                                    },
+                                    onError = { _, errMsg ->
+                                        errorMessage = errMsg.toString().ifBlank {
+                                            "Device credential verification is required to reset App Lock."
+                                        }
+                                    }
+                                )
+                            } else {
+                                errorMessage = "Unable to verify device credentials right now. Please reopen GFinance and try again."
+                            }
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = CrimsonExpense,
                             contentColor = PureWhite
                         )
                     ) {
-                        Text("Confirm Reset", fontWeight = FontWeight.Bold)
+                        Text("Verify & Reset", fontWeight = FontWeight.Bold)
                     }
                 }
             },
@@ -291,6 +321,7 @@ fun AppLockScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF04101A))
+            .systemBarsPadding()
             .clickable(enabled = false) {}
             .testTag("app_lock_screen"),
         contentAlignment = Alignment.Center
@@ -299,6 +330,7 @@ fun AppLockScreen(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .widthIn(max = 380.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -397,6 +429,48 @@ fun AppLockScreen(
                 }
             }
 
+            // Keystore recovery banner if device keystore was invalidated (e.g. after OS restore/lock reset)
+            AnimatedVisibility(
+                visible = isKeystoreRecoveryNeeded,
+                enter = fadeIn(tween(180)) + expandVertically(),
+                exit = fadeOut(tween(150)) + shrinkVertically()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF3B2A08),
+                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Device security keys changed. Verify your Android screen lock via 'Forgot PIN?' to reset App Lock safely.",
+                            color = Color(0xFFFDE68A),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center
+                        )
+                        TextButton(
+                            onClick = {
+                                confirmResetStep = true
+                                showForgotPinDialog = true
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "Recover with Device Lock",
+                                color = Color(0xFF00E599),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
             // Animated error or lockout banner
             AnimatedVisibility(
                 visible = errorMessage != null || isLockoutActive,
@@ -454,7 +528,7 @@ fun AppLockScreen(
                                         .height(52.dp)
                                 )
                             } else {
-                                val keyEnabled = !isLockoutActive && (key != "OK" || enteredPin.length >= 4)
+                                val keyEnabled = !isLockoutActive && !isVerifying && (key != "OK" || enteredPin.length >= 4)
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
@@ -529,6 +603,7 @@ fun AppLockScreen(
             if (!hasExplicitLength && enteredPin.length in 4..6 && !isLockoutActive) {
                 Button(
                     onClick = { submitPin(enteredPin) },
+                    enabled = !isVerifying,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(44.dp),

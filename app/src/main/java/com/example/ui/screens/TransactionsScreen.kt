@@ -20,6 +20,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
@@ -52,6 +54,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,8 +69,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.example.data.local.AccountEntity
 import com.example.data.local.TransactionEntity
+import com.example.domain.AppMode
 import com.example.domain.CategoryRegistry
 import com.example.domain.CurrencyService
+import com.example.domain.LocalAppMode
+import com.example.domain.RecordsViewHelper
 import com.example.domain.storage.ReceiptStorageManager
 import com.example.ui.FinanceViewModel
 import com.example.ui.components.AutoEntryCorrectionDialog
@@ -81,11 +89,21 @@ import java.util.Date
 import java.util.Locale
 
 enum class TimePeriodFilter(val title: String) {
+    TODAY("Today"),
     DAILY("Daily"),
-    WEEKLY("Weekly"),
     MONTHLY("Monthly"),
     CALENDAR("Calendar"),
-    CUSTOM("Customized")
+    CUSTOM("Customized");
+
+    companion object {
+        fun fromConfigKey(raw: String): TimePeriodFilter = when (raw.trim().uppercase(Locale.ROOT)) {
+            "TODAY" -> TODAY
+            "DAILY" -> DAILY
+            "MONTHLY" -> MONTHLY
+            "CALENDAR" -> CALENDAR
+            else -> TODAY
+        }
+    }
 }
 
 private enum class TransactionsSubpage(val depth: Int) {
@@ -96,14 +114,18 @@ private enum class TransactionsSubpage(val depth: Int) {
     ACCOUNT_STATS(2)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun TransactionsScreen(
     viewModel: FinanceViewModel,
     onOpenHelp: () -> Unit,
     isActive: Boolean = true,
     onBack: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialTab: Int = 0,
+    highlightTxId: Long = 0L,
+    onNavigateToJournal: () -> Unit = {},
+    onNavigateToAdvisory: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val financeColors = LocalFinanceColors.current
@@ -112,24 +134,68 @@ fun TransactionsScreen(
     val accounts by viewModel.accounts.collectAsState()
     val accountMap = remember(accounts) { accounts.associateBy { it.id } }
     val baseCurrency by viewModel.baseCurrency.collectAsState()
+    val appearanceLayoutConfig by viewModel.appearanceLayoutConfig.collectAsState()
     val currencySymbol = CurrencyService.getSymbol(baseCurrency)
 
-    // Three Primary Top Tabs: 0 -> All Types, 1 -> Income, 2 -> Expenses, 3 -> Accounts
+    // Snackbar state & coroutine scope for Swipe-to-Delete Undo & IO offloading
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    // Four Primary Top Tabs: 0 -> All Types, 1 -> Income, 2 -> Expenses, 3 -> Accounts
     // Default selection is All Types -> Weekly (Requirement 2 & 23)
-    var selectedTopTab by remember { mutableIntStateOf(0) }
+    var selectedTopTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
     val tabHistory = remember { mutableStateListOf<Int>() }
 
-    var selectedPeriod by remember { mutableStateOf(TimePeriodFilter.WEEKLY) }
+    LaunchedEffect(initialTab) {
+        val target = initialTab.coerceIn(0, 3)
+        if (selectedTopTab != target) {
+            selectedTopTab = target
+        }
+    }
+
+    val widgetConfig by viewModel.widgetConfig.collectAsState()
+    val dataEntryConfig by viewModel.dataEntryConfig.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Default Records view comes from Settings → Data Entry Settings (defaults to TODAY)
+    var selectedPeriod by remember {
+        mutableStateOf(TimePeriodFilter.fromConfigKey(dataEntryConfig.defaultRecordsView))
+    }
     var selectedAccountIdForFilter by remember { mutableStateOf<Long?>(null) }
 
-    // Anchor Calendars for Timeline Modes
-    var currentDailyCal by remember { mutableStateOf(Calendar.getInstance()) }
-    var currentWeeklyCal by remember { mutableStateOf(Calendar.getInstance().apply { firstDayOfWeek = Calendar.MONDAY }) }
+    // Live "Today" anchor: refreshes automatically at midnight AND whenever the app resumes
+    var todayAnchorMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val todayDayKey = remember(todayAnchorMillis) { RecordsViewHelper.dayKeyOf(todayAnchorMillis) }
+
+    LaunchedEffect(todayDayKey) {
+        val waitMs = RecordsViewHelper.millisUntilNextMidnight(System.currentTimeMillis())
+        delay(waitMs)
+        todayAnchorMillis = System.currentTimeMillis()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val now = System.currentTimeMillis()
+                if (RecordsViewHelper.dayKeyOf(now) != RecordsViewHelper.dayKeyOf(todayAnchorMillis)) {
+                    todayAnchorMillis = now
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Anchor Calendars for Timeline Modes (Daily opens on the current month)
+    var currentDailyMonthCal by remember {
+        mutableStateOf(Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1) })
+    }
+    var collapsedDailyDates by remember { mutableStateOf(setOf<Triple<Int, Int, Int>>()) }
     var currentMonthlyYear by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.YEAR)) }
     var currentCalendarMonthCal by remember { mutableStateOf(Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1) }) }
     var selectedCalendarDay by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.DAY_OF_MONTH)) }
 
-    // Year Crossing Indicator Toast state (Requirement 21)
+    // Year Crossing Indicator Toast state
     var activeYear by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.YEAR)) }
     var yearToastValue by remember { mutableIntStateOf(activeYear) }
     var showYearToast by remember { mutableStateOf(false) }
@@ -149,21 +215,28 @@ fun TransactionsScreen(
         }
     }
 
-    // Auto-hiding Date Navigation Row state (activated only from the period selector row)
+    // Date Navigation Row state (always visible in Daily for month arrows & swipe-header, auto-hides in Monthly/Calendar)
     var isDateNavVisible by remember { mutableStateOf(false) }
     var dateNavInteractionNonce by remember { mutableIntStateOf(0) }
     var isDatePickerOpen by remember { mutableStateOf(false) }
     val transactionsListState = rememberLazyListState()
 
-    LaunchedEffect(isDateNavVisible, dateNavInteractionNonce, isDatePickerOpen) {
-        if (isDateNavVisible && !isDatePickerOpen) {
+    LaunchedEffect(isDateNavVisible, dateNavInteractionNonce, isDatePickerOpen, selectedPeriod) {
+        if (isDateNavVisible && !isDatePickerOpen &&
+            selectedPeriod != TimePeriodFilter.CUSTOM &&
+            selectedPeriod != TimePeriodFilter.DAILY
+        ) {
             delay(4500L)
             isDateNavVisible = false
         }
     }
 
-    LaunchedEffect(transactionsListState.isScrollInProgress, isDatePickerOpen) {
-        if (isDateNavVisible && !isDatePickerOpen && transactionsListState.isScrollInProgress) {
+    LaunchedEffect(transactionsListState.isScrollInProgress, isDatePickerOpen, selectedPeriod) {
+        if (isDateNavVisible && !isDatePickerOpen &&
+            selectedPeriod != TimePeriodFilter.CUSTOM &&
+            selectedPeriod != TimePeriodFilter.DAILY &&
+            transactionsListState.isScrollInProgress
+        ) {
             isDateNavVisible = false
         }
     }
@@ -172,13 +245,9 @@ fun TransactionsScreen(
         if (isDateNavVisible) dateNavInteractionNonce++
         when (selectedPeriod) {
             TimePeriodFilter.DAILY -> {
-                val newCal = (currentDailyCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
-                currentDailyCal = newCal
-                checkYearCrossing(newCal.get(Calendar.YEAR))
-            }
-            TimePeriodFilter.WEEKLY -> {
-                val newCal = (currentWeeklyCal.clone() as Calendar).apply { add(Calendar.WEEK_OF_YEAR, -1) }
-                currentWeeklyCal = newCal
+                val newCal = (currentDailyMonthCal.clone() as Calendar).apply { add(Calendar.MONTH, -1) }
+                currentDailyMonthCal = newCal
+                collapsedDailyDates = emptySet()
                 checkYearCrossing(newCal.get(Calendar.YEAR))
             }
             TimePeriodFilter.MONTHLY -> {
@@ -189,6 +258,7 @@ fun TransactionsScreen(
             TimePeriodFilter.CALENDAR -> {
                 val newCal = (currentCalendarMonthCal.clone() as Calendar).apply { add(Calendar.MONTH, -1) }
                 currentCalendarMonthCal = newCal
+                selectedCalendarDay = selectedCalendarDay.coerceAtMost(newCal.getActualMaximum(Calendar.DAY_OF_MONTH))
                 checkYearCrossing(newCal.get(Calendar.YEAR))
             }
             else -> {}
@@ -199,13 +269,9 @@ fun TransactionsScreen(
         if (isDateNavVisible) dateNavInteractionNonce++
         when (selectedPeriod) {
             TimePeriodFilter.DAILY -> {
-                val newCal = (currentDailyCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
-                currentDailyCal = newCal
-                checkYearCrossing(newCal.get(Calendar.YEAR))
-            }
-            TimePeriodFilter.WEEKLY -> {
-                val newCal = (currentWeeklyCal.clone() as Calendar).apply { add(Calendar.WEEK_OF_YEAR, 1) }
-                currentWeeklyCal = newCal
+                val newCal = (currentDailyMonthCal.clone() as Calendar).apply { add(Calendar.MONTH, 1) }
+                currentDailyMonthCal = newCal
+                collapsedDailyDates = emptySet()
                 checkYearCrossing(newCal.get(Calendar.YEAR))
             }
             TimePeriodFilter.MONTHLY -> {
@@ -216,15 +282,14 @@ fun TransactionsScreen(
             TimePeriodFilter.CALENDAR -> {
                 val newCal = (currentCalendarMonthCal.clone() as Calendar).apply { add(Calendar.MONTH, 1) }
                 currentCalendarMonthCal = newCal
+                selectedCalendarDay = selectedCalendarDay.coerceAtMost(newCal.getActualMaximum(Calendar.DAY_OF_MONTH))
                 checkYearCrossing(newCal.get(Calendar.YEAR))
             }
             else -> {}
         }
     }
 
-    // Quick Entry Dialog from Weekly date tap / Calendar date tap (Requirements 14 & 15)
-    val widgetConfig by viewModel.widgetConfig.collectAsState()
-    val dataEntryConfig by viewModel.dataEntryConfig.collectAsState()
+    // Quick Entry Dialog from Daily date tap / Today empty state / Calendar date tap
     var showQuickEntryDialog by remember { mutableStateOf(false) }
     var quickEntryPresetDateMillis by remember { mutableStateOf<Long?>(null) }
 
@@ -259,6 +324,28 @@ fun TransactionsScreen(
 
     // Selected transaction for opening detail view
     var selectedTransactionForDetail by remember { mutableStateOf<TransactionEntity?>(null) }
+    var lastHandledHighlightTxId by remember { mutableLongStateOf(0L) }
+
+    // Deep-link / notification highlight support: jump to transaction date & open detail dialog
+    LaunchedEffect(highlightTxId, transactions) {
+        if (highlightTxId > 0L && highlightTxId != lastHandledHighlightTxId) {
+            val targetTx = transactions.find { it.id == highlightTxId }
+            if (targetTx != null) {
+                lastHandledHighlightTxId = highlightTxId
+                if (selectedTopTab == 3) selectedTopTab = 0
+                val txCal = Calendar.getInstance().apply { timeInMillis = targetTx.dateMillis }
+                currentDailyMonthCal = Calendar.getInstance().apply {
+                    set(Calendar.YEAR, txCal.get(Calendar.YEAR))
+                    set(Calendar.MONTH, txCal.get(Calendar.MONTH))
+                    set(Calendar.DAY_OF_MONTH, 1)
+                }
+                if (RecordsViewHelper.dayKeyOf(targetTx.dateMillis) != todayDayKey) {
+                    selectedPeriod = TimePeriodFilter.DAILY
+                }
+                selectedTransactionForDetail = targetTx
+            }
+        }
+    }
 
     BackHandler(enabled = isActive) {
         when {
@@ -288,29 +375,37 @@ fun TransactionsScreen(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
-            try {
-                val inputStream = context.contentResolver.openInputStream(uri)
-                if (inputStream != null) {
-                    val cursor = context.contentResolver.query(uri, null, null, null, null)
-                    val name = cursor?.use {
+            coroutineScope.launch(Dispatchers.IO) {
+                try {
+                    val name = context.contentResolver.query(uri, null, null, null, null)?.use {
                         if (it.moveToFirst()) {
                             val nameIdx = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                             if (nameIdx >= 0) it.getString(nameIdx) else "expenses.xlsx"
                         } else "expenses.xlsx"
                     } ?: "expenses.xlsx"
 
-                    val result = com.example.domain.ExcelDataService.parseImportFile(
-                        inputStream = inputStream,
-                        fileName = name,
-                        defaultCurrency = baseCurrency,
-                        existingAccounts = accounts
-                    )
-                    showImportDialog = false
-                    importParseResult = result
+                    val result = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        com.example.domain.ExcelDataService.parseImportFile(
+                            inputStream = stream,
+                            fileName = name,
+                            defaultCurrency = baseCurrency,
+                            existingAccounts = accounts
+                        )
+                    }
+                    withContext(Dispatchers.Main) {
+                        if (result != null) {
+                            showImportDialog = false
+                            importParseResult = result
+                        } else {
+                            Toast.makeText(context, "Unable to open selected file.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(context, "Error reading file: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                    }
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
-                Toast.makeText(context, "Error reading file: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -325,10 +420,6 @@ fun TransactionsScreen(
     val dayOfWeekFormat = remember { SimpleDateFormat("EEE", Locale.US) }
     val monthYearShortFormat = remember { SimpleDateFormat("MM.yyyy", Locale.US) }
     val customRangeShortFormat = remember { SimpleDateFormat("dd MMM", Locale.US) }
-
-    // Snackbar state for Swipe-to-Delete Undo
-    val snackbarHostState = remember { SnackbarHostState() }
-    val coroutineScope = rememberCoroutineScope()
 
     fun handleSwipeDelete(tx: TransactionEntity) {
         viewModel.deleteTransaction(tx)
@@ -364,31 +455,11 @@ fun TransactionsScreen(
     }
 
     // Date display titles for navigation
-    val dailyTitle = remember(currentDailyCal) {
-        SimpleDateFormat("EEEE, dd MMM yyyy", Locale.US).format(currentDailyCal.time)
+    val todayTitle = remember(todayAnchorMillis) {
+        "Today · " + SimpleDateFormat("EEE, dd MMM yyyy", Locale.US).format(Date(todayAnchorMillis))
     }
-    val weeklyTitle = remember(currentWeeklyCal) {
-        val start = (currentWeeklyCal.clone() as Calendar).apply {
-            firstDayOfWeek = Calendar.MONDAY
-            set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-        }
-        val end = (start.clone() as Calendar).apply {
-            add(Calendar.DAY_OF_YEAR, 6)
-        }
-        val startDay = SimpleDateFormat("EEE", Locale.US).format(start.time)
-        val endDay = SimpleDateFormat("EEE", Locale.US).format(end.time)
-        val formatDayMonth: (Calendar) -> String = { cal ->
-            val day = String.format(Locale.US, "%02d", cal.get(Calendar.DAY_OF_MONTH))
-            val rawMonth = SimpleDateFormat("MMM", Locale.US).format(cal.time)
-            val month = if (rawMonth.equals("Sep", ignoreCase = true)) "Sept" else rawMonth
-            "$day $month"
-        }
-        val yearDf = SimpleDateFormat("yyyy", Locale.US)
-        if (start.get(Calendar.YEAR) == end.get(Calendar.YEAR)) {
-            "$startDay, ${formatDayMonth(start)} – $endDay, ${formatDayMonth(end)} ${yearDf.format(end.time)}"
-        } else {
-            "$startDay, ${formatDayMonth(start)} ${yearDf.format(start.time)} – $endDay, ${formatDayMonth(end)} ${yearDf.format(end.time)}"
-        }
+    val dailyMonthTitle = remember(currentDailyMonthCal) {
+        SimpleDateFormat("MMMM yyyy", Locale.US).format(currentDailyMonthCal.time)
     }
     val calendarMonthTitle = remember(currentCalendarMonthCal) {
         SimpleDateFormat("MMMM yyyy", Locale.US).format(currentCalendarMonthCal.time)
@@ -398,63 +469,32 @@ fun TransactionsScreen(
     val filteredByTime = remember(
         transactions,
         selectedPeriod,
-        currentDailyCal,
-        currentWeeklyCal,
+        todayDayKey,
+        currentDailyMonthCal,
         currentMonthlyYear,
         currentCalendarMonthCal,
         customStartDateMillis,
         customEndDateMillis
     ) {
         val itemCal = Calendar.getInstance()
-        val weekStartMillis: Long
-        val weekEndMillis: Long
-        if (selectedPeriod == TimePeriodFilter.WEEKLY) {
-            val start = (currentWeeklyCal.clone() as Calendar).apply {
-                firstDayOfWeek = Calendar.MONDAY
-                set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-            val end = (start.clone() as Calendar).apply {
-                add(Calendar.DAY_OF_YEAR, 6)
-                set(Calendar.HOUR_OF_DAY, 23)
-                set(Calendar.MINUTE, 59)
-                set(Calendar.SECOND, 59)
-                set(Calendar.MILLISECOND, 999)
-            }
-            weekStartMillis = start.timeInMillis
-            weekEndMillis = end.timeInMillis
-        } else {
-            weekStartMillis = 0L
-            weekEndMillis = 0L
-        }
-        val targetDailyYear = currentDailyCal.get(Calendar.YEAR)
-        val targetDailyDay = currentDailyCal.get(Calendar.DAY_OF_YEAR)
+        val targetDailyYear = currentDailyMonthCal.get(Calendar.YEAR)
+        val targetDailyMonth = currentDailyMonthCal.get(Calendar.MONTH)
         val targetCalYear = currentCalendarMonthCal.get(Calendar.YEAR)
         val targetCalMonth = currentCalendarMonthCal.get(Calendar.MONTH)
 
-        transactions.filter { item ->
-            when (selectedPeriod) {
-                TimePeriodFilter.DAILY -> {
-                    itemCal.timeInMillis = item.dateMillis
-                    itemCal.get(Calendar.YEAR) == targetDailyYear && itemCal.get(Calendar.DAY_OF_YEAR) == targetDailyDay
-                }
-                TimePeriodFilter.WEEKLY -> {
-                    item.dateMillis in weekStartMillis..weekEndMillis
-                }
-                TimePeriodFilter.MONTHLY -> {
-                    itemCal.timeInMillis = item.dateMillis
-                    itemCal.get(Calendar.YEAR) == currentMonthlyYear
-                }
-                TimePeriodFilter.CALENDAR -> {
-                    itemCal.timeInMillis = item.dateMillis
-                    itemCal.get(Calendar.YEAR) == targetCalYear && itemCal.get(Calendar.MONTH) == targetCalMonth
-                }
-                TimePeriodFilter.CUSTOM -> {
-                    item.dateMillis in customStartDateMillis..customEndDateMillis
-                }
+        when (selectedPeriod) {
+            TimePeriodFilter.TODAY -> RecordsViewHelper.filterForToday(transactions, todayAnchorMillis)
+            TimePeriodFilter.DAILY -> RecordsViewHelper.filterForMonth(transactions, targetDailyYear, targetDailyMonth)
+            TimePeriodFilter.MONTHLY -> transactions.filter { item ->
+                itemCal.timeInMillis = item.dateMillis
+                itemCal.get(Calendar.YEAR) == currentMonthlyYear
+            }
+            TimePeriodFilter.CALENDAR -> transactions.filter { item ->
+                itemCal.timeInMillis = item.dateMillis
+                itemCal.get(Calendar.YEAR) == targetCalYear && itemCal.get(Calendar.MONTH) == targetCalMonth
+            }
+            TimePeriodFilter.CUSTOM -> transactions.filter { item ->
+                item.dateMillis in customStartDateMillis..customEndDateMillis
             }
         }
     }
@@ -492,28 +532,26 @@ fun TransactionsScreen(
         }
     }
 
-    // Summary calculations (without negative signs on expenses)
-    val totalIncome = remember(displayTransactions, baseCurrency) {
-        displayTransactions.filter { it.type.equals("INCOME", ignoreCase = true) }
-            .sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+    // Summary calculations (transfers listed, excluded from Income & Expenses)
+    val periodTotals = remember(displayTransactions, baseCurrency) {
+        RecordsViewHelper.computeTotals(displayTransactions, baseCurrency)
     }
-    val totalExpenses = remember(displayTransactions, baseCurrency) {
-        displayTransactions.filter { 
-            !it.type.equals("INCOME", ignoreCase = true) && 
-            !it.type.equals("TRANSFER", ignoreCase = true) && 
-            it.type !in listOf("INVESTMENT", "SAVINGS_TRANSFER", "GOAL_CONTRIBUTION") 
-        }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
-    }
-    val netTotal = totalIncome - totalExpenses
+    val totalIncome = periodTotals.income
+    val totalExpenses = periodTotals.expense
+    val netTotal = periodTotals.net
 
-    // Grouping by Date
-    val transactionsByDate = remember(displayTransactions) {
-        displayTransactions
-            .sortedByDescending { it.dateMillis }
-            .groupBy { tx ->
-                val cal = Calendar.getInstance().apply { timeInMillis = tx.dateMillis }
-                Triple(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
-            }
+    // Today's sorted entries (newest first)
+    val todaySortedEntries = remember(displayTransactions) {
+        displayTransactions.sortedByDescending { it.dateMillis }
+    }
+
+    // Weekly-grouped daily buckets for the Daily (whole-month) view
+    val dailyWeekSections = remember(displayTransactions, baseCurrency, selectedPeriod) {
+        if (selectedPeriod == TimePeriodFilter.DAILY || selectedPeriod == TimePeriodFilter.CUSTOM) {
+            RecordsViewHelper.buildDailyMonthSections(displayTransactions, baseCurrency)
+        } else {
+            emptyList()
+        }
     }
 
     val isAccountsTab = selectedTopTab == 3
@@ -551,7 +589,10 @@ fun TransactionsScreen(
                 AccountStatsScreen(
                     account = accountForStats,
                     viewModel = viewModel,
-                    onBack = { showAccountStatsPage = false },
+                    onBack = {
+                        showAccountStatsPage = false
+                        accountForStats = null
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -621,33 +662,67 @@ fun TransactionsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f).padding(end = 4.dp)) {
                         Text(
                             text = "Financial Records",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = if (isAccountsTab) Color.White else MaterialTheme.colorScheme.onBackground
+                            color = if (isAccountsTab) Color.White else MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = if (isAccountsTab) {
                                 "${accounts.size} Accounts • Balances & Asset Tracking"
                             } else "${displayTransactions.size} entries (${selectedPeriod.title})",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isAccountsTab) SlateGrey400 else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (isAccountsTab) SlateGrey400 else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // Show Planner & AI Advisory shortcuts when hidden from bottom bar (matching HomeScreen)
+                        if (!appearanceLayoutConfig.showPlannerTab) {
+                            IconButton(
+                                onClick = onNavigateToJournal,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("transactions_top_nav_journal")
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.EventNote,
+                                    contentDescription = "Planner",
+                                    tint = if (isAccountsTab) SlateGrey300 else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        if (!appearanceLayoutConfig.showAdvisoryTab) {
+                            IconButton(
+                                onClick = onNavigateToAdvisory,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("transactions_top_nav_advisory")
+                            ) {
+                                Icon(
+                                    Icons.Default.AutoAwesome,
+                                    contentDescription = "AI Advisory",
+                                    tint = if (isAccountsTab) SlateGrey300 else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
                         IconButton(
                             onClick = {
                                 isSearchActive = !isSearchActive
                                 if (!isSearchActive) searchQuery = ""
                             },
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(36.dp)
                                 .testTag("search_icon_button")
                         ) {
                             Icon(
@@ -660,7 +735,7 @@ fun TransactionsScreen(
                         IconButton(
                             onClick = { showImportDialog = true },
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(36.dp)
                                 .testTag("import_csv_button")
                         ) {
                             Icon(
@@ -670,24 +745,26 @@ fun TransactionsScreen(
                             )
                         }
 
-                        IconButton(
-                            onClick = onOpenHelp,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .testTag("top_help_button")
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.HelpOutline,
-                                contentDescription = "Help & User Guide",
-                                tint = if (isAccountsTab) MintAccent else MaterialTheme.colorScheme.primary
-                            )
+                        if (LocalAppMode.current == AppMode.LEARNER) {
+                            IconButton(
+                                onClick = onOpenHelp,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("top_help_button")
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.HelpOutline,
+                                    contentDescription = "Help & User Guide",
+                                    tint = if (isAccountsTab) MintAccent else MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
 
                         Box {
                             IconButton(
                                 onClick = { showHeaderOptionsMenu = true },
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(36.dp)
                                     .testTag("transactions_header_menu")
                             ) {
                                 Icon(
@@ -811,12 +888,12 @@ fun TransactionsScreen(
                             }
                             selectedDrilldownCategory = null
                         },
-                        modifier = Modifier.height(36.dp),
+                        modifier = Modifier.height(44.dp),
                         text = {
                             Text(
                                 "All Types",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 softWrap = false,
@@ -833,12 +910,12 @@ fun TransactionsScreen(
                             }
                             selectedDrilldownCategory = null
                         },
-                        modifier = Modifier.height(36.dp),
+                        modifier = Modifier.height(44.dp),
                         text = {
                             Text(
                                 "Income",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 softWrap = false,
@@ -855,12 +932,12 @@ fun TransactionsScreen(
                             }
                             selectedDrilldownCategory = null
                         },
-                        modifier = Modifier.height(36.dp),
+                        modifier = Modifier.height(44.dp),
                         text = {
                             Text(
                                 "Expenses",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 softWrap = false,
@@ -877,12 +954,12 @@ fun TransactionsScreen(
                             }
                             selectedDrilldownCategory = null
                         },
-                        modifier = Modifier.height(36.dp),
+                        modifier = Modifier.height(44.dp),
                         text = {
                             Text(
                                 "Accounts",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 softWrap = false,
@@ -895,7 +972,7 @@ fun TransactionsScreen(
                 // Timeline filters & summary shown only for transaction tabs (All Types, Income, Expenses)
                 // When Accounts is selected, these are completely removed as requested
                 if (!isAccountsTab) {
-                    // 4. Second Row — Timeline Filter (Daily | Weekly | Monthly | Calendar)
+                    // 4. Second Row — Timeline Filter (Today | Daily | Monthly | Calendar)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -906,8 +983,8 @@ fun TransactionsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         listOf(
+                            TimePeriodFilter.TODAY to "Today",
                             TimePeriodFilter.DAILY to "Daily",
-                            TimePeriodFilter.WEEKLY to "Weekly",
                             TimePeriodFilter.MONTHLY to "Monthly",
                             TimePeriodFilter.CALENDAR to "Calendar"
                         ).forEach { (period, title) ->
@@ -920,8 +997,13 @@ fun TransactionsScreen(
                                     .background(if (isSelected) ForestGreenPrimary else Color.Transparent)
                                     .clickable {
                                         selectedPeriod = period
-                                        isDateNavVisible = true
-                                        dateNavInteractionNonce++
+                                        if (period == TimePeriodFilter.TODAY) {
+                                            todayAnchorMillis = System.currentTimeMillis()
+                                            isDateNavVisible = false
+                                        } else {
+                                            isDateNavVisible = true
+                                            dateNavInteractionNonce++
+                                        }
                                     }
                                     .padding(vertical = 5.dp)
                                     .testTag("filter_period_${period.name.lowercase()}"),
@@ -937,17 +1019,141 @@ fun TransactionsScreen(
                         }
                     }
 
-                    // 5. Date Navigation Bar (< Date Title >) — hidden by default, auto-hides after inactivity
-                    AnimatedVisibility(
-                        visible = isDateNavVisible,
-                        enter = fadeIn(tween(180)) + expandVertically(tween(200)),
-                        exit = fadeOut(tween(160)) + shrinkVertically(tween(180))
-                    ) {
+                    // Active Custom Date Range Pill (always visible when CUSTOM is active)
+                    if (selectedPeriod == TimePeriodFilter.CUSTOM) {
+                        Surface(
+                            color = ForestGreenPrimary.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("custom_range_active_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showCustomDateDialog = true }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DateRange,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Custom: ${customRangeShortFormat.format(Date(customStartDateMillis))} – ${customRangeShortFormat.format(Date(customEndDateMillis))}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        selectedPeriod = TimePeriodFilter.TODAY
+                                        isDateNavVisible = false
+                                    },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Clear Custom Range",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. Date Navigation Bar (< Month/Year >)
+                    // Always visible in Daily (supports < / > arrows AND horizontal header swipe to switch months,
+                    // keeping row swipes strictly for Edit & Delete). Hidden in Today (shows compact today date banner).
+                    if (selectedPeriod == TimePeriodFilter.TODAY) {
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .testTag("today_date_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Today,
+                                        contentDescription = null,
+                                        tint = ForestGreenPrimary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = todayTitle,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = "Newest first",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = selectedPeriod == TimePeriodFilter.DAILY ||
+                            selectedPeriod == TimePeriodFilter.CUSTOM ||
+                            (isDateNavVisible && selectedPeriod != TimePeriodFilter.TODAY),
+                        enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                        exit = fadeOut(tween(160)) + shrinkVertically(tween(180))
+                    ) {
+                        var headerSwipeAccum by remember(selectedPeriod) { mutableFloatStateOf(0f) }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .pointerInput(selectedPeriod) {
+                                    if (selectedPeriod == TimePeriodFilter.DAILY ||
+                                        selectedPeriod == TimePeriodFilter.CALENDAR ||
+                                        selectedPeriod == TimePeriodFilter.MONTHLY
+                                    ) {
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { headerSwipeAccum = 0f },
+                                            onHorizontalDrag = { _, dragAmount ->
+                                                headerSwipeAccum += dragAmount
+                                            },
+                                            onDragEnd = {
+                                                if (headerSwipeAccum > 90f) {
+                                                    navigatePrev()
+                                                } else if (headerSwipeAccum < -90f) {
+                                                    navigateNext()
+                                                }
+                                                headerSwipeAccum = 0f
+                                            },
+                                            onDragCancel = { headerSwipeAccum = 0f }
+                                        )
+                                    }
+                                }
                                 .testTag("date_nav_bar")
                         ) {
                             Row(
@@ -971,41 +1177,27 @@ fun TransactionsScreen(
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
                                     modifier = Modifier
+                                        .weight(1f)
                                         .clickable {
                                             dateNavInteractionNonce++
                                             when (selectedPeriod) {
                                                 TimePeriodFilter.DAILY -> {
-                                                    val y = currentDailyCal.get(Calendar.YEAR)
-                                                    val m = currentDailyCal.get(Calendar.MONTH)
-                                                    val d = currentDailyCal.get(Calendar.DAY_OF_MONTH)
+                                                    val y = currentDailyMonthCal.get(Calendar.YEAR)
+                                                    val m = currentDailyMonthCal.get(Calendar.MONTH)
                                                     isDatePickerOpen = true
-                                                    DatePickerDialog(context, { _, py, pm, pd ->
-                                                        val newC = Calendar.getInstance().apply { set(py, pm, pd) }
-                                                        currentDailyCal = newC
-                                                        checkYearCrossing(py)
-                                                        dateNavInteractionNonce++
-                                                    }, y, m, d).apply {
-                                                        setOnDismissListener {
-                                                            isDatePickerOpen = false
-                                                            dateNavInteractionNonce++
-                                                        }
-                                                    }.show()
-                                                }
-                                                TimePeriodFilter.WEEKLY -> {
-                                                    val y = currentWeeklyCal.get(Calendar.YEAR)
-                                                    val m = currentWeeklyCal.get(Calendar.MONTH)
-                                                    val d = currentWeeklyCal.get(Calendar.DAY_OF_MONTH)
-                                                    isDatePickerOpen = true
-                                                    DatePickerDialog(context, { _, py, pm, pd ->
+                                                    DatePickerDialog(context, { _, py, pm, _ ->
                                                         val newC = Calendar.getInstance().apply {
-                                                            firstDayOfWeek = Calendar.MONDAY
-                                                            set(py, pm, pd)
+                                                            set(Calendar.YEAR, py)
+                                                            set(Calendar.MONTH, pm)
+                                                            set(Calendar.DAY_OF_MONTH, 1)
                                                         }
-                                                        currentWeeklyCal = newC
+                                                        currentDailyMonthCal = newC
+                                                        collapsedDailyDates = emptySet()
                                                         checkYearCrossing(py)
                                                         dateNavInteractionNonce++
-                                                    }, y, m, d).apply {
+                                                    }, y, m, 1).apply {
                                                         setOnDismissListener {
                                                             isDatePickerOpen = false
                                                             dateNavInteractionNonce++
@@ -1023,6 +1215,7 @@ fun TransactionsScreen(
                                                             set(Calendar.DAY_OF_MONTH, 1)
                                                         }
                                                         currentCalendarMonthCal = newC
+                                                        selectedCalendarDay = selectedCalendarDay.coerceAtMost(newC.getActualMaximum(Calendar.DAY_OF_MONTH))
                                                         checkYearCrossing(py)
                                                         dateNavInteractionNonce++
                                                     }, y, m, 1).apply {
@@ -1046,14 +1239,17 @@ fun TransactionsScreen(
                                                         }
                                                     }.show()
                                                 }
+                                                TimePeriodFilter.CUSTOM -> {
+                                                    showCustomDateDialog = true
+                                                }
                                                 else -> {}
                                             }
                                         }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        .padding(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
                                     val periodTitleText = when (selectedPeriod) {
-                                        TimePeriodFilter.DAILY -> dailyTitle
-                                        TimePeriodFilter.WEEKLY -> weeklyTitle
+                                        TimePeriodFilter.TODAY -> todayTitle
+                                        TimePeriodFilter.DAILY -> dailyMonthTitle
                                         TimePeriodFilter.MONTHLY -> "$currentMonthlyYear"
                                         TimePeriodFilter.CALENDAR -> calendarMonthTitle
                                         TimePeriodFilter.CUSTOM -> {
@@ -1064,9 +1260,12 @@ fun TransactionsScreen(
                                         text = periodTitleText,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(2.dp))
                                     Icon(
                                         imageVector = Icons.Default.ArrowDropDown,
                                         contentDescription = null,
@@ -1090,7 +1289,7 @@ fun TransactionsScreen(
                         }
                     }
 
-                    // 6. Clean 3-Column Summary Bar (Income | Expenses | Total) + Minimal Visual Breakdown Icon Pill
+                    // 6. Clean 3-Column Summary Bar (Income | Expenses | Net) + Visual Breakdown Icon Pill
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1112,10 +1311,11 @@ fun TransactionsScreen(
                                     Text("Income", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium, maxLines = 1)
                                     Text(
                                         text = "$currencySymbol${String.format(Locale.US, "%,.0f", totalIncome)}",
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = financeColors.income,
                                         maxLines = 1,
+                                        softWrap = false,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -1123,21 +1323,23 @@ fun TransactionsScreen(
                                     Text("Expenses", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium, maxLines = 1)
                                     Text(
                                         text = "$currencySymbol${String.format(Locale.US, "%,.0f", totalExpenses)}",
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = financeColors.expense,
                                         maxLines = 1,
+                                        softWrap = false,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                                    Text("Total", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    Text("Net", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium, maxLines = 1)
                                     Text(
                                         text = "$currencySymbol${String.format(Locale.US, "%,.0f", netTotal)}",
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = if (netTotal >= 0.0) MaterialTheme.colorScheme.onSurface else financeColors.expense,
                                         maxLines = 1,
+                                        softWrap = false,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -1181,25 +1383,6 @@ fun TransactionsScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .then(
-                        if (!isAccountsTab) {
-                            Modifier.pointerInput(selectedPeriod) {
-                                var localSwipeDistance = 0f
-                                detectHorizontalDragGestures(
-                                    onDragEnd = {
-                                        if (localSwipeDistance > 60f) {
-                                            navigatePrev()
-                                        } else if (localSwipeDistance < -60f) {
-                                            navigateNext()
-                                        }
-                                        localSwipeDistance = 0f
-                                    },
-                                    onDragCancel = { localSwipeDistance = 0f },
-                                    onHorizontalDrag = { _, dragAmount -> localSwipeDistance += dragAmount }
-                                )
-                            }
-                        } else Modifier
-                    )
             ) {
                 val contentModeKey = if (isAccountsTab) "ACCOUNTS" else "${selectedTopTab}_${selectedPeriod.name}"
                 AnimatedContent(
@@ -1231,13 +1414,13 @@ fun TransactionsScreen(
                             baseCurrency = baseCurrency,
                             currencySymbol = currencySymbol,
                             onSelectMonth = { monthIdx ->
-                                currentWeeklyCal = Calendar.getInstance().apply {
-                                    firstDayOfWeek = Calendar.MONDAY
+                                currentDailyMonthCal = Calendar.getInstance().apply {
                                     set(Calendar.YEAR, currentMonthlyYear)
                                     set(Calendar.MONTH, monthIdx)
                                     set(Calendar.DAY_OF_MONTH, 1)
                                 }
-                                selectedPeriod = TimePeriodFilter.WEEKLY
+                                collapsedDailyDates = emptySet()
+                                selectedPeriod = TimePeriodFilter.DAILY
                             }
                         )
                     }
@@ -1259,18 +1442,16 @@ fun TransactionsScreen(
                             onSwipeDelete = { handleSwipeDelete(it) }
                         )
                     }
-                    else -> {
-                        // Standard Daily / Weekly Transactions List
+                    selectedPeriod == TimePeriodFilter.TODAY -> {
+                        // Today view: strictly today's entries, newest first, empty state with "No entries today" + "Add entry"
                         LazyColumn(
                             state = transactionsListState,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .testTag("transactions_list"),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 88.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-
-                            // Active Category Filter Indicator
                             if (selectedDrilldownCategory != null) {
                                 item {
                                     Surface(
@@ -1299,7 +1480,111 @@ fun TransactionsScreen(
                                 }
                             }
 
-                            if (displayTransactions.isEmpty()) {
+                            if (todaySortedEntries.isEmpty()) {
+                                item {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(36.dp)
+                                            .testTag("today_empty_state"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Icon(
+                                                Icons.Default.Today,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(44.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(
+                                                text = "No entries today",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = "Record an income, expense, or transfer for today.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                textAlign = TextAlign.Center
+                                            )
+                                            Spacer(modifier = Modifier.height(14.dp))
+                                            Button(
+                                                onClick = {
+                                                    quickEntryPresetDateMillis = System.currentTimeMillis()
+                                                    showQuickEntryDialog = true
+                                                },
+                                                modifier = Modifier.testTag("today_add_entry_button")
+                                            ) {
+                                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Add entry", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                items(todaySortedEntries, key = { it.id }) { item ->
+                                    SwipeableTransactionRow(
+                                        item = item,
+                                        baseCurrency = baseCurrency,
+                                        currencySymbol = currencySymbol,
+                                        accountMap = accountMap,
+                                        onOpenDetail = { selectedTransactionForDetail = item },
+                                        onEdit = { transactionToEdit = item },
+                                        onSwipeDelete = { handleSwipeDelete(item) }
+                                    )
+                                }
+                            }
+
+                            item {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                GracedFooter()
+                            }
+                        }
+                    }
+                    else -> {
+                        // Daily (whole selected month) & Custom view:
+                        // Weekly total sub-headings + collapsible sticky day headers (newest day first)
+                        LazyColumn(
+                            state = transactionsListState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("transactions_list"),
+                            contentPadding = PaddingValues(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 88.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (selectedDrilldownCategory != null) {
+                                item {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Filtered by category: $selectedDrilldownCategory",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                            TextButton(onClick = { selectedDrilldownCategory = null }) {
+                                                Text("Clear Filter", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (dailyWeekSections.isEmpty()) {
                                 item {
                                     Box(
                                         modifier = Modifier
@@ -1316,18 +1601,14 @@ fun TransactionsScreen(
                                             )
                                             Spacer(modifier = Modifier.height(8.dp))
                                             Text(
-                                                text = "No transactions found matching this selection",
+                                                text = "No entries in $dailyMonthTitle",
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                             Spacer(modifier = Modifier.height(12.dp))
                                             OutlinedButton(
                                                 onClick = {
-                                                    quickEntryPresetDateMillis = if (selectedPeriod == TimePeriodFilter.DAILY) {
-                                                        currentDailyCal.timeInMillis
-                                                    } else {
-                                                        currentWeeklyCal.timeInMillis
-                                                    }
+                                                    quickEntryPresetDateMillis = currentDailyMonthCal.timeInMillis
                                                     showQuickEntryDialog = true
                                                 },
                                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
@@ -1335,122 +1616,207 @@ fun TransactionsScreen(
                                             ) {
                                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Add Transaction", fontSize = 12.sp)
+                                                Text("Add entry", fontSize = 12.sp)
                                             }
                                         }
                                     }
                                 }
                             } else {
-                                // Grouped by Date matching the Money Manager arrangement
-                                transactionsByDate.forEach { (_, dateGroupItems) ->
-                                    val firstItem = dateGroupItems.first()
-                                    val firstDate = Date(firstItem.dateMillis)
-                                    val dayNumberStr = dayNumberFormat.format(firstDate)
-                                    val dayOfWeekStr = dayOfWeekFormat.format(firstDate)
-                                    val monthYearStr = monthYearShortFormat.format(firstDate)
-
-                                    val dayIncome = dateGroupItems.filter { it.type.equals("INCOME", ignoreCase = true) }
-                                        .sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
-                                    val dayExpense = dateGroupItems.filter {
-                                        !it.type.equals("INCOME", ignoreCase = true) &&
-                                        !it.type.equals("TRANSFER", ignoreCase = true) &&
-                                        it.type !in listOf("INVESTMENT", "SAVINGS_TRANSFER", "GOAL_CONTRIBUTION")
-                                    }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
-
-                                    // Date Header Row
-                                    item(key = "header_${firstItem.dateMillis}_${dayNumberStr}") {
-                                        Row(
+                                dailyWeekSections.forEach { weekSection ->
+                                    // Small weekly summary heading inside Daily so removing Weekly tab loses zero info
+                                    item(key = "week_${weekSection.weekIndexInMonth}_${weekSection.label}") {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(top = 12.dp, bottom = 4.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                                .padding(top = 10.dp, bottom = 2.dp)
+                                                .testTag("daily_week_header_${weekSection.weekIndexInMonth}")
                                         ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
                                                 Text(
-                                                    text = dayNumberStr,
-                                                    fontSize = 20.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = MaterialTheme.colorScheme.onBackground
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Surface(
-                                                    shape = RoundedCornerShape(4.dp),
-                                                    color = when (dayOfWeekStr.lowercase(Locale.US)) {
-                                                        "sun" -> Color(0xFFDC2626)
-                                                        "sat" -> Color(0xFF2563EB)
-                                                        else -> SlateGrey700
-                                                    }
-                                                ) {
-                                                    Text(
-                                                        text = dayOfWeekStr,
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = PureWhite,
-                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = monthYearStr,
+                                                    text = weekSection.label,
                                                     fontSize = 11.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
                                                 )
-                                            }
-
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                if (dayIncome > 0) {
-                                                    Text(
-                                                        text = "$currencySymbol${String.format(Locale.US, "%,.0f", dayIncome)}/=",
-                                                        fontSize = 13.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = financeColors.income
-                                                    )
-                                                    Spacer(modifier = Modifier.width(12.dp))
-                                                }
-                                                if (dayExpense > 0 || dayIncome == 0.0) {
-                                                    Text(
-                                                        text = "$currencySymbol${String.format(Locale.US, "%,.0f", dayExpense)}/=",
-                                                        fontSize = 13.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = financeColors.expense
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                IconButton(
-                                                    onClick = {
-                                                        quickEntryPresetDateMillis = firstItem.dateMillis
-                                                        showQuickEntryDialog = true
-                                                    },
-                                                    modifier = Modifier.size(44.dp)
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.AddCircleOutline,
-                                                        contentDescription = "Add for date",
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(20.dp)
-                                                    )
+                                                    if (weekSection.income > 0.0) {
+                                                        Text(
+                                                            text = "+$currencySymbol${String.format(Locale.US, "%,.0f", weekSection.income)}",
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = financeColors.income,
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                    if (weekSection.expense > 0.0 || weekSection.income == 0.0) {
+                                                        Text(
+                                                            text = "-$currencySymbol${String.format(Locale.US, "%,.0f", weekSection.expense)}",
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = financeColors.expense,
+                                                            maxLines = 1
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
                                     }
 
-                                    // Transaction rows under this date - Swipeable (Right=Edit, Left=Delete+Undo)
-                                    items(dateGroupItems, key = { it.id }) { item ->
-                                        SwipeableTransactionRow(
-                                            item = item,
-                                            baseCurrency = baseCurrency,
-                                            currencySymbol = currencySymbol,
-                                            accountMap = accountMap,
-                                            onOpenDetail = { selectedTransactionForDetail = item },
-                                            onEdit = { transactionToEdit = item },
-                                            onSwipeDelete = { handleSwipeDelete(item) }
-                                        )
+                                    weekSection.days.forEach { dayBucket ->
+                                        val dateKey = dayBucket.dateKey
+                                        val isCollapsed = dateKey in collapsedDailyDates
+                                        val firstDate = Date(dayBucket.firstDateMillis)
+                                        val dayNumberStr = dayNumberFormat.format(firstDate)
+                                        val dayOfWeekStr = dayOfWeekFormat.format(firstDate)
+                                        val monthYearStr = monthYearShortFormat.format(firstDate)
+
+                                        // Collapsible Sticky Day Header
+                                        stickyHeader(key = "sticky_day_${dateKey.first}_${dateKey.second}_${dateKey.third}") {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.background,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        collapsedDailyDates = if (isCollapsed) {
+                                                            collapsedDailyDates - dateKey
+                                                        } else {
+                                                            collapsedDailyDates + dateKey
+                                                        }
+                                                    }
+                                                    .testTag("daily_sticky_header_${dateKey.first}_${dateKey.second}_${dateKey.third}")
+                                            ) {
+                                                Column {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(top = 8.dp, bottom = 6.dp),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = if (isCollapsed) Icons.Default.ChevronRight else Icons.Default.ExpandMore,
+                                                                contentDescription = if (isCollapsed) "Expand day" else "Collapse day",
+                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                            Spacer(modifier = Modifier.width(4.dp))
+                                                            Text(
+                                                                text = dayNumberStr,
+                                                                fontSize = 19.sp,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                color = MaterialTheme.colorScheme.onBackground,
+                                                                maxLines = 1,
+                                                                softWrap = false
+                                                            )
+                                                            Spacer(modifier = Modifier.width(6.dp))
+                                                            Surface(
+                                                                shape = RoundedCornerShape(4.dp),
+                                                                color = when (dayOfWeekStr.lowercase(Locale.US)) {
+                                                                    "sun" -> Color(0xFFDC2626)
+                                                                    "sat" -> Color(0xFF2563EB)
+                                                                    else -> SlateGrey700
+                                                                }
+                                                            ) {
+                                                                Text(
+                                                                    text = dayOfWeekStr,
+                                                                    fontSize = 10.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = PureWhite,
+                                                                    maxLines = 1,
+                                                                    softWrap = false,
+                                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                                )
+                                                            }
+                                                            Spacer(modifier = Modifier.width(6.dp))
+                                                            Text(
+                                                                text = "$monthYearStr (${dayBucket.entries.size})",
+                                                                fontSize = 11.sp,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            if (dayBucket.income > 0.0) {
+                                                                Text(
+                                                                    text = "$currencySymbol${String.format(Locale.US, "%,.0f", dayBucket.income)}/=",
+                                                                    fontSize = 12.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = financeColors.income,
+                                                                    maxLines = 1,
+                                                                    softWrap = false
+                                                                )
+                                                                Spacer(modifier = Modifier.width(8.dp))
+                                                            }
+                                                            if (dayBucket.expense > 0.0 || dayBucket.income == 0.0) {
+                                                                Text(
+                                                                    text = "$currencySymbol${String.format(Locale.US, "%,.0f", dayBucket.expense)}/=",
+                                                                    fontSize = 12.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = financeColors.expense,
+                                                                    maxLines = 1,
+                                                                    softWrap = false
+                                                                )
+                                                            }
+                                                            Spacer(modifier = Modifier.width(2.dp))
+                                                            IconButton(
+                                                                onClick = {
+                                                                    quickEntryPresetDateMillis = dayBucket.firstDateMillis
+                                                                    showQuickEntryDialog = true
+                                                                },
+                                                                modifier = Modifier.size(36.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.AddCircleOutline,
+                                                                    contentDescription = "Add for date",
+                                                                    tint = MaterialTheme.colorScheme.primary,
+                                                                    modifier = Modifier.size(19.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                                }
+                                            }
+                                        }
+
+                                        if (!isCollapsed) {
+                                            items(dayBucket.entries, key = { it.id }) { item ->
+                                                SwipeableTransactionRow(
+                                                    item = item,
+                                                    baseCurrency = baseCurrency,
+                                                    currencySymbol = currencySymbol,
+                                                    accountMap = accountMap,
+                                                    onOpenDetail = { selectedTransactionForDetail = item },
+                                                    onEdit = { transactionToEdit = item },
+                                                    onSwipeDelete = { handleSwipeDelete(item) }
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
 
-                            // #GRACED footer
                             item {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 GracedFooter()
@@ -1669,6 +2035,8 @@ fun TransactionsScreen(
                         customStartDateMillis = finalStart
                         customEndDateMillis = finalEnd
                         selectedPeriod = TimePeriodFilter.CUSTOM
+                        isDateNavVisible = true
+                        dateNavInteractionNonce++
                         showCustomDateDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -2189,8 +2557,6 @@ fun TransactionsScreen(
                     fromAccountId = if (type == "EXPENSE" || type == "TRANSFER") fromAccountId else null,
                     toAccountId = if (type == "INCOME") fromAccountId else if (type == "TRANSFER") toAccountId else null
                 )
-                showQuickEntryDialog = false
-                quickEntryPresetDateMillis = null
             },
             onDismiss = {
                 showQuickEntryDialog = false
@@ -2618,21 +2984,29 @@ fun SwipeableTransactionRow(
     onSwipeDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val latestOnEdit by rememberUpdatedState(onEdit)
+    val latestOnSwipeDelete by rememberUpdatedState(onSwipeDelete)
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { targetValue ->
             when (targetValue) {
                 SwipeToDismissBoxValue.EndToStart -> {
-                    onSwipeDelete()
-                    true
+                    latestOnSwipeDelete()
+                    false
                 }
                 SwipeToDismissBoxValue.StartToEnd -> {
-                    onEdit()
+                    latestOnEdit()
                     false
                 }
                 SwipeToDismissBoxValue.Settled -> false
             }
         }
     )
+
+    LaunchedEffect(item.id, dismissState.currentValue) {
+        if (dismissState.currentValue != SwipeToDismissBoxValue.Settled) {
+            dismissState.snapTo(SwipeToDismissBoxValue.Settled)
+        }
+    }
 
     SwipeToDismissBox(
         state = dismissState,
@@ -2749,15 +3123,15 @@ fun TransactionRowItem(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(58.dp)
+            .heightIn(min = 58.dp)
             .clickable { onOpenDetail() }
             .testTag("transaction_item_${item.id}"),
         color = Color.Transparent
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 4.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val itemColor = ChartColorPalettes.getColorForTransaction(
@@ -2779,7 +3153,7 @@ fun TransactionRowItem(
 
             // Column 1: Category & Subcategory
             Column(
-                modifier = Modifier.width(110.dp),
+                modifier = Modifier.widthIn(min = 84.dp, max = 104.dp),
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
@@ -2880,13 +3254,17 @@ fun TransactionRowItem(
                         isTransfer -> financeColors.transfer
                         else -> financeColors.expense
                     },
-                    textAlign = TextAlign.End
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    softWrap = false
                 )
                 if (item.currency != baseCurrency) {
                     Text(
                         text = "(${CurrencyService.getSymbol(item.currency)}${String.format(Locale.US, "%,.0f", item.amount)})",
                         fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -2963,7 +3341,8 @@ fun MonthlyBreakdownList(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(monthsData, key = { it.monthIndex }) { item ->
@@ -2994,16 +3373,20 @@ fun MonthlyBreakdownList(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "$currencySymbol${String.format(Locale.US, "%,.0f", item.income)}/=",
-                                fontSize = 13.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = financeColors.income
+                                color = financeColors.income,
+                                maxLines = 1,
+                                softWrap = false
                             )
-                            Spacer(modifier = Modifier.width(14.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = "$currencySymbol${String.format(Locale.US, "%,.0f", item.expense)}/=",
-                                fontSize = 13.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = financeColors.expense
+                                color = financeColors.expense,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                         Spacer(modifier = Modifier.height(2.dp))
@@ -3011,7 +3394,9 @@ fun MonthlyBreakdownList(
                             text = "Net: $currencySymbol${String.format(Locale.US, "%,.0f", item.net)}/=",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (item.net >= 0) financeColors.positive else financeColors.expense
+                            color = if (item.net >= 0) financeColors.positive else financeColors.expense,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -3058,6 +3443,8 @@ fun CalendarViewContent(
 
     val emptyPrefixDays = firstDayOfWeek - 1
 
+    val safeSelectedDay = selectedDay.coerceIn(1, maxDays)
+
     val dayTxsMap = remember(monthTransactions, year, month) {
         val c = Calendar.getInstance()
         monthTransactions.groupBy { tx ->
@@ -3066,10 +3453,10 @@ fun CalendarViewContent(
         }
     }
 
-    val selectedDayTxs = dayTxsMap[selectedDay] ?: emptyList()
-    val selectedDayCal = remember(year, month, selectedDay) {
+    val selectedDayTxs = dayTxsMap[safeSelectedDay] ?: emptyList()
+    val selectedDayCal = remember(year, month, safeSelectedDay) {
         Calendar.getInstance().apply {
-            set(year, month, selectedDay, 12, 0, 0)
+            set(year, month, safeSelectedDay, 12, 0, 0)
         }
     }
     val selectedDayTitle = remember(selectedDayCal) {
@@ -3085,7 +3472,8 @@ fun CalendarViewContent(
     }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 14.dp, top = 6.dp, end = 14.dp, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Calendar Grid Surface
@@ -3134,7 +3522,7 @@ fun CalendarViewContent(
                                 val cellIdx = row * 7 + col
                                 val dayNum = cellIdx - emptyPrefixDays + 1
                                 if (dayNum in 1..maxDays) {
-                                    val isSelected = dayNum == selectedDay
+                                    val isSelected = dayNum == safeSelectedDay
                                     val hasTxs = dayTxsMap.containsKey(dayNum)
                                     val dayTxs = dayTxsMap[dayNum] ?: emptyList()
                                     val hasIncome = dayTxs.any { it.type.equals("INCOME", ignoreCase = true) }
@@ -3219,26 +3607,34 @@ fun CalendarViewContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
                         Text(
                             text = selectedDayTitle,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = PureWhite
+                            color = PureWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Row(modifier = Modifier.padding(top = 2.dp)) {
                             Text(
-                                text = "Income: $currencySymbol${String.format(Locale.US, "%,.0f", selectedDayIncome)}/=",
+                                text = "In: $currencySymbol${String.format(Locale.US, "%,.0f", selectedDayIncome)}/=",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = IncomeBlueDarkSurface
+                                color = IncomeBlueDarkSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Expense: $currencySymbol${String.format(Locale.US, "%,.0f", selectedDayExpense)}/=",
+                                text = "Out: $currencySymbol${String.format(Locale.US, "%,.0f", selectedDayExpense)}/=",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = ExpenseRedDarkSurface
+                                color = ExpenseRedDarkSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -3344,7 +3740,8 @@ fun AccountsPeriodTransactionsContent(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Quick button to open Net Worth & Stats
@@ -3410,7 +3807,12 @@ fun AccountsPeriodTransactionsContent(
                                 Box(
                                     modifier = Modifier
                                         .size(10.dp)
-                                        .background(Color(android.graphics.Color.parseColor(acc.colorHex.ifBlank { "#10B981" })), CircleShape)
+                                        .background(
+                                            runCatching {
+                                                Color(android.graphics.Color.parseColor(acc.colorHex.ifBlank { "#10B981" }))
+                                            }.getOrDefault(ForestGreenPrimary),
+                                            CircleShape
+                                        )
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(

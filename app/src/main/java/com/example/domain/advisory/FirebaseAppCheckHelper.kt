@@ -14,32 +14,38 @@ object FirebaseAppCheckHelper {
 
     @Volatile
     private var initialized = false
+    private val initLock = Any()
 
     fun ensureInitialized(context: Context): Boolean {
-        if (initialized) return isFirebaseAvailable(context)
-        return try {
-            if (FirebaseApp.getApps(context.applicationContext).isEmpty()) {
-                FirebaseApp.initializeApp(context.applicationContext)
+        val appCtx = context.applicationContext ?: context
+        if (initialized) return isFirebaseAvailable(appCtx)
+        return synchronized(initLock) {
+            if (initialized) return@synchronized isFirebaseAvailable(appCtx)
+            try {
+                if (FirebaseApp.getApps(appCtx).isEmpty()) {
+                    FirebaseApp.initializeApp(appCtx)
+                }
+                if (FirebaseApp.getApps(appCtx).isEmpty()) {
+                    return@synchronized false
+                }
+                val appCheck = FirebaseAppCheck.getInstance()
+                if (BuildConfig.DEBUG) {
+                    appCheck.installAppCheckProviderFactory(
+                        DebugAppCheckProviderFactory.getInstance()
+                    )
+                }
+                initialized = true
+                true
+            } catch (_: Throwable) {
+                false
             }
-            if (FirebaseApp.getApps(context.applicationContext).isEmpty()) {
-                return false
-            }
-            val appCheck = FirebaseAppCheck.getInstance()
-            if (BuildConfig.DEBUG) {
-                appCheck.installAppCheckProviderFactory(
-                    DebugAppCheckProviderFactory.getInstance()
-                )
-            }
-            initialized = true
-            true
-        } catch (_: Throwable) {
-            false
         }
     }
 
     fun isFirebaseAvailable(context: Context): Boolean {
+        val appCtx = context.applicationContext ?: context
         return try {
-            FirebaseApp.getApps(context.applicationContext).isNotEmpty()
+            FirebaseApp.getApps(appCtx).isNotEmpty()
         } catch (_: Throwable) {
             false
         }

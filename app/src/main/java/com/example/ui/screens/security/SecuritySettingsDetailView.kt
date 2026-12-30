@@ -1,5 +1,7 @@
 package com.example.ui.screens.security
 
+import android.content.Context
+import android.content.ContextWrapper
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.biometric.BiometricPrompt
@@ -39,22 +41,36 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.fragment.app.FragmentActivity
+import com.example.domain.CategoryRegistry
 import com.example.domain.security.AppLockManager
 import com.example.domain.security.AuthMethod
 import com.example.domain.security.BiometricStatus
 import com.example.domain.security.LockTimeoutOption
+import com.example.ui.FinanceViewModel
 import com.example.ui.components.GracedFooter
+import com.example.ui.screens.advisory.AdvisoryPrivacySettingsDialog
 import com.example.ui.theme.CrimsonExpense
 import com.example.ui.theme.ExpenseRedDarkSurface
+import com.example.ui.theme.LocalFinanceColors
 import com.example.ui.theme.PureWhite
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+/**
+ * Safely unwraps any ContextWrapper chain (e.g. themed/localized Context) to find the host FragmentActivity.
+ */
+tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (this) {
+    is FragmentActivity -> this
+    is ContextWrapper -> baseContext.findFragmentActivity()
+    else -> null
+}
 
 private enum class SensitiveSecurityAction {
     DISABLE_LOCK,
@@ -64,9 +80,14 @@ private enum class SensitiveSecurityAction {
 @Composable
 fun SecuritySettingsDetailView(
     activity: FragmentActivity?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    viewModel: FinanceViewModel? = null
 ) {
     val context = LocalContext.current
+    val resolvedActivity = activity ?: remember(context) { context.findFragmentActivity() }
+    val colorScheme = MaterialTheme.colorScheme
+    val financeColors = LocalFinanceColors.current
+
     val isAppLockEnabled by AppLockManager.isAppLockEnabledFlow.collectAsState()
     val authMethod by AppLockManager.currentAuthMethodFlow.collectAsState()
     val lockTimeout by AppLockManager.lockTimeoutFlow.collectAsState()
@@ -77,6 +98,7 @@ fun SecuritySettingsDetailView(
     var pendingVerificationAction by remember { mutableStateOf<SensitiveSecurityAction?>(null) }
     var showDisableConfirmDialog by remember { mutableStateOf(false) }
     var showTimeoutDropdown by remember { mutableStateOf(false) }
+    var showAiPrivacyDialog by remember { mutableStateOf(false) }
 
     val biometricStatus = remember(context) { AppLockManager.checkBiometricStatus(context) }
 
@@ -101,7 +123,7 @@ fun SecuritySettingsDetailView(
         val canUseBiometric = authMethod == AuthMethod.BIOMETRIC &&
                 biometricStatus == BiometricStatus.AVAILABLE
 
-        if (canUseBiometric && activity != null) {
+        if (canUseBiometric && resolvedActivity != null) {
             val title = if (action == SensitiveSecurityAction.DISABLE_LOCK) {
                 "Verify to Disable App Lock"
             } else {
@@ -113,7 +135,7 @@ fun SecuritySettingsDetailView(
                 "Confirm biometric credential before changing your PIN"
             }
             AppLockManager.authenticateWithBiometrics(
-                activity = activity,
+                activity = resolvedActivity,
                 title = title,
                 subtitle = subtitle,
                 negativeButtonText = "Use PIN",
@@ -184,14 +206,14 @@ fun SecuritySettingsDetailView(
                 Text(
                     text = "Disable App Lock?",
                     fontWeight = FontWeight.Bold,
-                    color = PureWhite
+                    color = colorScheme.onSurface
                 )
             },
             text = {
                 Text(
                     text = "Your financial information will no longer require authentication when opening GFinance. You will be asked to verify your current PIN or biometrics to continue.",
                     fontSize = 13.5.sp,
-                    color = Color(0xFFCBD5E1)
+                    color = colorScheme.onSurfaceVariant
                 )
             },
             confirmButton = {
@@ -210,18 +232,45 @@ fun SecuritySettingsDetailView(
             },
             dismissButton = {
                 TextButton(onClick = { showDisableConfirmDialog = false }) {
-                    Text("Cancel", color = Color(0xFF88A2B8))
+                    Text("Cancel", color = colorScheme.onSurfaceVariant)
                 }
             },
-            containerColor = Color(0xFF0C1D2E),
+            containerColor = colorScheme.surface,
             shape = RoundedCornerShape(16.dp)
+        )
+    }
+
+    // Optional AI Advisory Privacy & Cloud Consent Dialog (when FinanceViewModel is attached)
+    if (showAiPrivacyDialog && viewModel != null) {
+        val advisorySettings by viewModel.advisorySettings.collectAsState()
+        val accounts by viewModel.accounts.collectAsState()
+        val customCategories by viewModel.customCategories.collectAsState()
+        val transactions by viewModel.transactions.collectAsState()
+        val allCategoryNames = remember(customCategories, transactions) {
+            (CategoryRegistry.expenseCategories.keys +
+                CategoryRegistry.incomeCategories.keys +
+                customCategories.map { it.name } +
+                transactions.map { it.category })
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .sorted()
+        }
+        AdvisoryPrivacySettingsDialog(
+            settings = advisorySettings,
+            accounts = accounts,
+            allCategoryNames = allCategoryNames,
+            onUpdateSettings = { viewModel.updateAdvisorySettings(it) },
+            onDeleteMemory = { viewModel.deleteAdvisorMemory(it) },
+            onDeleteAllChats = { viewModel.deleteAllAdvisoryChats() },
+            onDismiss = { showAiPrivacyDialog = false }
         )
     }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF04101A))
+            .background(colorScheme.background)
             .padding(16.dp)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -232,10 +281,10 @@ fun SecuritySettingsDetailView(
                 .fillMaxWidth()
                 .testTag("app_lock_status_card"),
             shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF071B2B)),
+            colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
             border = BorderStroke(
                 1.2.dp,
-                if (isAppLockEnabled) Color(0xFF00E599).copy(alpha = 0.8f) else Color(0xFF1B384F)
+                if (isAppLockEnabled) financeColors.positive.copy(alpha = 0.75f) else financeColors.cardBorder
             )
         ) {
             Column(
@@ -250,35 +299,42 @@ fun SecuritySettingsDetailView(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = if (isAppLockEnabled) Color(0xFF042F28) else Color(0xFF132534),
+                            color = if (isAppLockEnabled) financeColors.positiveContainer else colorScheme.surfaceVariant,
                             modifier = Modifier.size(38.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = if (isAppLockEnabled) Icons.Default.Lock else Icons.Default.LockOpen,
                                     contentDescription = null,
-                                    tint = if (isAppLockEnabled) Color(0xFF00E599) else Color(0xFF88A2B8),
+                                    tint = if (isAppLockEnabled) financeColors.positive else colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
 
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "App Lock",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = PureWhite
+                                color = colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Protect your financial information",
                                 fontSize = 12.sp,
-                                color = Color(0xFF88A2B8)
+                                color = colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -286,35 +342,39 @@ fun SecuritySettingsDetailView(
                     // Status Badge
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = if (isAppLockEnabled) Color(0xFF042F28) else Color(0xFF1A2733),
+                        color = if (isAppLockEnabled) financeColors.positiveContainer else colorScheme.surfaceVariant,
                         border = BorderStroke(
                             1.dp,
-                            if (isAppLockEnabled) Color(0xFF00E599).copy(alpha = 0.5f) else Color(0xFF2A4254)
+                            if (isAppLockEnabled) financeColors.positive.copy(alpha = 0.5f) else financeColors.cardBorder
                         )
                     ) {
                         Text(
                             text = if (isAppLockEnabled) "ENABLED" else "DISABLED",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isAppLockEnabled) Color(0xFF00E599) else Color(0xFF88A2B8),
+                            color = if (isAppLockEnabled) financeColors.positive else colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
 
-                HorizontalDivider(color = Color(0xFF132D42), thickness = 0.8.dp)
+                HorizontalDivider(color = financeColors.cardBorder, thickness = 0.8.dp)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
                         Text(
                             text = "PRIMARY METHOD",
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF88A2B8),
+                            color = colorScheme.onSurfaceVariant,
                             letterSpacing = 0.5.sp
                         )
                         Spacer(modifier = Modifier.height(2.dp))
@@ -322,7 +382,9 @@ fun SecuritySettingsDetailView(
                             text = if (!isAppLockEnabled) "Not configured" else authMethod.title,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = PureWhite
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -331,8 +393,8 @@ fun SecuritySettingsDetailView(
                             onClick = { AppLockManager.lockNow() },
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF132B40),
-                                contentColor = PureWhite
+                                containerColor = colorScheme.secondaryContainer,
+                                contentColor = colorScheme.onSecondaryContainer
                             ),
                             modifier = Modifier.height(36.dp)
                         ) {
@@ -352,8 +414,8 @@ fun SecuritySettingsDetailView(
                             },
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF00E599),
-                                contentColor = Color(0xFF07121B)
+                                containerColor = colorScheme.primary,
+                                contentColor = colorScheme.onPrimary
                             ),
                             modifier = Modifier.height(36.dp)
                         ) {
@@ -369,7 +431,7 @@ fun SecuritySettingsDetailView(
             text = "AUTHENTICATION METHOD",
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
-            color = Color(0xFF88A2B8),
+            color = colorScheme.onSurfaceVariant,
             letterSpacing = 0.8.sp
         )
 
@@ -385,9 +447,9 @@ fun SecuritySettingsDetailView(
                             pinSetupPurpose = "SETUP"
                             showPinSetupDialog = true
                         } else {
-                            if (activity != null) {
+                            if (resolvedActivity != null) {
                                 AppLockManager.authenticateWithBiometrics(
-                                    activity = activity,
+                                    activity = resolvedActivity,
                                     title = "Enable Biometric Access",
                                     subtitle = "Confirm fingerprint or biometric credential",
                                     onSuccess = {
@@ -417,13 +479,13 @@ fun SecuritySettingsDetailView(
                 }
                 .testTag("auth_method_biometric"),
             shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF0C1D2E)),
+            colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
             border = BorderStroke(
                 1.dp,
                 if (authMethod == AuthMethod.BIOMETRIC && isAppLockEnabled) {
-                    Color(0xFF00E599).copy(alpha = 0.6f)
+                    colorScheme.primary.copy(alpha = 0.7f)
                 } else {
-                    Color(0xFF1B384F)
+                    financeColors.cardBorder
                 }
             )
         ) {
@@ -443,8 +505,8 @@ fun SecuritySettingsDetailView(
                         selected = authMethod == AuthMethod.BIOMETRIC && isAppLockEnabled,
                         onClick = null,
                         colors = RadioButtonDefaults.colors(
-                            selectedColor = Color(0xFF00E599),
-                            unselectedColor = Color(0xFF88A2B8)
+                            selectedColor = colorScheme.primary,
+                            unselectedColor = colorScheme.onSurfaceVariant
                         )
                     )
 
@@ -456,14 +518,14 @@ fun SecuritySettingsDetailView(
                             Icon(
                                 imageVector = Icons.Default.Fingerprint,
                                 contentDescription = null,
-                                tint = if (isBioAvailable) Color(0xFF00E599) else Color(0xFF88A2B8),
+                                tint = if (isBioAvailable) colorScheme.primary else colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = "Biometric",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isBioAvailable) PureWhite else Color(0xFF88A2B8)
+                                color = if (isBioAvailable) colorScheme.onSurface else colorScheme.onSurfaceVariant
                             )
                         }
                         Spacer(modifier = Modifier.height(2.dp))
@@ -475,9 +537,9 @@ fun SecuritySettingsDetailView(
                             },
                             fontSize = 12.sp,
                             color = if (biometricStatus == BiometricStatus.NOT_SUPPORTED) {
-                                ExpenseRedDarkSurface
+                                financeColors.expense
                             } else {
-                                Color(0xFF88A2B8)
+                                colorScheme.onSurfaceVariant
                             }
                         )
                     }
@@ -501,13 +563,13 @@ fun SecuritySettingsDetailView(
                 }
                 .testTag("auth_method_pin"),
             shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF0C1D2E)),
+            colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
             border = BorderStroke(
                 1.dp,
                 if (authMethod == AuthMethod.PIN && isAppLockEnabled) {
-                    Color(0xFF00E599).copy(alpha = 0.6f)
+                    colorScheme.primary.copy(alpha = 0.7f)
                 } else {
-                    Color(0xFF1B384F)
+                    financeColors.cardBorder
                 }
             )
         ) {
@@ -527,8 +589,8 @@ fun SecuritySettingsDetailView(
                         selected = authMethod == AuthMethod.PIN && isAppLockEnabled,
                         onClick = null,
                         colors = RadioButtonDefaults.colors(
-                            selectedColor = Color(0xFF00E599),
-                            unselectedColor = Color(0xFF88A2B8)
+                            selectedColor = colorScheme.primary,
+                            unselectedColor = colorScheme.onSurfaceVariant
                         )
                     )
 
@@ -540,21 +602,21 @@ fun SecuritySettingsDetailView(
                             Icon(
                                 imageVector = Icons.Default.Pin,
                                 contentDescription = null,
-                                tint = Color(0xFF00E599),
+                                tint = colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = "PIN Code",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = PureWhite
+                                color = colorScheme.onSurface
                             )
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "Use a personal 4–6 digit PIN to unlock GFinance",
                             fontSize = 12.sp,
-                            color = Color(0xFF88A2B8)
+                            color = colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -566,15 +628,15 @@ fun SecuritySettingsDetailView(
             text = "LOCK TIMING & PRIVACY",
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
-            color = Color(0xFF88A2B8),
+            color = colorScheme.onSurfaceVariant,
             letterSpacing = 0.8.sp
         )
 
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF0C1D2E)),
-            border = BorderStroke(1.dp, Color(0xFF1B384F))
+            colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+            border = BorderStroke(1.dp, financeColors.cardBorder)
         ) {
             Column(
                 modifier = Modifier
@@ -589,45 +651,52 @@ fun SecuritySettingsDetailView(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Timer,
                             contentDescription = null,
-                            tint = Color(0xFF00E599),
+                            tint = colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = "Lock Automatically",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = PureWhite
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     Box {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFF132B40),
-                            border = BorderStroke(1.dp, Color(0xFF1E4364)),
+                            color = colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, financeColors.cardBorder),
                             modifier = Modifier.clickable { showTimeoutDropdown = true }
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     text = lockTimeout.label,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF00E599)
+                                    color = colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Icon(
                                     imageVector = Icons.Default.ArrowDropDown,
                                     contentDescription = null,
-                                    tint = Color(0xFF00E599),
+                                    tint = colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -635,8 +704,7 @@ fun SecuritySettingsDetailView(
 
                         DropdownMenu(
                             expanded = showTimeoutDropdown,
-                            onDismissRequest = { showTimeoutDropdown = false },
-                            containerColor = Color(0xFF0C1D2E)
+                            onDismissRequest = { showTimeoutDropdown = false }
                         ) {
                             LockTimeoutOption.values().forEach { option ->
                                 DropdownMenuItem(
@@ -644,7 +712,7 @@ fun SecuritySettingsDetailView(
                                         Text(
                                             text = option.label,
                                             fontWeight = if (option == lockTimeout) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (option == lockTimeout) Color(0xFF00E599) else PureWhite
+                                            color = if (option == lockTimeout) colorScheme.primary else colorScheme.onSurface
                                         )
                                     },
                                     onClick = {
@@ -658,7 +726,7 @@ fun SecuritySettingsDetailView(
                     }
                 }
 
-                HorizontalDivider(color = Color(0xFF132D42), thickness = 0.8.dp)
+                HorizontalDivider(color = financeColors.cardBorder, thickness = 0.8.dp)
 
                 // Privacy Screen Toggle (FLAG_SECURE)
                 Row(
@@ -671,12 +739,14 @@ fun SecuritySettingsDetailView(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.VisibilityOff,
                             contentDescription = null,
-                            tint = Color(0xFF00E599),
+                            tint = colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                         Column {
@@ -684,12 +754,12 @@ fun SecuritySettingsDetailView(
                                 text = "Privacy Screen",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = PureWhite
+                                color = colorScheme.onSurface
                             )
                             Text(
                                 text = "Block Screenshots & Hide in Recents",
                                 fontSize = 11.5.sp,
-                                color = Color(0xFF88A2B8)
+                                color = colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -698,7 +768,7 @@ fun SecuritySettingsDetailView(
                         checked = isPrivacyScreenEnabled,
                         onCheckedChange = { enabled ->
                             AppLockManager.setPrivacyScreenEnabled(enabled)
-                            activity?.window?.let { win ->
+                            resolvedActivity?.window?.let { win ->
                                 if (enabled) {
                                     win.setFlags(
                                         WindowManager.LayoutParams.FLAG_SECURE,
@@ -714,14 +784,94 @@ fun SecuritySettingsDetailView(
                                 Toast.LENGTH_SHORT
                             ).show()
                         },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color(0xFF07121B),
-                            checkedTrackColor = Color(0xFF00E599),
-                            uncheckedThumbColor = Color(0xFF88A2B8),
-                            uncheckedTrackColor = Color(0xFF132B40),
-                            uncheckedBorderColor = Color(0xFF224460)
-                        ),
                         modifier = Modifier.testTag("privacy_screen_switch")
+                    )
+                }
+            }
+        }
+
+        // ================= 3B. AI ADVISORY PRIVACY & CLOUD CONSENT =================
+        Text(
+            text = "AI PRIVACY & DATA CONTROLS",
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = colorScheme.onSurfaceVariant,
+            letterSpacing = 0.8.sp
+        )
+
+        val aiConsentSummary = if (viewModel != null) {
+            val advSettings by viewModel.advisorySettings.collectAsState()
+            when {
+                !advSettings.aiEnabled -> "AI Advisory disabled"
+                advSettings.hasConsentedToCloudAi -> "Cloud Gemini enabled • ${advSettings.excludedAccountIds.size} excluded accounts"
+                else -> "On-Device only • No data sent to cloud AI"
+            }
+        } else {
+            "Manage Gemini AI consent, excluded accounts & chat history"
+        }
+
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(enabled = viewModel != null) { showAiPrivacyDialog = true }
+                .testTag("security_ai_privacy_card"),
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+            border = BorderStroke(1.dp, financeColors.cardBorder)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colorScheme.primaryContainer,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.VerifiedUser,
+                                contentDescription = null,
+                                tint = colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "AI Advisory Privacy & Cloud Consent",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = aiConsentSummary,
+                            fontSize = 11.5.sp,
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (viewModel != null) {
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = "Open AI Privacy Settings",
+                        tint = colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -733,15 +883,15 @@ fun SecuritySettingsDetailView(
                 text = "SECURITY ACTIONS",
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF88A2B8),
+                color = colorScheme.onSurfaceVariant,
                 letterSpacing = 0.8.sp
             )
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF0C1D2E)),
-                border = BorderStroke(1.dp, Color(0xFF1B384F))
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+                border = BorderStroke(1.dp, financeColors.cardBorder)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     // Action 1: Change PIN (requires verifying current PIN/biometric first!)
@@ -757,32 +907,33 @@ fun SecuritySettingsDetailView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Password,
                                 contentDescription = null,
-                                tint = Color(0xFF00E599),
+                                tint = colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = "Change PIN Code",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = PureWhite
+                                color = colorScheme.onSurface
                             )
                         }
 
                         Icon(
                             imageVector = Icons.Default.ChevronRight,
                             contentDescription = null,
-                            tint = Color(0xFF88A2B8),
+                            tint = colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
                     }
 
-                    HorizontalDivider(color = Color(0xFF132D42), thickness = 0.8.dp)
+                    HorizontalDivider(color = financeColors.cardBorder, thickness = 0.8.dp)
 
                     // Action 2: Disable App Lock (requires confirmation + verifying current PIN/biometric!)
                     Row(
@@ -795,27 +946,28 @@ fun SecuritySettingsDetailView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.LockOpen,
                                 contentDescription = null,
-                                tint = ExpenseRedDarkSurface,
+                                tint = financeColors.expense,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = "Disable App Lock",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = ExpenseRedDarkSurface
+                                color = financeColors.expense
                             )
                         }
 
                         Icon(
                             imageVector = Icons.Default.ChevronRight,
                             contentDescription = null,
-                            tint = ExpenseRedDarkSurface.copy(alpha = 0.8f),
+                            tint = financeColors.expense.copy(alpha = 0.8f),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -824,7 +976,7 @@ fun SecuritySettingsDetailView(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        GracedFooter(isDarkBackground = true)
+        GracedFooter(isDarkBackground = financeColors.isDark)
     }
 }
 
@@ -840,6 +992,7 @@ private fun VerifyCurrentPinDialog(
 
     var enteredPin by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isVerifying by remember { mutableStateOf(false) }
     val targetLength = remember { AppLockManager.getConfiguredPinLength() }
     val hasExplicitLength = remember { AppLockManager.hasExplicitPinLength() }
     val shakeOffset = remember { Animatable(0f) }
@@ -855,6 +1008,7 @@ private fun VerifyCurrentPinDialog(
     }
 
     fun attemptVerify(pin: String) {
+        if (isVerifying) return
         if (AppLockManager.isLockoutActive()) {
             val secs = AppLockManager.getRemainingLockoutSeconds()
             errorMessage = "Temporarily locked. Wait $secs seconds."
@@ -862,28 +1016,36 @@ private fun VerifyCurrentPinDialog(
             triggerErrorShake()
             return
         }
-        if (AppLockManager.verifyPin(pin)) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onVerified()
-        } else {
-            triggerErrorShake()
-            enteredPin = ""
-            errorMessage = if (AppLockManager.isLockoutActive()) {
-                "Too many failed attempts. Wait ${AppLockManager.getRemainingLockoutSeconds()}s."
-            } else {
-                "Incorrect PIN. Please try again."
+        isVerifying = true
+        coroutineScope.launch {
+            try {
+                if (AppLockManager.verifyPinAsync(pin)) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onVerified()
+                } else {
+                    triggerErrorShake()
+                    enteredPin = ""
+                    errorMessage = if (AppLockManager.isLockoutActive()) {
+                        "Too many failed attempts. Wait ${AppLockManager.getRemainingLockoutSeconds()}s."
+                    } else {
+                        "Incorrect PIN. Please try again."
+                    }
+                }
+            } finally {
+                isVerifying = false
             }
         }
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isVerifying) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.65f))
+                .systemBarsPadding()
                 .clickable(enabled = false) {},
             contentAlignment = Alignment.Center
         ) {
@@ -899,6 +1061,7 @@ private fun VerifyCurrentPinDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1028,7 +1191,7 @@ private fun VerifyCurrentPinDialog(
                                             .weight(1f)
                                             .height(48.dp)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .clickable {
+                                            .clickable(enabled = !isVerifying) {
                                                 when (key) {
                                                     "C" -> {
                                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1106,7 +1269,7 @@ private fun VerifyCurrentPinDialog(
                         if (!hasExplicitLength) {
                             Button(
                                 onClick = { attemptVerify(enteredPin) },
-                                enabled = enteredPin.length >= 4,
+                                enabled = !isVerifying && enteredPin.length >= 4,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(42.dp),

@@ -6,6 +6,7 @@ import com.example.domain.backup.BackupEngine
 import com.example.domain.backup.BackupValidationResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 
 /**
  * Result of exporting a backup to a custom SAF Uri.
@@ -54,7 +55,15 @@ class CustomFileExporter(
                 return@withContext CustomExportResult.Failure("Cannot export an empty backup package.")
             }
 
+            val validation = BackupEngine.validateBackupJson(backupPackageString)
+            if (!validation.isValid) {
+                return@withContext CustomExportResult.Failure(
+                    validation.errorMessage ?: "Backup package failed pre-export validation."
+                )
+            }
+
             val bytes = backupPackageString.toByteArray(Charsets.UTF_8)
+            val expectedSha256 = MessageDigest.getInstance("SHA-256").digest(bytes)
             var bytesWritten = 0L
 
             // Open stream via ContentResolver in write-truncate mode
@@ -70,20 +79,26 @@ class CustomFileExporter(
                 return@withContext CustomExportResult.Failure("Failed to write data: zero bytes were written.")
             }
 
-            // Verify written file by reading back through ContentResolver
-            val verification = try {
+            // Verify written file via streaming SHA-256 & byte-count read-back (no full-file String reload)
+            val readBackVerified = try {
                 contentResolver.openInputStream(destinationUri)?.use { inputStream ->
-                    val readBack = inputStream.bufferedReader(Charsets.UTF_8).readText()
-                    BackupEngine.validateBackupJson(readBack)
-                }
-            } catch (e: Exception) {
-                null
+                    val md = MessageDigest.getInstance("SHA-256")
+                    val buffer = ByteArray(16 * 1024)
+                    var totalRead = 0L
+                    var read: Int
+                    while (inputStream.read(buffer).also { read = it } != -1) {
+                        md.update(buffer, 0, read)
+                        totalRead += read
+                    }
+                    totalRead == bytesWritten && MessageDigest.isEqual(expectedSha256, md.digest())
+                } ?: false
+            } catch (_: Exception) {
+                false
             }
 
-            if (verification == null || !verification.isValid) {
+            if (!readBackVerified) {
                 return@withContext CustomExportResult.Failure(
-                    verification?.errorMessage
-                        ?: "Integrity check failed: written backup file could not be read back or verified."
+                    "Integrity check failed: written backup file could not be read back or matched SHA-256 checksum."
                 )
             }
 
@@ -93,7 +108,7 @@ class CustomFileExporter(
                 uri = destinationUri,
                 fileName = displayName,
                 bytesWritten = bytesWritten,
-                validation = verification
+                validation = validation
             )
         } catch (e: SecurityException) {
             CustomExportResult.Failure(

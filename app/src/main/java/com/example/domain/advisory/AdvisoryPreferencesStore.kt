@@ -21,6 +21,11 @@ class AdvisoryPreferencesStore(context: Context) {
         private const val KEY_CONVERSATIONS = "conversations_json"
         private const val KEY_REQ_DAY = "rate_limit_day"
         private const val KEY_REQ_COUNT = "rate_limit_count"
+        private const val MAX_REMEMBERED_PREFERENCES = 50
+        private const val MAX_PREFERENCE_SUMMARY_CHARS = 200
+        private const val MAX_EVIDENCE_TX_IDS = 100
+        private const val MAX_MESSAGE_TEXT_CHARS = 4000
+        private const val MAX_COACHING_TIP_CHARS = 500
     }
 
     fun loadSettings(): AdvisoryConsentAndSettings {
@@ -42,7 +47,7 @@ class AdvisoryPreferencesStore(context: Context) {
             o.optJSONArray("rememberedPreferences")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val m = arr.optJSONObject(i) ?: continue
-                    val summary = m.optString("summary")
+                    val summary = m.optString("summary").trim().take(MAX_PREFERENCE_SUMMARY_CHARS)
                     if (summary.isNotBlank()) {
                         memories.add(
                             AdvisorMemoryItem(
@@ -54,6 +59,7 @@ class AdvisoryPreferencesStore(context: Context) {
                     }
                 }
             }
+            val cappedMemories = memories.takeLast(MAX_REMEMBERED_PREFERENCES)
 
             AdvisoryConsentAndSettings(
                 hasConsentedToCloudAi = o.optBoolean("hasConsentedToCloudAi", false),
@@ -72,7 +78,7 @@ class AdvisoryPreferencesStore(context: Context) {
                 deepReviewModelName = o.optString("deepReviewModelName", "gemini-2.5-pro").ifBlank { "gemini-2.5-pro" },
                 userRegion = o.optString("userRegion", ""),
                 dailyRequestLimit = o.optInt("dailyRequestLimit", 60).coerceIn(5, 500),
-                rememberedPreferences = memories
+                rememberedPreferences = cappedMemories
             )
         } catch (_: Exception) {
             AdvisoryConsentAndSettings()
@@ -96,13 +102,16 @@ class AdvisoryPreferencesStore(context: Context) {
             put("userRegion", settings.userRegion)
             put("dailyRequestLimit", settings.dailyRequestLimit)
             val memArr = JSONArray()
-            settings.rememberedPreferences.forEach { m ->
-                memArr.put(JSONObject().apply {
-                    put("id", m.id)
-                    put("summary", m.summary)
-                    put("createdAtMillis", m.createdAtMillis)
-                })
-            }
+            settings.rememberedPreferences
+                .filter { it.summary.isNotBlank() }
+                .takeLast(MAX_REMEMBERED_PREFERENCES)
+                .forEach { m ->
+                    memArr.put(JSONObject().apply {
+                        put("id", m.id)
+                        put("summary", m.summary.trim().take(MAX_PREFERENCE_SUMMARY_CHARS))
+                        put("createdAtMillis", m.createdAtMillis)
+                    })
+                }
             put("rememberedPreferences", memArr)
         }
         prefs.edit().putString(KEY_SETTINGS, obj.toString()).apply()
@@ -139,7 +148,8 @@ class AdvisoryPreferencesStore(context: Context) {
                         val evidence = if (evObj != null) {
                             val ids = mutableListOf<Long>()
                             evObj.optJSONArray("transactionIds")?.let { a ->
-                                for (k in 0 until a.length()) ids.add(a.optLong(k))
+                                val limit = minOf(a.length(), MAX_EVIDENCE_TX_IDS)
+                                for (k in 0 until limit) ids.add(a.optLong(k))
                             }
                             EvidenceSummary(
                                 periodLabel = evObj.optString("periodLabel", ""),
@@ -152,13 +162,13 @@ class AdvisoryPreferencesStore(context: Context) {
                             AdvisoryChatMessage(
                                 id = m.optString("id"),
                                 role = role,
-                                text = m.optString("text", ""),
+                                text = m.optString("text", "").take(MAX_MESSAGE_TEXT_CHARS),
                                 timestampMillis = m.optLong("timestampMillis", System.currentTimeMillis()),
                                 isDeepReview = m.optBoolean("isDeepReview", false),
                                 isDietAnalysis = m.optBoolean("isDietAnalysis", false),
                                 poweredByCloudGemini = m.optBoolean("poweredByCloudGemini", false),
                                 evidence = evidence,
-                                coachingTip = m.optString("coachingTip", "").ifBlank { null },
+                                coachingTip = m.optString("coachingTip", "").take(MAX_COACHING_TIP_CHARS).ifBlank { null },
                                 feedbackRating = if (m.has("feedbackRating") && !m.isNull("feedbackRating")) m.optInt("feedbackRating") else null
                             )
                         )
@@ -193,19 +203,19 @@ class AdvisoryPreferencesStore(context: Context) {
                     mArr.put(JSONObject().apply {
                         put("id", m.id)
                         put("role", m.role.name)
-                        put("text", m.text)
+                        put("text", m.text.take(MAX_MESSAGE_TEXT_CHARS))
                         put("timestampMillis", m.timestampMillis)
                         put("isDeepReview", m.isDeepReview)
                         put("isDietAnalysis", m.isDietAnalysis)
                         put("poweredByCloudGemini", m.poweredByCloudGemini)
-                        if (m.coachingTip != null) put("coachingTip", m.coachingTip)
+                        if (m.coachingTip != null) put("coachingTip", m.coachingTip.take(MAX_COACHING_TIP_CHARS))
                         if (m.feedbackRating != null) put("feedbackRating", m.feedbackRating)
                         m.evidence?.let { ev ->
                             put("evidence", JSONObject().apply {
                                 put("periodLabel", ev.periodLabel)
                                 put("entryCount", ev.entryCount)
-                                put("transactionIds", JSONArray(ev.transactionIds))
-                                put("description", ev.description)
+                                put("transactionIds", JSONArray(ev.transactionIds.take(MAX_EVIDENCE_TX_IDS)))
+                                put("description", ev.description.take(300))
                             })
                         }
                     })

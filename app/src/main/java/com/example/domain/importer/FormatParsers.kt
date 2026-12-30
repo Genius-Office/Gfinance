@@ -10,9 +10,11 @@ import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.util.Locale
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
-import java.util.zip.ZipInputStream
 import kotlin.math.abs
 
 /**
@@ -24,32 +26,39 @@ import kotlin.math.abs
 object FinancialImportParsers {
 
     const val MAX_IMPORT_BYTES = 50 * 1024 * 1024 // 50 MB safety cap
+    private const val MAX_DECOMPRESSED_BYTES = 50L * 1024L * 1024L // 50 MB XLSX XML decompression cap
+    private const val MAX_SQLITE_UNZIP_BYTES = 100L * 1024L * 1024L // 100 MB SQLite unzip cap
+    private const val MAX_XLSX_COLUMNS = 256
 
-    /**
-     * Reads all entries from a ZIP archive using java.util.zip.ZipFile (Central Directory).
-     * Critical for Money Manager / Apache POI SXSSF .xlsx exports where local file headers
-     * report size=0 and java.util.zip.ZipInputStream throws ZipException!
-     */
-    private fun readZipEntriesSafely(context: Context?, bytes: ByteArray): Map<String, ByteArray> {
-        val cacheDir = context?.cacheDir ?: File(System.getProperty("java.io.tmpdir") ?: ".")
-        val tmp = File(cacheDir, "gfinance_zip_${System.nanoTime()}.zip")
-        try {
-            FileOutputStream(tmp).use { it.write(bytes) }
-            val result = linkedMapOf<String, ByteArray>()
-            ZipFile(tmp).use { zf ->
-                val entriesEnum = zf.entries()
-                while (entriesEnum.hasMoreElements()) {
-                    val entry = entriesEnum.nextElement()
-                    if (!entry.isDirectory) {
-                        zf.getInputStream(entry).use { input ->
-                            result[entry.name.lowercase(Locale.ROOT)] = input.readBytes()
-                        }
-                    }
-                }
+    private class BoundedInputStream(
+        delegate: InputStream,
+        private val maxTotalBytes: Long,
+        private val sharedCounter: LongArray
+    ) : FilterInputStream(delegate) {
+        override fun read(): Int {
+            val b = super.read()
+            if (b != -1) {
+                sharedCounter[0] += 1L
+                checkLimit()
             }
-            return result
-        } finally {
-            try { tmp.delete() } catch (_: Exception) {}
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val n = super.read(b, off, len)
+            if (n > 0) {
+                sharedCounter[0] += n.toLong()
+                checkLimit()
+            }
+            return n
+        }
+
+        private fun checkLimit() {
+            if (sharedCounter[0] > maxTotalBytes) {
+                throw IllegalArgumentException(
+                    "Decompressed archive exceeds the ${maxTotalBytes / (1024L * 1024L)} MB safety limit."
+                )
+            }
         }
     }
 
@@ -215,10 +224,31 @@ object FinancialImportParsers {
                 val n = entry.name.lowercase(Locale.ROOT)
                 if (!entry.isDirectory && (n.endsWith(".db") || n.endsWith(".sqlite") || n.endsWith(".mmbak") || n.contains("money"))) {
                     val out = File(cacheDir, "gfinance_mmbak_unzipped_${System.nanoTime()}.db")
-                    zf.getInputStream(entry).use { input ->
-                        FileOutputStream(out).use { input.copyTo(it) }
+                    var succeeded = false
+                    try {
+                        zf.getInputStream(entry).use { input ->
+                            FileOutputStream(out).use { fos ->
+                                val buf = ByteArray(16 * 1024)
+                                var total = 0L
+                                var read: Int
+                                while (input.read(buf).also { read = it } != -1) {
+                                    total += read
+                                    if (total > MAX_SQLITE_UNZIP_BYTES) {
+                                        throw IllegalArgumentException(
+                                            "Uncompressed SQLite backup exceeds the ${MAX_SQLITE_UNZIP_BYTES / (1024L * 1024L)} MB safety limit."
+                                        )
+                                    }
+                                    fos.write(buf, 0, read)
+                                }
+                            }
+                        }
+                        succeeded = true
+                        return out
+                    } finally {
+                        if (!succeeded) {
+                            try { out.delete() } catch (_: Exception) {}
+                        }
                     }
-                    return out
                 }
             }
         }
@@ -667,8 +697,93 @@ object FinancialImportParsers {
         bytes: ByteArray,
         defaultCurrency: String
     ): ParsedImportDocument {
-        val entries: Map<String, ByteArray> = try {
-            readZipEntriesSafely(context, bytes)
+        val cacheDir = context?.cacheDir ?: File(System.getProperty("java.io.tmpdir") ?: ".")
+        val tmpZip = File(cacheDir, "gfinance_xlsx_${System.nanoTime()}.zip")
+
+        try {
+            FileOutputStream(tmpZip).use { it.write(bytes) }
+            val decompressedCounter = longArrayOf(0L)
+
+            ZipFile(tmpZip).use { zf ->
+                val entriesByLower = linkedMapOf<String, ZipEntry>()
+                val en = zf.entries()
+                while (en.hasMoreElements()) {
+                    val entry = en.nextElement()
+                    if (!entry.isDirectory) {
+                        entriesByLower[entry.name.lowercase(Locale.ROOT)] = entry
+                    }
+                }
+
+                fun openBounded(entry: ZipEntry): InputStream =
+                    BoundedInputStream(zf.getInputStream(entry), MAX_DECOMPRESSED_BYTES, decompressedCounter)
+
+                // 1. Stream shared strings via XmlPullParser (handles rich text <r><t> and whitespace safely)
+                val sharedStrings = mutableListOf<String>()
+                entriesByLower["xl/sharedstrings.xml"]?.let { ssEntry ->
+                    openBounded(ssEntry).use { parseSharedStringsXml(it, sharedStrings) }
+                }
+
+                // 2. Stream workbook.xml & rels to discover sheet names, order, and date1904 flag
+                val relIdToTarget = mutableMapOf<String, String>()
+                entriesByLower["xl/_rels/workbook.xml.rels"]?.let { relEntry ->
+                    openBounded(relEntry).use { parseWorkbookRelsXml(it, relIdToTarget) }
+                }
+
+                var isDate1904 = false
+                val sheetSpecs = mutableListOf<Pair<String, String>>() // (sheetName, zipPath)
+                entriesByLower["xl/workbook.xml"]?.let { wbEntry ->
+                    openBounded(wbEntry).use { isDate1904 = parseWorkbookXml(it, relIdToTarget, sheetSpecs) }
+                }
+
+                if (sheetSpecs.isEmpty()) {
+                    entriesByLower.keys.filter { it.startsWith("xl/worksheets/sheet") && it.endsWith(".xml") }
+                        .sorted()
+                        .forEachIndexed { idx, path -> sheetSpecs.add("Sheet ${idx + 1}" to path) }
+                }
+
+                // 3. Stream every worksheet directly from ZipFile without buffering full XML in RAM
+                val parsedSheets = mutableListOf<DatasetSheet>()
+                sheetSpecs.forEachIndexed { idx, (sheetName, zipPath) ->
+                    val entry = entriesByLower[zipPath.lowercase(Locale.ROOT)]
+                        ?: entriesByLower["xl/${zipPath.trimStart('/').lowercase(Locale.ROOT)}"]
+                        ?: return@forEachIndexed
+                    val allRows = openBounded(entry).use { parseWorksheetXml(it, sharedStrings) }
+                    if (allRows.isEmpty()) return@forEachIndexed
+                    val headerRowIndex = detectHeaderRowIndex(allRows)
+                    val headers = allRows[headerRowIndex]
+                    val dataRows = allRows.drop(headerRowIndex + 1)
+                    parsedSheets.add(
+                        DatasetSheet(
+                            id = "sheet_$idx",
+                            name = sheetName,
+                            headers = headers,
+                            rows = dataRows
+                        )
+                    )
+                }
+
+                if (parsedSheets.isEmpty()) {
+                    return ParsedImportDocument(
+                        metadata = metadata,
+                        sheets = emptyList(),
+                        selectedSheetId = "",
+                        isStructuredNative = false,
+                        parserWarnings = listOf("No readable worksheets with data were found in '${metadata.fileName}'.")
+                    )
+                }
+
+                // Auto-select best worksheet ("Transactions", "Money Manager", or largest non-instructions sheet)
+                val preferred = parsedSheets.firstOrNull { it.name.equals("Transactions", ignoreCase = true) }
+                    ?: parsedSheets.firstOrNull { it.name.contains("Money Manager", ignoreCase = true) }
+                    ?: parsedSheets.filterNot {
+                        it.name.contains("instruction", ignoreCase = true) ||
+                            it.name.contains("overview", ignoreCase = true) ||
+                            it.name.contains("summary", ignoreCase = true)
+                    }.maxByOrNull { it.rows.size }
+                    ?: parsedSheets.first()
+
+                return buildTabularDocument(metadata, parsedSheets, preferred.id, defaultCurrency, isDate1904)
+            }
         } catch (e: Exception) {
             return ParsedImportDocument(
                 metadata = metadata,
@@ -677,79 +792,14 @@ object FinancialImportParsers {
                 isStructuredNative = false,
                 parserWarnings = listOf("Could not open Excel (.xlsx) archive: ${e.localizedMessage}")
             )
+        } finally {
+            try { tmpZip.delete() } catch (_: Exception) {}
         }
-
-        // 1. Read shared strings via XmlPullParser (handles rich text <r><t> and whitespace safely)
-        val sharedStrings = mutableListOf<String>()
-        entries["xl/sharedstrings.xml"]?.let { ssBytes ->
-            parseSharedStringsXml(ssBytes, sharedStrings)
-        }
-
-        // 2. Read workbook.xml & rels to discover sheet names, order, and date1904 flag
-        val relIdToTarget = mutableMapOf<String, String>()
-        entries["xl/_rels/workbook.xml.rels"]?.let { relBytes ->
-            parseWorkbookRelsXml(relBytes, relIdToTarget)
-        }
-
-        var isDate1904 = false
-        val sheetSpecs = mutableListOf<Pair<String, String>>() // (sheetName, zipPath)
-        entries["xl/workbook.xml"]?.let { wbBytes ->
-            isDate1904 = parseWorkbookXml(wbBytes, relIdToTarget, sheetSpecs)
-        }
-
-        if (sheetSpecs.isEmpty()) {
-            entries.keys.filter { it.startsWith("xl/worksheets/sheet") && it.endsWith(".xml") }
-                .sorted()
-                .forEachIndexed { idx, path -> sheetSpecs.add("Sheet ${idx + 1}" to path) }
-        }
-
-        // 3. Parse every worksheet
-        val parsedSheets = mutableListOf<DatasetSheet>()
-        sheetSpecs.forEachIndexed { idx, (sheetName, zipPath) ->
-            val xmlBytes = entries[zipPath.lowercase(Locale.ROOT)]
-                ?: entries["xl/${zipPath.trimStart('/').lowercase(Locale.ROOT)}"]
-                ?: return@forEachIndexed
-            val allRows = parseWorksheetXml(xmlBytes, sharedStrings)
-            if (allRows.isEmpty()) return@forEachIndexed
-            val headerRowIndex = detectHeaderRowIndex(allRows)
-            val headers = allRows[headerRowIndex]
-            val dataRows = allRows.drop(headerRowIndex + 1)
-            parsedSheets.add(
-                DatasetSheet(
-                    id = "sheet_$idx",
-                    name = sheetName,
-                    headers = headers,
-                    rows = dataRows
-                )
-            )
-        }
-
-        if (parsedSheets.isEmpty()) {
-            return ParsedImportDocument(
-                metadata = metadata,
-                sheets = emptyList(),
-                selectedSheetId = "",
-                isStructuredNative = false,
-                parserWarnings = listOf("No readable worksheets with data were found in '${metadata.fileName}'.")
-            )
-        }
-
-        // Auto-select best worksheet ("Transactions", "Money Manager", or largest non-instructions sheet)
-        val preferred = parsedSheets.firstOrNull { it.name.equals("Transactions", ignoreCase = true) }
-            ?: parsedSheets.firstOrNull { it.name.contains("Money Manager", ignoreCase = true) }
-            ?: parsedSheets.filterNot {
-                it.name.contains("instruction", ignoreCase = true) ||
-                    it.name.contains("overview", ignoreCase = true) ||
-                    it.name.contains("summary", ignoreCase = true)
-            }.maxByOrNull { it.rows.size }
-            ?: parsedSheets.first()
-
-        return buildTabularDocument(metadata, parsedSheets, preferred.id, defaultCurrency, isDate1904)
     }
 
-    private fun parseSharedStringsXml(bytes: ByteArray, out: MutableList<String>) {
+    private fun parseSharedStringsXml(input: InputStream, out: MutableList<String>) {
         val parser = Xml.newPullParser()
-        parser.setInput(ByteArrayInputStream(bytes), "UTF-8")
+        parser.setInput(input, "UTF-8")
         var inSi = false
         var inT = false
         val current = StringBuilder()
@@ -783,9 +833,9 @@ object FinancialImportParsers {
         }
     }
 
-    private fun parseWorkbookRelsXml(bytes: ByteArray, relIdToTarget: MutableMap<String, String>) {
+    private fun parseWorkbookRelsXml(input: InputStream, relIdToTarget: MutableMap<String, String>) {
         val parser = Xml.newPullParser()
-        parser.setInput(ByteArrayInputStream(bytes), "UTF-8")
+        parser.setInput(input, "UTF-8")
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
             if (event == XmlPullParser.START_TAG && parser.name.equals("Relationship", ignoreCase = true)) {
@@ -801,13 +851,13 @@ object FinancialImportParsers {
     }
 
     private fun parseWorkbookXml(
-        bytes: ByteArray,
+        input: InputStream,
         relIdToTarget: Map<String, String>,
         outSpecs: MutableList<Pair<String, String>>
     ): Boolean {
         var isDate1904 = false
         val parser = Xml.newPullParser()
-        parser.setInput(ByteArrayInputStream(bytes), "UTF-8")
+        parser.setInput(input, "UTF-8")
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
             if (event == XmlPullParser.START_TAG) {
@@ -837,10 +887,10 @@ object FinancialImportParsers {
         return isDate1904
     }
 
-    private fun parseWorksheetXml(bytes: ByteArray, sharedStrings: List<String>): List<List<String>> {
+    private fun parseWorksheetXml(input: InputStream, sharedStrings: List<String>): List<List<String>> {
         val rows = mutableListOf<List<String>>()
         val parser = Xml.newPullParser()
-        parser.setInput(ByteArrayInputStream(bytes), "UTF-8")
+        parser.setInput(input, "UTF-8")
 
         var inRow = false
         var inCell = false
@@ -848,6 +898,7 @@ object FinancialImportParsers {
         var inInlineT = false
         var cellType = ""
         var cellColIdx = -1
+        var nextColIdx = 0
         var maxColIdx = -1
         val cellMap = HashMap<Int, String>()
         val valBuilder = StringBuilder()
@@ -860,14 +911,15 @@ object FinancialImportParsers {
                         "row" -> {
                             inRow = true
                             cellMap.clear()
+                            nextColIdx = 0
                             maxColIdx = -1
                         }
                         "c" -> if (inRow) {
                             inCell = true
                             cellType = parser.getAttributeValue(null, "t").orEmpty()
                             val ref = parser.getAttributeValue(null, "r").orEmpty()
-                            cellColIdx = parseColumnIndex(ref, maxColIdx + 1)
-                            if (cellColIdx > maxColIdx) maxColIdx = cellColIdx
+                            cellColIdx = parseColumnIndex(ref, nextColIdx)
+                            nextColIdx = cellColIdx + 1
                             valBuilder.setLength(0)
                         }
                         "v" -> if (inCell) inValue = true
@@ -891,19 +943,19 @@ object FinancialImportParsers {
                                 }
                                 else -> raw
                             }
-                            if (cellColIdx >= 0) cellMap[cellColIdx] = resolved
+                            if (cellColIdx in 0 until MAX_XLSX_COLUMNS && resolved.isNotBlank()) {
+                                cellMap[cellColIdx] = resolved
+                                if (cellColIdx > maxColIdx) maxColIdx = cellColIdx
+                            }
                         }
                         "row" -> if (inRow) {
                             inRow = false
                             if (maxColIdx >= 0) {
                                 val rowList = ArrayList<String>(maxColIdx + 1)
-                                var hasContent = false
                                 for (c in 0..maxColIdx) {
-                                    val v = cellMap[c].orEmpty()
-                                    if (v.isNotBlank()) hasContent = true
-                                    rowList.add(v)
+                                    rowList.add(cellMap[c].orEmpty())
                                 }
-                                if (hasContent) rows.add(rowList)
+                                rows.add(rowList)
                             }
                         }
                     }
@@ -1118,7 +1170,15 @@ object FinancialImportParsers {
         overrideMappings: List<ColumnMappingEntry>? = null,
         overrideDateOrder: DateOrderPreference? = null
     ): ParsedImportDocument {
-        val sheet = sheets.firstOrNull { it.id == selectedSheetId } ?: sheets.first()
+        val sheet = sheets.firstOrNull { it.id == selectedSheetId }
+            ?: sheets.firstOrNull()
+            ?: return ParsedImportDocument(
+                metadata = metadata,
+                sheets = emptyList(),
+                selectedSheetId = "",
+                isStructuredNative = false,
+                parserWarnings = listOf("No readable worksheets were found.")
+            )
         val mappings = overrideMappings ?: detectColumnMappings(sheet.headers, sheet.rows)
 
         val dateColIdx = mappings.firstOrNull { it.mappedField == CanonicalField.DATE }?.columnIndex ?: -1

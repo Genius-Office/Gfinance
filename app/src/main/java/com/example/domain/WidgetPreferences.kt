@@ -5,8 +5,9 @@ import android.content.SharedPreferences
 
 class WidgetPreferences(context: Context) {
 
+    private val appContext: Context = context.applicationContext ?: context
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("widget_config_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("widget_config_prefs", Context.MODE_PRIVATE)
 
     fun loadConfig(): WidgetConfig {
         val isEnabled = prefs.getBoolean("widget_enabled", true)

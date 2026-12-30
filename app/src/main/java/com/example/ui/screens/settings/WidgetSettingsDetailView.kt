@@ -84,12 +84,15 @@ fun WidgetSettingsDetailView(
         CategoryRegistry.getOrderedIncomeCategories(context)
     }
 
+    val dataEntryConfig by viewModel.dataEntryConfig.collectAsState()
+
     // Quick Entry Dialog test simulation
     if (showTestQuickEntryDialog) {
         QuickEntryDialog(
             widgetConfig = widgetConfig,
             accounts = accounts,
             baseCurrency = baseCurrency,
+            dataEntryConfig = dataEntryConfig,
             onSave = { amount, type, title, category, subcategory, fromAccountId, toAccountId, note, description, dateMillis ->
                 val combinedNotes = when {
                     note.isNotBlank() && description.isNotBlank() -> "$note • $description"
@@ -262,12 +265,16 @@ fun WidgetSettingsDetailView(
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             OutlinedButton(
                                 onClick = {
-                                    val appWidgetManager = context.getSystemService(AppWidgetManager::class.java)
-                                    val myProvider = ComponentName(context, QuickEntryWidgetProvider::class.java)
-                                    if (appWidgetManager != null && appWidgetManager.isRequestPinAppWidgetSupported) {
-                                        appWidgetManager.requestPinAppWidget(myProvider, null, null)
-                                        Toast.makeText(context, "Pinning GFinance Quick Entry Widget to Home Screen...", Toast.LENGTH_SHORT).show()
-                                    } else {
+                                    try {
+                                        val appWidgetManager = context.getSystemService(AppWidgetManager::class.java)
+                                        val myProvider = ComponentName(context, QuickEntryWidgetProvider::class.java)
+                                        if (appWidgetManager != null && appWidgetManager.isRequestPinAppWidgetSupported) {
+                                            appWidgetManager.requestPinAppWidget(myProvider, null, null)
+                                            Toast.makeText(context, "Pinning GFinance Quick Entry Widget to Home Screen...", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "Add widget via your home screen launcher menu", Toast.LENGTH_SHORT).show()
+                                        }
+                                    } catch (_: Exception) {
                                         Toast.makeText(context, "Add widget via your home screen launcher menu", Toast.LENGTH_SHORT).show()
                                     }
                                 },

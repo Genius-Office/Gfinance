@@ -74,10 +74,30 @@ fun NextExpensesView(
     var isCalendarExpanded by remember { mutableStateOf(false) }
     var showSortDialog by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
-    var expenseToDetail by remember { mutableStateOf<NextExpenseEntity?>(null) }
+    var expenseDetailId by remember { mutableStateOf<Long?>(null) }
     var expenseToEdit by remember { mutableStateOf<NextExpenseEntity?>(null) }
     var expenseToDelete by remember { mutableStateOf<NextExpenseEntity?>(null) }
     var selectedDayFilter by remember { mutableStateOf<Int?>(null) } // null = all days in month
+    var pendingAutoReminderMatch by remember { mutableStateOf<Triple<String, Double, Long>?>(null) }
+
+    // Safely link a newly created NextExpense to Reminders once persisted in Room (avoids duplicate unlinked reminders)
+    LaunchedEffect(nextExpenses, pendingAutoReminderMatch) {
+        val pending = pendingAutoReminderMatch ?: return@LaunchedEffect
+        val matched = nextExpenses.lastOrNull {
+            !it.isAddedToReminders &&
+                it.title == pending.first &&
+                it.amount == pending.second &&
+                it.nextDueDateMillis == pending.third
+        }
+        if (matched != null) {
+            pendingAutoReminderMatch = null
+            viewModel.toggleNextExpenseReminder(matched)
+        }
+    }
+
+    val expenseToDetail = remember(nextExpenses, expenseDetailId) {
+        expenseDetailId?.let { id -> nextExpenses.find { it.id == id } }
+    }
 
     val monthFormat = remember { SimpleDateFormat("MMMM", Locale.US) }
     val yearFormat = remember { SimpleDateFormat("yyyy", Locale.US) }
@@ -343,7 +363,7 @@ fun NextExpensesView(
             modifier = Modifier
                 .fillMaxSize()
                 .weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 84.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // =========================================================================
@@ -616,7 +636,7 @@ fun NextExpensesView(
                             viewModel.toggleNextExpenseReminder(item)
                         },
                         onClick = {
-                            expenseToDetail = item
+                            expenseDetailId = item.id
                         }
                     )
                 }
@@ -656,34 +676,32 @@ fun NextExpensesView(
     }
 
     // Detail Dialog when pressing the expense
-    if (expenseToDetail != null) {
+    expenseToDetail?.let { detailTarget ->
         NextExpenseDetailDialog(
-            expense = expenseToDetail!!,
+            expense = detailTarget,
             currencySymbol = currencySymbol,
             numberFormatter = numberFormatter,
-            onDismiss = { expenseToDetail = null },
+            onDismiss = { expenseDetailId = null },
             onToggleReminder = {
-                viewModel.toggleNextExpenseReminder(expenseToDetail!!)
-                expenseToDetail = expenseToDetail!!.copy(isAddedToReminders = !expenseToDetail!!.isAddedToReminders)
+                viewModel.toggleNextExpenseReminder(detailTarget)
             },
             onMarkPaid = {
-                viewModel.markNextExpensePaid(expenseToDetail!!)
-                expenseToDetail = null
+                viewModel.markNextExpensePaid(detailTarget)
+                expenseDetailId = null
             },
             onEdit = {
-                expenseToEdit = expenseToDetail
-                expenseToDetail = null
+                expenseToEdit = detailTarget
+                expenseDetailId = null
             },
             onDelete = {
-                expenseToDelete = expenseToDetail
-                expenseToDetail = null
+                expenseToDelete = detailTarget
+                expenseDetailId = null
             }
         )
     }
 
     // Delete Confirmation Dialog
-    if (expenseToDelete != null) {
-        val target = expenseToDelete!!
+    expenseToDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { expenseToDelete = null },
             title = {
@@ -728,6 +746,9 @@ fun NextExpensesView(
             baseCurrency = baseCurrency,
             onDismiss = { showAddDialog = false },
             onSave = { title, amount, category, subcategory, recurrenceType, customInterval, dueDateMillis, notes, addToReminders ->
+                if (addToReminders) {
+                    pendingAutoReminderMatch = Triple(title, amount, dueDateMillis)
+                }
                 viewModel.addNextExpense(
                     title = title,
                     amount = amount,
@@ -739,25 +760,13 @@ fun NextExpensesView(
                     nextDueDateMillis = dueDateMillis,
                     notes = notes
                 )
-                if (addToReminders) {
-                    viewModel.addNoteOrReminder(
-                        title = "Upcoming: $title",
-                        content = notes.ifBlank {
-                            "Planned upcoming expense of ${CurrencyService.formatDisplayAmount(amount, baseCurrency)}"
-                        },
-                        tag = "REMINDER",
-                        dueDateMillis = dueDateMillis,
-                        reminderAmount = amount
-                    )
-                }
                 showAddDialog = false
             }
         )
     }
 
     // Edit Plan Dialog
-    if (expenseToEdit != null) {
-        val editingTarget = expenseToEdit!!
+    expenseToEdit?.let { editingTarget ->
         AddNextExpenseDialog(
             initialExpense = editingTarget,
             initialDueDateMillis = editingTarget.nextDueDateMillis,
@@ -774,9 +783,11 @@ fun NextExpensesView(
                     nextDueDateMillis = dueDateMillis,
                     notes = notes
                 )
-                viewModel.updateNextExpense(updatedExpense)
                 if (addToReminders != editingTarget.isAddedToReminders) {
+                    // toggleNextExpenseReminder updates both fields and reminder state atomically
                     viewModel.toggleNextExpenseReminder(updatedExpense)
+                } else {
+                    viewModel.updateNextExpense(updatedExpense)
                 }
                 expenseToEdit = null
             }
@@ -1109,7 +1120,10 @@ fun NextExpenseDetailDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(14.dp)
@@ -1120,8 +1134,28 @@ fun NextExpenseDetailDialog(
                         text = expense.title,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Edit Plan",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = "Delete Plan",
+                            tint = financeColors.expense,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         },
@@ -1343,16 +1377,8 @@ fun NextExpenseDetailDialog(
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onDelete) {
-                    Text("Delete", color = financeColors.expense)
-                }
-                TextButton(onClick = onEdit) {
-                    Text("Edit")
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("Close")
-                }
+            TextButton(onClick = onDismiss) {
+                Text("Close")
             }
         }
     )

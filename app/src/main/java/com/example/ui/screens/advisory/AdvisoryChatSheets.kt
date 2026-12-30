@@ -220,6 +220,7 @@ fun ChatDraftEntryEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.imePadding(),
         title = { Text("Edit Proposed Entry", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
             Column(
@@ -334,6 +335,36 @@ fun AdvisoryChatHistoryDialog(
     val colorScheme = MaterialTheme.colorScheme
     val financeColors = LocalFinanceColors.current
     val dateFmt = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.US) }
+    var showConfirmDeleteAll by remember { mutableStateOf(false) }
+
+    if (showConfirmDeleteAll) {
+        AlertDialog(
+            onDismissRequest = { showConfirmDeleteAll = false },
+            title = { Text("Delete All Chat History?", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+            text = {
+                Text(
+                    text = "This permanently removes all saved AI Advisory conversations on this device. Your financial records are unaffected.",
+                    fontSize = 13.sp,
+                    color = colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirmDeleteAll = false
+                        onDeleteAll()
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonExpense, contentColor = PureWhite)
+                ) {
+                    Text("Delete All", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmDeleteAll = false }) { Text("Cancel") }
+            }
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -401,7 +432,7 @@ fun AdvisoryChatHistoryDialog(
         },
         dismissButton = {
             TextButton(
-                onClick = { onDeleteAll(); onDismiss() },
+                onClick = { showConfirmDeleteAll = true },
                 colors = ButtonDefaults.textButtonColors(contentColor = financeColors.expense)
             ) {
                 Text("Delete All")
@@ -425,12 +456,63 @@ fun AdvisoryPrivacySettingsDialog(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val financeColors = LocalFinanceColors.current
-    var regionInput by remember(settings.userRegion) { mutableStateOf(settings.userRegion) }
-    var flashModelInput by remember(settings.flashModelName) { mutableStateOf(settings.flashModelName) }
-    var proModelInput by remember(settings.deepReviewModelName) { mutableStateOf(settings.deepReviewModelName) }
+    var regionInput by remember { mutableStateOf(settings.userRegion) }
+    var flashModelInput by remember { mutableStateOf(settings.flashModelName) }
+    var proModelInput by remember { mutableStateOf(settings.deepReviewModelName) }
+    var showConfirmDeleteAll by remember { mutableStateOf(false) }
+
+    fun commitTextEdits() {
+        val trimmedRegion = regionInput.trim()
+        val trimmedFlash = flashModelInput.trim()
+        val trimmedPro = proModelInput.trim()
+        if (trimmedRegion != settings.userRegion ||
+            (trimmedFlash.isNotBlank() && trimmedFlash != settings.flashModelName) ||
+            (trimmedPro.isNotBlank() && trimmedPro != settings.deepReviewModelName)
+        ) {
+            onUpdateSettings { s ->
+                s.copy(
+                    userRegion = trimmedRegion,
+                    flashModelName = trimmedFlash.ifBlank { s.flashModelName },
+                    deepReviewModelName = trimmedPro.ifBlank { s.deepReviewModelName }
+                )
+            }
+        }
+    }
+
+    if (showConfirmDeleteAll) {
+        AlertDialog(
+            onDismissRequest = { showConfirmDeleteAll = false },
+            title = { Text("Delete All AI Chat History?", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+            text = {
+                Text(
+                    text = "This permanently deletes all AI Advisory conversations stored on this device. Your transactions and accounts will remain untouched.",
+                    fontSize = 13.sp,
+                    color = colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirmDeleteAll = false
+                        onDeleteAllChats()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonExpense, contentColor = PureWhite)
+                ) {
+                    Text("Delete All", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmDeleteAll = false }) { Text("Cancel") }
+            }
+        )
+    }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            commitTextEdits()
+            onDismiss()
+        },
+        modifier = Modifier.imePadding(),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Tune, contentDescription = null, tint = colorScheme.primary)
@@ -509,13 +591,10 @@ fun AdvisoryPrivacySettingsDialog(
                     }
                 }
 
-                // Optional User Region for rent & local tips
+                // Optional User Region for rent & local tips (saved on Done/dismiss so spaces can be typed freely)
                 OutlinedTextField(
                     value = regionInput,
-                    onValueChange = {
-                        regionInput = it
-                        onUpdateSettings { s -> s.copy(userRegion = it.trim()) }
-                    },
+                    onValueChange = { regionInput = it },
                     label = { Text("Your City / Region (optional, for rent tips)") },
                     placeholder = { Text("e.g. Dar es Salaam, Arusha, Mwanza") },
                     singleLine = true,
@@ -572,24 +651,18 @@ fun AdvisoryPrivacySettingsDialog(
 
                 HorizontalDivider(color = financeColors.cardBorder)
 
-                // Remote Model Names (configurable without app update)
+                // Remote Model Names (configurable without app update; committed on Done)
                 Text("Gemini Model Configuration", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = colorScheme.onSurface)
                 OutlinedTextField(
                     value = flashModelInput,
-                    onValueChange = {
-                        flashModelInput = it
-                        if (it.isNotBlank()) onUpdateSettings { s -> s.copy(flashModelName = it.trim()) }
-                    },
+                    onValueChange = { flashModelInput = it },
                     label = { Text("Everyday Chat Model (Flash)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = proModelInput,
-                    onValueChange = {
-                        proModelInput = it
-                        if (it.isNotBlank()) onUpdateSettings { s -> s.copy(deepReviewModelName = it.trim()) }
-                    },
+                    onValueChange = { proModelInput = it },
                     label = { Text("Deep Review Model (Pro)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -614,7 +687,7 @@ fun AdvisoryPrivacySettingsDialog(
                 }
 
                 OutlinedButton(
-                    onClick = onDeleteAllChats,
+                    onClick = { showConfirmDeleteAll = true },
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = financeColors.expense),
                     border = BorderStroke(1.dp, financeColors.expense.copy(alpha = 0.6f)),
                     modifier = Modifier.fillMaxWidth()
@@ -627,10 +700,13 @@ fun AdvisoryPrivacySettingsDialog(
         },
         confirmButton = {
             Button(
-                onClick = onDismiss,
+                onClick = {
+                    commitTextEdits()
+                    onDismiss()
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary, contentColor = PureWhite)
             ) {
-                Text("Done", fontWeight = FontWeight.Bold)
+                Text("Save & Done", fontWeight = FontWeight.Bold)
             }
         }
     )

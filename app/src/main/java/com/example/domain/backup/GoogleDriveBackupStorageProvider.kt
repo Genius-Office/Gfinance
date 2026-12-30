@@ -7,7 +7,6 @@ import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -19,7 +18,6 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 
 /**
  * Real Google Drive v3 Cloud Backup Storage Provider (`appDataFolder` scope).
@@ -31,8 +29,8 @@ import java.util.concurrent.TimeUnit
  *   errors as successful cloud backups, and NEVER dumps database JSON into SharedPreferences.
  */
 class GoogleDriveBackupStorageProvider(
-    private val context: Context,
-    val authManager: GoogleDriveAuthManager = GoogleDriveAuthManager(context)
+    context: Context,
+    val authManager: GoogleDriveAuthManager = GoogleDriveAuthManager(context.applicationContext ?: context)
 ) : BackupStorageProvider {
 
     companion object {
@@ -45,21 +43,24 @@ class GoogleDriveBackupStorageProvider(
         private const val DRIVE_FILES_BASE = "https://www.googleapis.com/drive/v3/files"
         private const val GDRIVE_ID_PREFIX = "gdrive:"
         private const val REMOTE_METADATA_CACHE_FILE = "remote_metadata_cache.json"
+        private const val MAX_REGISTERED_EMAILS = 15
     }
 
     override val destination: BackupDestination = BackupDestination.GOOGLE_DRIVE
 
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("google_drive_backup_prefs", Context.MODE_PRIVATE)
+    private val appContext: Context = context.applicationContext ?: context
 
-    private val okHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .build()
+    private val prefs: SharedPreferences =
+        appContext.getSharedPreferences("google_drive_backup_prefs", Context.MODE_PRIVATE)
+
+    private val okHttpClient = NetworkClient.newClient(
+        connectTimeoutSec = 20,
+        readTimeoutSec = 30,
+        writeTimeoutSec = 30
+    )
 
     private val cacheFolder: File by lazy {
-        File(context.filesDir, "google_drive_sync").apply {
+        File(appContext.filesDir, "google_drive_sync").apply {
             if (!exists()) mkdirs()
         }
     }
@@ -419,13 +420,19 @@ class GoogleDriveBackupStorageProvider(
     }
 
     private fun registerEmail(email: String) {
-        if (!email.contains("@")) return
+        val cleanEmail = email.trim()
+        if (!cleanEmail.contains("@")) return
         try {
-            val set = getPreviouslyUsedEmails().toMutableSet()
-            set.add(email.trim())
+            val ordered = LinkedHashSet<String>()
+            ordered.add(cleanEmail)
+            getPreviouslyUsedEmails().forEach { existing ->
+                if (ordered.size < MAX_REGISTERED_EMAILS) {
+                    ordered.add(existing)
+                }
+            }
             prefs.edit()
-                .putString("gdrive_registered_emails", set.joinToString(","))
-                .putString("gdrive_user_email", email.trim())
+                .putString("gdrive_registered_emails", ordered.joinToString(","))
+                .putString("gdrive_user_email", cleanEmail)
                 .apply()
         } catch (_: Exception) {}
     }

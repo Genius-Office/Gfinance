@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -134,8 +135,13 @@ fun QuickEntryContent(
     }
     var descriptionText by remember { mutableStateOf("") }
 
+    // Filter out hidden accounts from picker (fallback to all if every account was hidden)
+    val pickerAccounts = remember(accounts) {
+        accounts.filter { !it.isHidden }.ifEmpty { accounts }
+    }
+
     // Accounts (prefer DataEntryConfig default/last-used -> WidgetConfig default -> first account)
-    var selectedAccount by remember(accounts, widgetConfig.defaultAccountId, dataEntryConfig.defaultAccountId, dataEntryConfig.lastUsedAccountId) {
+    var selectedAccount by remember(pickerAccounts, widgetConfig.defaultAccountId, dataEntryConfig.defaultAccountId, dataEntryConfig.lastUsedAccountId) {
         val preferredId = when {
             dataEntryConfig.defaultAccountId > 0L -> dataEntryConfig.defaultAccountId
             dataEntryConfig.canSuggestAccounts() && dataEntryConfig.lastUsedAccountId > 0L -> dataEntryConfig.lastUsedAccountId
@@ -143,26 +149,31 @@ fun QuickEntryContent(
             else -> 0L
         }
         mutableStateOf(
-            accounts.find { it.id == preferredId }
-                ?: accounts.find { it.id == widgetConfig.defaultAccountId }
-                ?: accounts.firstOrNull()
+            pickerAccounts.find { it.id == preferredId }
+                ?: pickerAccounts.find { it.id == widgetConfig.defaultAccountId }
+                ?: pickerAccounts.firstOrNull()
         )
     }
-    var selectedToAccount by remember(accounts, selectedAccount) {
+    var selectedToAccount by remember(pickerAccounts, selectedAccount) {
         mutableStateOf(
-            accounts.firstOrNull { it.id != selectedAccount?.id }
+            pickerAccounts.firstOrNull { it.id != selectedAccount?.id }
         )
     }
     var accountError by remember { mutableStateOf(false) }
 
-    // Categories & Subcategories
+    // Categories & Subcategories (respecting saved order & hidden flags)
     val availableCategories = remember(selectedType, isTransferMode) {
+        val catalogStore = com.example.domain.catalog.CatalogPreferencesStore(context)
         if (isTransferMode) {
             listOf("Transfers & Movements")
         } else if (selectedType == "EXPENSE") {
-            CategoryRegistry.getOrderedExpenseCategories(context)
+            CategoryRegistry.getOrderedExpenseCategories(context).filter { name ->
+                !catalogStore.getCategoryMeta("EXPENSE", name).isHidden
+            }.ifEmpty { CategoryRegistry.getOrderedExpenseCategories(context) }
         } else {
-            CategoryRegistry.getOrderedIncomeCategories(context)
+            CategoryRegistry.getOrderedIncomeCategories(context).filter { name ->
+                !catalogStore.getCategoryMeta("INCOME", name).isHidden
+            }.ifEmpty { CategoryRegistry.getOrderedIncomeCategories(context) }
         }
     }
 
@@ -182,7 +193,11 @@ fun QuickEntryContent(
         if (isTransferMode) {
             emptyList()
         } else {
-            CategoryRegistry.getOrderedSubcategories(selectedCategory, context)
+            val catalogStore = com.example.domain.catalog.CatalogPreferencesStore(context)
+            val typeKey = if (selectedType == "INCOME") "INCOME" else "EXPENSE"
+            CategoryRegistry.getOrderedSubcategories(selectedCategory, context, type = typeKey).filter { sub ->
+                !catalogStore.getSubcategoryMeta(typeKey, selectedCategory, sub).isHidden
+            }
         }
     }
 
@@ -730,7 +745,7 @@ fun QuickEntryContent(
                             expanded = showAccountDropdown,
                             onDismissRequest = { showAccountDropdown = false }
                         ) {
-                            accounts.forEach { acc ->
+                            pickerAccounts.forEach { acc ->
                                 DropdownMenuItem(
                                     text = {
                                         Column {
@@ -743,7 +758,7 @@ fun QuickEntryContent(
                                         accountError = false
                                         showAccountDropdown = false
                                         if (selectedToAccount?.id == acc.id) {
-                                            selectedToAccount = accounts.firstOrNull { it.id != acc.id }
+                                            selectedToAccount = pickerAccounts.firstOrNull { it.id != acc.id }
                                         }
                                         // Auto-advance to To Account
                                         showToAccountDropdown = true
@@ -814,7 +829,7 @@ fun QuickEntryContent(
                             expanded = showToAccountDropdown,
                             onDismissRequest = { showToAccountDropdown = false }
                         ) {
-                            accounts.filter { it.id != selectedAccount?.id }.forEach { acc ->
+                            pickerAccounts.filter { it.id != selectedAccount?.id }.forEach { acc ->
                                 DropdownMenuItem(
                                     text = {
                                         Column {
@@ -825,7 +840,9 @@ fun QuickEntryContent(
                                     onClick = {
                                         selectedToAccount = acc
                                         showToAccountDropdown = false
-                                        focusRequesterNote.requestFocus()
+                                        if (dataEntryConfig.isFieldVisible(OptionalEntryField.NOTE)) {
+                                            runCatching { focusRequesterNote.requestFocus() }
+                                        }
                                     },
                                     leadingIcon = {
                                         Icon(Icons.Default.AccountBalance, contentDescription = null, tint = accentPrimary)
@@ -898,7 +915,7 @@ fun QuickEntryContent(
                             expanded = showAccountDropdown,
                             onDismissRequest = { showAccountDropdown = false }
                         ) {
-                            accounts.forEach { acc ->
+                            pickerAccounts.forEach { acc ->
                                 DropdownMenuItem(
                                     text = {
                                         Column {
@@ -992,7 +1009,9 @@ fun QuickEntryContent(
                                             showSubcategoryDropdown = true
                                         } else {
                                             selectedSubcategory = ""
-                                            focusRequesterNote.requestFocus()
+                                            if (dataEntryConfig.isFieldVisible(OptionalEntryField.NOTE)) {
+                                                runCatching { focusRequesterNote.requestFocus() }
+                                            }
                                         }
                                     },
                                     leadingIcon = {
@@ -1077,7 +1096,9 @@ fun QuickEntryContent(
                                         selectedSubcategory = sub
                                         showSubcategoryDropdown = false
                                         // Auto-advance to Note field
-                                        focusRequesterNote.requestFocus()
+                                        if (dataEntryConfig.isFieldVisible(OptionalEntryField.NOTE)) {
+                                            runCatching { focusRequesterNote.requestFocus() }
+                                        }
                                     },
                                     leadingIcon = {
                                         Icon(Icons.Default.LocalOffer, contentDescription = null, tint = accentPrimary)
@@ -1106,7 +1127,11 @@ fun QuickEntryContent(
                             border = BorderStroke(1.dp, borderCol),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { focusRequesterNote.requestFocus() }
+                                .clickable {
+                                    if (dataEntryConfig.isFieldVisible(OptionalEntryField.NOTE)) {
+                                        runCatching { focusRequesterNote.requestFocus() }
+                                    }
+                                }
                                 .testTag("quick_entry_note_card")
                         ) {
                             Row(
@@ -1142,7 +1167,7 @@ fun QuickEntryContent(
                                         keyboardActions = KeyboardActions(
                                             onNext = {
                                                 if (dataEntryConfig.isFieldVisible(OptionalEntryField.DESCRIPTION)) {
-                                                    focusRequesterDescription.requestFocus()
+                                                    runCatching { focusRequesterDescription.requestFocus() }
                                                 } else {
                                                     focusManager.clearFocus()
                                                 }
@@ -1175,7 +1200,11 @@ fun QuickEntryContent(
                             border = BorderStroke(1.dp, borderCol),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { focusRequesterDescription.requestFocus() }
+                                .clickable {
+                                    if (dataEntryConfig.isFieldVisible(OptionalEntryField.DESCRIPTION)) {
+                                        runCatching { focusRequesterDescription.requestFocus() }
+                                    }
+                                }
                                 .testTag("quick_entry_description_card")
                         ) {
                             Row(
@@ -1549,7 +1578,10 @@ fun QuickEntryDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.50f))
-                .clickable { onDismiss() }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onDismiss() }
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -1558,7 +1590,10 @@ fun QuickEntryDialog(
                     .offset { IntOffset(dragOffsetX.roundToInt(), dragOffsetY.roundToInt()) }
                     .widthIn(max = 420.dp)
                     .fillMaxWidth()
-                    .clickable(enabled = false) {}
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {}
                     .testTag("quick_entry_floating_panel")
             ) {
                 QuickEntryContent(
