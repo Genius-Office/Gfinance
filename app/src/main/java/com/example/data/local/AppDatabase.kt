@@ -719,8 +719,9 @@ abstract class AppDatabase : RoomDatabase() {
                         if (metaPrefs.getBoolean(KEY_INITIAL_SEED_COMPLETED, false)) return@launch
                         if (!seedInProgress.compareAndSet(false, true)) return@launch
                         try {
-                            if (database.accountDao().getCount() == 0) {
-                                populateInitialData(database)
+                            if (database.accountDao().getCount() == 0 && database.transactionDao().getTransactionCount() == 0) {
+                                com.example.domain.starter.StarterSetupManager(appContext, database)
+                                    .seedOnFreshInstallIfEmpty()
                             }
                             metaPrefs.edit().putBoolean(KEY_INITIAL_SEED_COMPLETED, true).apply()
                         } catch (e: Exception) {
@@ -740,9 +741,11 @@ abstract class AppDatabase : RoomDatabase() {
                         if (!seedInProgress.compareAndSet(false, true)) return@launch
                         try {
                             val existingAccounts = database.accountDao().getCount()
+                            val existingTxs = database.transactionDao().getTransactionCount()
                             val existingGroups = database.allocationGroupDao().getCount()
-                            if (existingAccounts == 0 && existingGroups == 0) {
-                                populateInitialData(database)
+                            if (existingAccounts == 0 && existingTxs == 0 && existingGroups == 0) {
+                                com.example.domain.starter.StarterSetupManager(appContext, database)
+                                    .seedOnFreshInstallIfEmpty()
                             } else if (existingGroups == 0) {
                                 populateDefaultAllocationGroups(database)
                             }

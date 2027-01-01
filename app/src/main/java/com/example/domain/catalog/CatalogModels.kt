@@ -60,6 +60,21 @@ data class CatalogVisualMetadata(
     val isHidden: Boolean = false
 )
 
+enum class AccountSortMode(val id: String, val label: String) {
+    MY_ORDER("MY_ORDER", "My order"),
+    NAME_AZ("NAME_AZ", "Name A to Z"),
+    MOST_USED("MOST_USED", "Most used"),
+    LAST_USED("LAST_USED", "Last used"),
+    HIGHEST_BALANCE("HIGHEST_BALANCE", "Highest balance");
+
+    companion object {
+        fun fromId(raw: String?): AccountSortMode {
+            if (raw.isNullOrBlank()) return MY_ORDER
+            return entries.firstOrNull { it.id.equals(raw.trim(), ignoreCase = true) } ?: MY_ORDER
+        }
+    }
+}
+
 enum class AffectedLinkPolicy {
     REASSIGN,
     REMOVE

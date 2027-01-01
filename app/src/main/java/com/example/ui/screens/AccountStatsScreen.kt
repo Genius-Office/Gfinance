@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
@@ -55,12 +56,22 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
+enum class TrendChartGranularity(val label: String) {
+    DAILY("Daily"),
+    MONTHLY("Monthly"),
+    YEARLY("Yearly")
+}
+
 data class MonthFinanceStat(
     val monthLabel: String,
     val monthIndex: Int,
     val income: Double,
     val expenses: Double,
-    val netBalance: Double
+    val netBalance: Double,
+    val periodTitle: String = monthLabel,
+    val year: Int = Calendar.getInstance().get(Calendar.YEAR),
+    val dayMillis: Long = 0L,
+    val granularity: TrendChartGranularity = TrendChartGranularity.MONTHLY
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,7 +82,16 @@ fun AccountStatsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    BackHandler { onBack() }
+    var activeDrilldownStat by remember { mutableStateOf<MonthFinanceStat?>(null) }
+    var activeDrilldownCategory by remember { mutableStateOf<String?>(null) }
+
+    BackHandler {
+        when {
+            activeDrilldownCategory != null -> activeDrilldownCategory = null
+            activeDrilldownStat != null -> activeDrilldownStat = null
+            else -> onBack()
+        }
+    }
     val coroutineScope = rememberCoroutineScope()
     val transactions by viewModel.transactions.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
@@ -85,6 +105,7 @@ fun AccountStatsScreen(
         account?.let { target -> accounts.find { it.id == target.id } ?: target }
     }
 
+    var granularity by remember { mutableStateOf(TrendChartGranularity.MONTHLY) }
     val calendar = remember {
         Calendar.getInstance().apply {
             set(Calendar.DAY_OF_MONTH, 1)
@@ -96,56 +117,110 @@ fun AccountStatsScreen(
     }
     var selectedMonthYear by remember { mutableStateOf(calendar.clone() as Calendar) }
     val monthYearFormat = remember { SimpleDateFormat("MMM yyyy", Locale.US) }
+    val fullMonthYearFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.US) }
+    val dayShortFormat = remember { SimpleDateFormat("d MMM", Locale.US) }
+    val dayFullFormat = remember { SimpleDateFormat("d MMM yyyy", Locale.US) }
     val selectedYear = selectedMonthYear.get(Calendar.YEAR)
+    val selectedMonth = selectedMonthYear.get(Calendar.MONTH)
     val nowMonthIndex = remember { Calendar.getInstance().get(Calendar.MONTH) }
 
-    // Multi-month data: Jan to Dec for selectedYear (12 months timeline for comprehensive x-axis analysis)
+    // Multi-month data: Jan to Dec for selectedYear
     val monthsConfig = remember {
         listOf(
-            0 to "Jan",
-            1 to "Feb",
-            2 to "Mar",
-            3 to "Apr",
-            4 to "May",
-            5 to "Jun",
-            6 to "Jul",
-            7 to "Aug",
-            8 to "Sept",
-            9 to "Oct",
-            10 to "Nov",
-            11 to "Dec"
+            0 to "Jan", 1 to "Feb", 2 to "Mar", 3 to "Apr", 4 to "May", 5 to "Jun",
+            6 to "Jul", 7 to "Aug", 8 to "Sept", 9 to "Oct", 10 to "Nov", 11 to "Dec"
         )
     }
 
-    val statsList = remember(transactions, liveAccount, baseCurrency, selectedYear) {
+    fun computePeriodTotals(periodTxs: List<com.example.data.local.TransactionEntity>): Pair<Double, Double> {
+        val inc = periodTxs.filter {
+            (it.type.equals("INCOME", ignoreCase = true) && (liveAccount == null || it.toAccountId == liveAccount.id || (it.toAccountId == null && it.fromAccountId == liveAccount.id))) ||
+                (liveAccount != null && it.type.equals("TRANSFER", ignoreCase = true) && it.toAccountId == liveAccount.id)
+        }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+
+        val exp = periodTxs.filter {
+            (it.type.equals("EXPENSE", ignoreCase = true) && (liveAccount == null || it.fromAccountId == liveAccount.id || (it.fromAccountId == null && it.toAccountId == liveAccount.id))) ||
+                (liveAccount != null && it.type.equals("TRANSFER", ignoreCase = true) && it.fromAccountId == liveAccount.id) ||
+                (!it.type.equals("INCOME", ignoreCase = true) && !it.type.equals("TRANSFER", ignoreCase = true) && !it.type.equals("EXPENSE", ignoreCase = true))
+        }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+        return inc to exp
+    }
+
+    val statsList = remember(transactions, liveAccount, baseCurrency, selectedYear, selectedMonth, granularity) {
         val txCal = Calendar.getInstance()
-        monthsConfig.map { (mIdx, mName) ->
-            val monthTx = transactions.filter { tx ->
-                txCal.timeInMillis = tx.dateMillis
-                val matchMonth = txCal.get(Calendar.YEAR) == selectedYear && txCal.get(Calendar.MONTH) == mIdx
-                val matchAcc = if (liveAccount == null) true
-                else tx.fromAccountId == liveAccount.id || tx.toAccountId == liveAccount.id
-                matchMonth && matchAcc
+        val scopedTxs = if (liveAccount == null) transactions
+        else transactions.filter { it.fromAccountId == liveAccount.id || it.toAccountId == liveAccount.id }
+
+        when (granularity) {
+            TrendChartGranularity.MONTHLY -> {
+                monthsConfig.map { (mIdx, mName) ->
+                    val monthTx = scopedTxs.filter { tx ->
+                        txCal.timeInMillis = tx.dateMillis
+                        txCal.get(Calendar.YEAR) == selectedYear && txCal.get(Calendar.MONTH) == mIdx
+                    }
+                    val (inc, exp) = computePeriodTotals(monthTx)
+                    val titleCal = Calendar.getInstance().apply { set(selectedYear, mIdx, 15) }
+                    MonthFinanceStat(
+                        monthLabel = mName,
+                        monthIndex = mIdx,
+                        income = inc,
+                        expenses = exp,
+                        netBalance = inc - exp,
+                        periodTitle = fullMonthYearFormat.format(titleCal.time),
+                        year = selectedYear,
+                        granularity = TrendChartGranularity.MONTHLY
+                    )
+                }
             }
-
-            val inc = monthTx.filter {
-                (it.type.equals("INCOME", ignoreCase = true) && (liveAccount == null || it.toAccountId == liveAccount.id || (it.toAccountId == null && it.fromAccountId == liveAccount.id))) ||
-                        (liveAccount != null && it.type.equals("TRANSFER", ignoreCase = true) && it.toAccountId == liveAccount.id)
-            }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
-
-            val exp = monthTx.filter {
-                (it.type.equals("EXPENSE", ignoreCase = true) && (liveAccount == null || it.fromAccountId == liveAccount.id || (it.fromAccountId == null && it.toAccountId == liveAccount.id))) ||
-                        (liveAccount != null && it.type.equals("TRANSFER", ignoreCase = true) && it.fromAccountId == liveAccount.id) ||
-                        (!it.type.equals("INCOME", ignoreCase = true) && !it.type.equals("TRANSFER", ignoreCase = true) && !it.type.equals("EXPENSE", ignoreCase = true))
-            }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
-
-            MonthFinanceStat(
-                monthLabel = mName,
-                monthIndex = mIdx,
-                income = inc,
-                expenses = exp,
-                netBalance = inc - exp
-            )
+            TrendChartGranularity.YEARLY -> {
+                val startY = selectedYear - 4
+                val endY = selectedYear + 1
+                (startY..endY).mapIndexed { idx, y ->
+                    val yearTx = scopedTxs.filter { tx ->
+                        txCal.timeInMillis = tx.dateMillis
+                        txCal.get(Calendar.YEAR) == y
+                    }
+                    val (inc, exp) = computePeriodTotals(yearTx)
+                    MonthFinanceStat(
+                        monthLabel = y.toString(),
+                        monthIndex = idx,
+                        income = inc,
+                        expenses = exp,
+                        netBalance = inc - exp,
+                        periodTitle = y.toString(),
+                        year = y,
+                        granularity = TrendChartGranularity.YEARLY
+                    )
+                }
+            }
+            TrendChartGranularity.DAILY -> {
+                val daysCal = Calendar.getInstance().apply {
+                    set(selectedYear, selectedMonth, 1, 12, 0, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val daysInMonth = daysCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+                (1..daysInMonth).map { day ->
+                    val dCal = (daysCal.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, day) }
+                    val dayTx = scopedTxs.filter { tx ->
+                        txCal.timeInMillis = tx.dateMillis
+                        txCal.get(Calendar.YEAR) == selectedYear &&
+                            txCal.get(Calendar.MONTH) == selectedMonth &&
+                            txCal.get(Calendar.DAY_OF_MONTH) == day
+                    }
+                    val (inc, exp) = computePeriodTotals(dayTx)
+                    MonthFinanceStat(
+                        monthLabel = dayShortFormat.format(dCal.time),
+                        monthIndex = day - 1,
+                        income = inc,
+                        expenses = exp,
+                        netBalance = inc - exp,
+                        periodTitle = dayFullFormat.format(dCal.time),
+                        year = selectedYear,
+                        dayMillis = dCal.timeInMillis,
+                        granularity = TrendChartGranularity.DAILY
+                    )
+                }
+            }
         }
     }
 
@@ -162,7 +237,8 @@ fun AccountStatsScreen(
         if (peak <= 0.0) 10_000.0 else peak * 1.15
     }
 
-    // Synchronized scroll state and selected point index (Requirement 13)
+    // Synchronized scroll state and selected point index — hoisted ABOVE drill-down overlay so
+    // going back keeps the chart's EXACT scroll position and selected point!
     val sharedScrollState = rememberScrollState()
     var selectedPointIndex by remember { mutableStateOf<Int?>(nowMonthIndex) }
 
@@ -172,6 +248,19 @@ fun AccountStatsScreen(
         sharedScrollState.scrollTo(targetPx)
     }
 
+    fun openPointDetails(stat: MonthFinanceStat) {
+        when (stat.granularity) {
+            TrendChartGranularity.MONTHLY -> viewModel.openAnalyticsForExactMonth(stat.year, stat.monthIndex)
+            TrendChartGranularity.YEARLY -> viewModel.openAnalyticsForExactYear(stat.year)
+            TrendChartGranularity.DAILY -> viewModel.openAnalyticsForExactDay(stat.dayMillis)
+        }
+        viewModel.updateAnalyticsPeriodState {
+            copy(accountFilterId = liveAccount?.id)
+        }
+        activeDrilldownStat = stat
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
     Scaffold(
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
@@ -277,6 +366,27 @@ fun AccountStatsScreen(
                 }
             }
 
+            // Granularity Switcher (Daily | Monthly | Yearly)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().testTag("trend_granularity_row"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TrendChartGranularity.entries.forEach { g ->
+                        val isSel = granularity == g
+                        FilterChip(
+                            selected = isSel,
+                            onClick = {
+                                granularity = g
+                                selectedPointIndex = null
+                            },
+                            label = { Text(g.label, fontSize = 12.sp, maxLines = 1) },
+                            modifier = Modifier.weight(1f).testTag("trend_granularity_${g.name.lowercase(Locale.ROOT)}")
+                        )
+                    }
+                }
+            }
+
             // Upper Chart: Balance Tracker Line Chart with Exact Numbers Below
             item {
                 Column(
@@ -286,7 +396,11 @@ fun AccountStatsScreen(
                         .padding(14.dp)
                 ) {
                     Text(
-                        text = "Monthly Net Cash Flow Tracker ($selectedYear)",
+                        text = when (granularity) {
+                            TrendChartGranularity.DAILY -> "Daily Income & Expense Trend (${monthYearFormat.format(selectedMonthYear.time)})"
+                            TrendChartGranularity.YEARLY -> "Yearly Income & Expense Trend"
+                            TrendChartGranularity.MONTHLY -> "Monthly Income & Expense Trend ($selectedYear)"
+                        },
                         color = SlateGrey300,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -299,11 +413,12 @@ fun AccountStatsScreen(
                         sharedScrollState = sharedScrollState,
                         selectedPointIndex = selectedPointIndex,
                         onSelectPoint = { selectedPointIndex = it },
+                        onOpenPointDetails = { stat -> openPointDetails(stat) },
                         displayYear = selectedYear,
-                        currentMonthIndex = nowMonthIndex,
+                        currentMonthIndex = if (granularity == TrendChartGranularity.MONTHLY) nowMonthIndex else 0,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(245.dp)
+                            .height(265.dp)
                     )
                 }
             }
@@ -363,6 +478,34 @@ fun AccountStatsScreen(
             }
         }
     }
+
+    // Embedded Drill-Down Overlay for tapped Trend Chart Popup (preserves chart scroll position & selected point on Back!)
+    if (activeDrilldownCategory != null) {
+        CategoryAnalyticsScreen(
+            categoryName = activeDrilldownCategory!!,
+            viewModel = viewModel,
+            onBack = { activeDrilldownCategory = null },
+            modifier = Modifier.fillMaxSize()
+        )
+    } else if (activeDrilldownStat != null) {
+        if (liveAccount != null) {
+            AccountDetailScreen(
+                account = liveAccount,
+                viewModel = viewModel,
+                onBack = { activeDrilldownStat = null },
+                onOpenStats = { activeDrilldownStat = null },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            VisualBreakdownScreen(
+                viewModel = viewModel,
+                onBack = { activeDrilldownStat = null },
+                onSelectCategory = { cat -> activeDrilldownCategory = cat },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+    }
 }
 
 @Composable
@@ -373,6 +516,7 @@ fun MonthlyBalanceTrendChart(
     sharedScrollState: ScrollState,
     selectedPointIndex: Int?,
     onSelectPoint: (Int?) -> Unit,
+    onOpenPointDetails: (MonthFinanceStat) -> Unit = {},
     modifier: Modifier = Modifier,
     displayYear: Int = Calendar.getInstance().get(Calendar.YEAR),
     currentMonthIndex: Int = Calendar.getInstance().get(Calendar.MONTH)
@@ -601,6 +745,9 @@ fun MonthlyBalanceTrendChart(
                                             } else {
                                                 latestOnSelectPoint(bestIdx)
                                             }
+                                        } else {
+                                            // Tapping elsewhere on the chart closes the popup cleanly
+                                            latestOnSelectPoint(null)
                                         }
                                     }
                                 }
@@ -751,60 +898,99 @@ fun MonthlyBalanceTrendChart(
                 }
             }
 
-            // Redesigned Compact Chart Detail Popup (Requirements 15 & 16)
-            // Reduced to ~40% scale, showing strictly: Month Year, Income (+), Expenses (-)
+            // Interactive Chart Detail Popup: Period, Income, Expenses, Net + tappable "View details ->"
             val activeStat = selectedPointIndex?.let { stats.getOrNull(it) }
             if (activeStat != null) {
                 Surface(
-                    color = Color(0xFF141923).copy(alpha = 0.96f),
-                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF141923).copy(alpha = 0.97f),
+                    shape = RoundedCornerShape(10.dp),
                     shadowElevation = 8.dp,
-                    border = BorderStroke(1.dp, Color(0xFFEF5350).copy(alpha = 0.7f)),
+                    border = BorderStroke(1.2.dp, MintAccent.copy(alpha = 0.75f)),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 4.dp, end = 6.dp)
-                        .widthIn(min = 125.dp, max = 155.dp)
+                        .widthIn(min = 152.dp, max = 195.dp)
+                        .clickable { onOpenPointDetails(activeStat) }
                         .testTag("chart_detail_tooltip")
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${activeStat.monthLabel} $displayYear",
+                                text = activeStat.periodTitle,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
                             IconButton(
                                 onClick = { onSelectPoint(null) },
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(18.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Close Tooltip",
                                     tint = SlateGrey400,
-                                    modifier = Modifier.size(11.dp)
+                                    modifier = Modifier.size(12.dp)
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(2.dp))
-
                         Text(
                             text = "Income: +${CurrencyService.formatDisplayAmount(activeStat.income, baseCurrency, withSuffixSlashEquals = true)}",
                             color = Color(0xFF90CAF9),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Expenses: -${CurrencyService.formatDisplayAmount(activeStat.expenses, baseCurrency, withSuffixSlashEquals = true)}",
                             color = Color(0xFFEF9A9A),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        val netPrefix = if (activeStat.netBalance >= 0) "+" else "-"
+                        Text(
+                            text = "Net: $netPrefix${CurrencyService.formatDisplayAmount(abs(activeStat.netBalance), baseCurrency, withSuffixSlashEquals = true)}",
+                            color = if (activeStat.netBalance >= 0) MintAccent else Color(0xFFFFAB91),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.12f),
+                            modifier = Modifier.padding(vertical = 3.dp)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "View details",
+                                color = MintAccent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = "View details",
+                                tint = MintAccent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
                     }
                 }
             }

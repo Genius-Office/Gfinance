@@ -100,18 +100,13 @@ fun CategoryAnalyticsScreen(
     val transactions by viewModel.transactions.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val baseCurrency by viewModel.baseCurrency.collectAsState()
+    val analyticsPeriod by viewModel.analyticsPeriodState.collectAsState()
 
-    // Period state (dynamically anchored to initialMonthCal, latest transaction date, or current time)
-    val calendar = remember(transactions, categoryName, initialMonthCal) {
-        if (initialMonthCal != null) {
-            initialMonthCal.clone() as Calendar
-        } else {
-            val catTx = transactions.filter { it.category.equals(categoryName, ignoreCase = true) }
-            val latestMillis = catTx.maxOfOrNull { it.dateMillis } ?: transactions.maxOfOrNull { it.dateMillis } ?: System.currentTimeMillis()
-            Calendar.getInstance().apply { timeInMillis = latestMillis }
-        }
+    // Respect the shared evaluator period (Day, Week, Month, Last 3 months, Year, Custom) AND account/type filters!
+    var periodDropdownExpanded by remember { mutableStateOf(false) }
+    val selectedMonthYear = remember(analyticsPeriod.anchorMillis) {
+        Calendar.getInstance().apply { timeInMillis = analyticsPeriod.anchorMillis }
     }
-    var selectedMonthYear by remember { mutableStateOf(calendar.clone() as Calendar) }
     val monthYearFormat = remember { SimpleDateFormat("MMM yyyy", Locale.US) }
     val fullMonthYearFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.US) }
     val shortMonthFormat = remember { SimpleDateFormat("MMM", Locale.US) }
@@ -122,46 +117,45 @@ fun CategoryAnalyticsScreen(
     val curYear = selectedMonthYear.get(Calendar.YEAR)
     val curMonth = selectedMonthYear.get(Calendar.MONTH)
 
-    // Filter transactions for this category in the current month (reusing Calendar instance)
-    val categoryMonthTransactions = remember(transactions, categoryName, curYear, curMonth) {
-        val cal = Calendar.getInstance()
-        transactions.filter { tx ->
-            cal.timeInMillis = tx.dateMillis
-            cal.get(Calendar.YEAR) == curYear &&
-                    cal.get(Calendar.MONTH) == curMonth &&
-                    tx.category.equals(categoryName, ignoreCase = true)
+    val isIncomeCategory = remember(transactions, categoryName, isIncome, analyticsPeriod.typeFilter) {
+        when {
+            isIncome != null -> isIncome
+            analyticsPeriod.typeFilter.equals("INCOME", ignoreCase = true) -> true
+            analyticsPeriod.typeFilter.equals("EXPENSE", ignoreCase = true) -> false
+            else -> {
+                val allCatTx = transactions.filter { it.category.equals(categoryName, ignoreCase = true) }
+                val inc = allCatTx.count { it.type.equals("INCOME", ignoreCase = true) }
+                val exp = allCatTx.count { !it.type.equals("INCOME", ignoreCase = true) }
+                inc > exp
+            }
         }
     }
 
-    val isIncomeCategory = remember(categoryMonthTransactions, transactions, categoryName, isIncome) {
-        if (isIncome != null) {
-            isIncome
-        } else {
-            val allCatTx = transactions.filter { it.category.equals(categoryName, ignoreCase = true) }
-            val inc = allCatTx.count { it.type.equals("INCOME", ignoreCase = true) }
-            val exp = allCatTx.count { !it.type.equals("INCOME", ignoreCase = true) }
-            inc > exp
+    // Filter transactions strictly by shared analyticsPeriod (exact bounds + active account filter + type)
+    // NEVER switches to another period when empty!
+    val periodAllTransactions = remember(transactions, analyticsPeriod) {
+        analyticsPeriod.filterTransactions(transactions, overrideTypeFilter = null)
+    }
+
+    val categoryMonthTransactions = remember(periodAllTransactions, categoryName, isIncomeCategory) {
+        periodAllTransactions.filter { tx ->
+            val matchesCat = tx.category.equals(categoryName, ignoreCase = true)
+            val matchesType = if (isIncomeCategory) tx.type.equals("INCOME", ignoreCase = true)
+            else !tx.type.equals("INCOME", ignoreCase = true) && !tx.type.equals("TRANSFER", ignoreCase = true)
+            matchesCat && matchesType
         }
     }
 
-    val totalCategoryExpense = remember(categoryMonthTransactions, baseCurrency, isIncomeCategory) {
-        categoryMonthTransactions.filter {
-            if (isIncomeCategory) it.type.equals("INCOME", ignoreCase = true)
-            else !it.type.equals("INCOME", ignoreCase = true)
-        }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+    val totalCategoryExpense = remember(categoryMonthTransactions, baseCurrency) {
+        categoryMonthTransactions.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
     }
 
-    val totalMonthVolume = remember(transactions, curYear, curMonth, isIncomeCategory, baseCurrency) {
-        val cal = Calendar.getInstance()
-        val monthTxs = transactions.filter { tx ->
-            cal.timeInMillis = tx.dateMillis
-            cal.get(Calendar.YEAR) == curYear && cal.get(Calendar.MONTH) == curMonth
-        }
+    val totalMonthVolume = remember(periodAllTransactions, isIncomeCategory, baseCurrency) {
         if (isIncomeCategory) {
-            monthTxs.filter { it.type.equals("INCOME", ignoreCase = true) }
+            periodAllTransactions.filter { it.type.equals("INCOME", ignoreCase = true) }
                 .sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
         } else {
-            monthTxs.filter {
+            periodAllTransactions.filter {
                 !it.type.equals("INCOME", ignoreCase = true) && !it.type.equals("TRANSFER", ignoreCase = true)
             }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
         }
@@ -324,37 +318,53 @@ fun CategoryAnalyticsScreen(
                             modifier = Modifier.weight(1f).padding(end = 6.dp)
                         )
 
-                        // Month switcher: < Sept 2026 >
+                        // Shared Period switcher: updates viewModel.analyticsPeriodState so going back reflects the new period!
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = {
-                                    val c = selectedMonthYear.clone() as Calendar
-                                    c.add(Calendar.MONTH, -1)
-                                    selectedMonthYear = c
+                                    viewModel.stepAnalyticsPeriod(-1)
                                     chartPopupOffsetX = 0f
                                     chartPopupOffsetY = 0f
                                 },
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(34.dp).testTag("category_period_prev")
                             ) {
                                 Icon(Icons.Default.ChevronLeft, contentDescription = "Previous", tint = Color.LightGray)
                             }
-                            Text(
-                                text = monthYearFormat.format(selectedMonthYear.time),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                            Box {
+                                Text(
+                                    text = analyticsPeriod.kind.shortLabel,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MintAccent,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .clickable { periodDropdownExpanded = true }
+                                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                                        .testTag("category_period_dropdown")
+                                )
+                                DropdownMenu(
+                                    expanded = periodDropdownExpanded,
+                                    onDismissRequest = { periodDropdownExpanded = false }
+                                ) {
+                                    com.example.domain.AnalyticsPeriodKind.entries.filter { it != com.example.domain.AnalyticsPeriodKind.CUSTOM }.forEach { kind ->
+                                        DropdownMenuItem(
+                                            text = { Text(kind.label, fontWeight = if (analyticsPeriod.kind == kind) FontWeight.Bold else FontWeight.Normal) },
+                                            onClick = {
+                                                viewModel.setAnalyticsPeriodKind(kind)
+                                                periodDropdownExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                             IconButton(
                                 onClick = {
-                                    val c = selectedMonthYear.clone() as Calendar
-                                    c.add(Calendar.MONTH, 1)
-                                    selectedMonthYear = c
+                                    viewModel.stepAnalyticsPeriod(1)
                                     chartPopupOffsetX = 0f
                                     chartPopupOffsetY = 0f
                                 },
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(34.dp).testTag("category_period_next")
                             ) {
                                 Icon(Icons.Default.ChevronRight, contentDescription = "Next", tint = Color.LightGray)
                             }
@@ -383,6 +393,37 @@ fun CategoryAnalyticsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Active Period & Filter Banner at the top of Category Detail screen
+            item(key = "category_active_period_banner") {
+                val filteredAccountName = analyticsPeriod.accountFilterId?.let { id -> accounts.find { it.id == id }?.name }
+                Surface(
+                    color = Color(0xFF1F2A38),
+                    border = BorderStroke(1.dp, MintAccent.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("category_period_banner")
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = analyticsPeriod.detailBannerLabel(),
+                            color = MintAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (filteredAccountName != null || selectedSubcategoryFilter != null) {
+                            Text(
+                                text = buildList {
+                                    add(if (isIncomeCategory) "Type: Income" else "Type: Expenses")
+                                    if (filteredAccountName != null) add("Account: $filteredAccountName")
+                                    if (selectedSubcategoryFilter != null) add("Sub-category: $selectedSubcategoryFilter")
+                                }.joinToString(" · "),
+                                color = Color(0xFFCBD5E1),
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+
             // Category Summary Header Card
             item {
                 Surface(
@@ -412,7 +453,7 @@ fun CategoryAnalyticsScreen(
                                 )
                             }
                             Text(
-                                text = fullMonthYearFormat.format(selectedMonthYear.time),
+                                text = analyticsPeriod.compactLabel(),
                                 color = Color(0xFF94A3B8),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
@@ -664,9 +705,10 @@ fun CategoryAnalyticsScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            "No entries recorded for this category in ${monthYearFormat.format(selectedMonthYear.time)}.",
+                            "No entries in ${analyticsPeriod.detailBannerLabel()}.",
                             color = SlateGrey400,
-                            fontSize = 13.sp
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }

@@ -15,7 +15,8 @@ data class SmsOwnAccount(
     val phoneNumbers: List<String> = emptyList(),
     val accountNumbers: List<String> = emptyList(),
     val senderIds: List<String> = emptyList(),
-    val currentBalance: Double = 0.0
+    val currentBalance: Double = 0.0,
+    val sourceId: String? = null
 )
 
 data class SmsRecentTransaction(

@@ -54,13 +54,14 @@
             </intent-filter>
         </activity>
 
-        <!-- Quick Entry Floating Popup Activity (internal-only; widget PendingIntent launches internally) -->
+        <!-- Quick Entry Floating Popup Activity (isolated taskAffinity so Home Screen widget always opens Quick Entry even when app is running, and closing returns user to where they were) -->
         <activity
             android:name=".ui.QuickEntryActivity"
             android:exported="false"
             android:theme="@style/Theme.QuickEntryDialog"
             android:excludeFromRecents="true"
-            android:launchMode="singleTask"
+            android:taskAffinity="com.aistudio.genstopcentre.quickentry"
+            android:launchMode="singleInstance"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="com.aistudio.genstopcentre.ACTION_QUICK_ENTRY" />

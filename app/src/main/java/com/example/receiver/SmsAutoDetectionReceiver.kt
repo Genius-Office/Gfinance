@@ -689,7 +689,8 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
             phoneNumbers = phoneNumbersCsv.split(",").map { it.trim() }.filter { it.isNotBlank() },
             accountNumbers = accountNumbersCsv.split(",").map { it.trim() }.filter { it.isNotBlank() },
             senderIds = smsSenderIdsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() },
-            currentBalance = currentBalance
+            currentBalance = currentBalance,
+            sourceId = sourceId
         )
 
         fun buildCategoryCatalog(customCategories: List<CustomCategoryEntity>): SmsCategoryCatalog {

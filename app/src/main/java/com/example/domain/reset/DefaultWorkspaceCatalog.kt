@@ -8,77 +8,50 @@ import com.example.data.local.AllocationGroupDao
 import com.example.data.local.AllocationGroupEntity
 import com.example.data.local.AllocationSubdivisionDao
 import com.example.data.local.AllocationSubdivisionEntity
+import com.example.domain.AppLanguage
 import com.example.domain.CategoryRegistry
+import com.example.domain.LanguageService
+import com.example.domain.starter.StarterCatalog
 import java.util.Locale
 
 /**
  * Controlled, versioned catalog of GFinance's essential default workspace data.
  *
- * Guarantees that resetting Accounts, Budgets/Allocations, or Custom Categories
- * leaves exactly ONE clean, non-duplicated set of default records without broken
- * parent-child links or stale balances.
+ * Delegates to [StarterCatalog] so fresh installations and Fresh-Start resets share
+ * one exact set of 13 zero-balance Tanzanian starter accounts with fixed immutable IDs.
  */
 object DefaultWorkspaceCatalog {
 
-    const val CATALOG_VERSION = 1
+    const val CATALOG_VERSION = StarterCatalog.CATALOG_VERSION
 
     data class DefaultAccountSpec(
+        val id: String,
         val name: String,
         val type: String,
         val group: String,
         val currency: String,
         val colorHex: String,
+        val iconKey: String,
+        val smsSenderIdsCsv: String,
         val description: String
     )
 
-    val defaultAccountSpecs: List<DefaultAccountSpec> = listOf(
+    val defaultAccountSpecs: List<DefaultAccountSpec> = StarterCatalog.defaultAccounts.map { s ->
         DefaultAccountSpec(
-            name = "CRDB Main Checking",
-            type = "CHECKING",
-            group = "Banks",
-            currency = "TZS",
-            colorHex = "#1E3A8A",
-            description = "Default bank checking account"
-        ),
-        DefaultAccountSpec(
-            name = "NMB Savings Vault",
-            type = "SAVINGS",
-            group = "Savings",
-            currency = "TZS",
-            colorHex = "#047857",
-            description = "Default savings account"
-        ),
-        DefaultAccountSpec(
-            name = "M-Pesa / Tigo Pesa Wallet",
-            type = "CASH",
-            group = "Mobile Money",
-            currency = "TZS",
-            colorHex = "#D97706",
-            description = "Default mobile money wallet"
-        ),
-        DefaultAccountSpec(
-            name = "DSE Index Investment Portfolio",
-            type = "INVESTMENT",
-            group = "Investments",
-            currency = "TZS",
-            colorHex = "#3B82F6",
-            description = "Default investment portfolio"
-        ),
-        DefaultAccountSpec(
-            name = "Physical Cash Wallet",
-            type = "CASH",
-            group = "Cash",
-            currency = "TZS",
-            colorHex = "#475569",
-            description = "Default physical cash wallet"
+            id = s.id,
+            name = s.nameEn,
+            type = s.type,
+            group = s.groupEn,
+            currency = s.currency,
+            colorHex = s.colorHex,
+            iconKey = s.iconKey,
+            smsSenderIdsCsv = s.smsSenderIdsCsv,
+            description = if (s.isProtectedOthers) "Protected fallback account" else ""
         )
-    )
-
-    private val defaultAccountNamesLower: Set<String> =
-        defaultAccountSpecs.map { it.name.lowercase(Locale.ROOT) }.toSet()
+    }
 
     fun isDefaultAccount(account: AccountEntity): Boolean {
-        return account.name.trim().lowercase(Locale.ROOT) in defaultAccountNamesLower
+        return StarterCatalog.isStarterAccount(account)
     }
 
     fun totalBuiltInCategoryCount(): Int {
@@ -105,64 +78,73 @@ object DefaultWorkspaceCatalog {
         baseCurrency: String = "TZS",
         preservedAccountIds: Set<Long> = emptySet(),
         recomputedBalancesById: Map<Long, Double> = emptyMap(),
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        language: AppLanguage = LanguageService.currentLanguage.value
     ): List<AccountEntity> {
         val current = accountDao.getAllAccountsList()
         val keptDefaults = mutableMapOf<String, AccountEntity>()
 
-        for (spec in defaultAccountSpecs) {
-            val key = spec.name.lowercase(Locale.ROOT)
-            val matches = current.filter { it.name.trim().lowercase(Locale.ROOT) == key }
+        for (spec in StarterCatalog.defaultAccounts) {
+            val localizedName = spec.nameFor(language)
+            val localizedGroup = spec.groupFor(language)
+            val matches = current.filter { acc ->
+                acc.sourceId == spec.id || spec.isDefaultName(acc.name)
+            }
             if (matches.isNotEmpty()) {
                 val primary = matches.firstOrNull { it.id in preservedAccountIds } ?: matches.first()
                 // Remove accidental duplicates of the same default account unless referenced
-                matches.dropWhile { it.id == primary.id }.forEach { dup ->
+                matches.forEach { dup ->
                     if (dup.id != primary.id && dup.id !in preservedAccountIds) {
                         accountDao.deleteAccount(dup)
                     }
                 }
                 val newBalance = recomputedBalancesById[primary.id] ?: 0.0
                 val cleaned = primary.copy(
-                    name = spec.name,
+                    name = localizedName,
                     type = spec.type,
-                    group = spec.group,
+                    group = localizedGroup,
                     currency = primary.currency.ifBlank { baseCurrency },
                     currencyId = primary.currency.ifBlank { baseCurrency },
                     initialBalance = 0.0,
                     openingBalance = 0.0,
                     currentBalance = newBalance,
                     colorHex = spec.colorHex,
+                    icon = spec.iconKey,
                     isHidden = false,
                     isActive = true,
                     isExcludedFromWealth = false,
-                    description = spec.description,
+                    description = if (spec.isProtectedOthers) "Protected fallback account" else "",
+                    sourceId = spec.id,
                     phoneNumbersCsv = "",
                     accountNumbersCsv = "",
-                    smsSenderIdsCsv = "",
+                    smsSenderIdsCsv = spec.smsSenderIdsCsv,
                     updatedAt = nowMillis
                 )
                 accountDao.updateAccount(cleaned)
-                keptDefaults[key] = cleaned
+                keptDefaults[spec.id] = cleaned
             } else {
                 val fresh = AccountEntity(
-                    name = spec.name,
+                    name = localizedName,
                     type = spec.type,
-                    group = spec.group,
+                    group = localizedGroup,
                     currency = baseCurrency.ifBlank { spec.currency },
                     currencyId = baseCurrency.ifBlank { spec.currency },
                     initialBalance = 0.0,
                     openingBalance = 0.0,
                     currentBalance = 0.0,
                     colorHex = spec.colorHex,
+                    icon = spec.iconKey,
                     isHidden = false,
                     isActive = true,
                     isExcludedFromWealth = false,
-                    description = spec.description,
+                    description = if (spec.isProtectedOthers) "Protected fallback account" else "",
+                    sourceId = spec.id,
+                    smsSenderIdsCsv = spec.smsSenderIdsCsv,
                     createdAt = nowMillis,
                     updatedAt = nowMillis
                 )
                 val insertedId = accountDao.insertAccount(fresh)
-                keptDefaults[key] = fresh.copy(id = insertedId)
+                keptDefaults[spec.id] = fresh.copy(id = insertedId)
             }
         }
         return accountDao.getAllAccountsList()

@@ -130,7 +130,8 @@ data class SearchSuggestion(
 fun HelpGuideScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    initialCategory: HelpCategory? = null
+    initialCategory: HelpCategory? = null,
+    onReplayTour: (() -> Unit)? = null
 ) {
     var selectedCategory by remember { mutableStateOf<HelpCategory?>(initialCategory) }
     var selectedTargetSection by remember { mutableStateOf<String?>(null) }
@@ -428,6 +429,61 @@ fun HelpGuideScreen(
                             .fillMaxWidth()
                             .testTag("help_search_input")
                     )
+
+                    // Replay First-Time Starter Tour banner (English / Kiswahili)
+                    if (onReplayTour != null && selectedCategory == null && searchQuery.isBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = ForestGreenPrimary.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, ForestGreenPrimary.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onReplayTour)
+                                .testTag("help_replay_tour_button")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayCircleOutline,
+                                        contentDescription = null,
+                                        tint = ForestGreenPrimary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = "Replay First-Time Tour",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "6-step walkthrough in English or Kiswahili",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                    contentDescription = null,
+                                    tint = ForestGreenPrimary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
 
                     // Live Suggestions Dropdown List as user types
                     AnimatedVisibility(

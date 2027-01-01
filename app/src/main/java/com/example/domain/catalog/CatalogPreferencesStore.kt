@@ -39,17 +39,20 @@ class CatalogPreferencesStore(context: Context) {
     data class CatalogPreferencesState(
         val accountOrderIds: List<Long> = emptyList(),
         val accountOrderNames: List<String> = emptyList(),
+        val accountSortMode: AccountSortMode = AccountSortMode.MY_ORDER,
         val expenseCategoryOrder: List<String> = emptyList(),
         val incomeCategoryOrder: List<String> = emptyList(),
         val subcategoryOrders: Map<String, List<String>> = emptyMap(), // key: categoryKey(type, parent)
         val categoryMeta: Map<String, CatalogVisualMetadata> = emptyMap(), // key: categoryKey(type, name)
         val subcategoryMeta: Map<String, CatalogVisualMetadata> = emptyMap(), // key: subcategoryKey(type, parent, sub)
         val deletedStandardCategories: Set<String> = emptySet(), // key: categoryKey(type, name)
-        val deletedStandardSubcategories: Set<String> = emptySet() // key: subcategoryKey(type, parent, sub)
+        val deletedStandardSubcategories: Set<String> = emptySet(), // key: subcategoryKey(type, parent, sub)
+        val userRenamedStarterIds: Set<String> = emptySet() // fixed starter IDs renamed by user (never overwritten on language switch)
     ) {
         fun toJson(): JSONObject = JSONObject().apply {
             put("accountOrderIds", JSONArray(accountOrderIds))
             put("accountOrderNames", JSONArray(accountOrderNames))
+            put("accountSortMode", accountSortMode.id)
             put("expenseCategoryOrder", JSONArray(expenseCategoryOrder))
             put("incomeCategoryOrder", JSONArray(incomeCategoryOrder))
 
@@ -81,6 +84,7 @@ class CatalogPreferencesStore(context: Context) {
 
             put("deletedStandardCategories", JSONArray(deletedStandardCategories.toList()))
             put("deletedStandardSubcategories", JSONArray(deletedStandardSubcategories.toList()))
+            put("userRenamedStarterIds", JSONArray(userRenamedStarterIds.toList()))
         }
 
         companion object {
@@ -130,13 +134,15 @@ class CatalogPreferencesStore(context: Context) {
                 return CatalogPreferencesState(
                     accountOrderIds = readLongList(obj.optJSONArray("accountOrderIds")),
                     accountOrderNames = readStringList(obj.optJSONArray("accountOrderNames")),
+                    accountSortMode = AccountSortMode.fromId(obj.optString("accountSortMode", AccountSortMode.MY_ORDER.id)),
                     expenseCategoryOrder = readStringList(obj.optJSONArray("expenseCategoryOrder")),
                     incomeCategoryOrder = readStringList(obj.optJSONArray("incomeCategoryOrder")),
                     subcategoryOrders = subOrders,
                     categoryMeta = readMetaMap(obj.optJSONObject("categoryMeta")),
                     subcategoryMeta = readMetaMap(obj.optJSONObject("subcategoryMeta")),
                     deletedStandardCategories = readStringList(obj.optJSONArray("deletedStandardCategories")).toSet(),
-                    deletedStandardSubcategories = readStringList(obj.optJSONArray("deletedStandardSubcategories")).toSet()
+                    deletedStandardSubcategories = readStringList(obj.optJSONArray("deletedStandardSubcategories")).toSet(),
+                    userRenamedStarterIds = readStringList(obj.optJSONArray("userRenamedStarterIds")).toSet()
                 )
             }
         }
@@ -199,6 +205,14 @@ class CatalogPreferencesStore(context: Context) {
         }
     }
 
+    fun setAccountSortMode(mode: AccountSortMode) {
+        updateState {
+            copy(accountSortMode = mode)
+        }
+    }
+
+    fun getAccountSortMode(): AccountSortMode = loadState().accountSortMode
+
     fun saveCategoryOrder(type: String, order: List<String>) {
         val upper = type.trim().uppercase(Locale.ROOT)
         updateState {
@@ -243,6 +257,13 @@ class CatalogPreferencesStore(context: Context) {
         updateState {
             val current = subcategoryMeta[key] ?: CatalogVisualMetadata()
             copy(subcategoryMeta = subcategoryMeta + (key to current.copy(iconKey = iconKey, colorHex = colorHex)))
+        }
+    }
+
+    fun markStarterIdUserRenamed(starterId: String) {
+        if (starterId.isBlank()) return
+        updateState {
+            copy(userRenamedStarterIds = userRenamedStarterIds + starterId)
         }
     }
 

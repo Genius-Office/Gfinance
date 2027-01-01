@@ -2,30 +2,24 @@ package com.example.domain
 
 import android.content.Context
 import com.example.domain.catalog.CatalogPreferencesStore
+import com.example.domain.starter.StarterCatalog
 import java.util.Locale
 
 object CategoryRegistry {
     const val TRANSACTION_FEE_CATEGORY = "Transaction Fees"
     const val OTHERS_CATEGORY = "Others"
 
-    // Categories for EXPENSES
-    val expenseCategories = mapOf(
-        "Food & Beverages" to listOf("Groceries", "Restaurants & Dining", "Coffee & Snacks", "Takeout & Delivery"),
-        "Home Utilities" to listOf("Rent & Housing", "Electricity & Gas", "Water & Trash", "Internet & Mobile", "Home Maintenance"),
-        "Personal Care" to listOf("Health & Fitness", "Salon & Grooming", "Apparel & Clothes", "Cosmetics & Skincare"),
-        "Transportation" to listOf("Fuel & Gas", "Public Transit", "Rideshare & Taxis", "Parking & Tolls", "Auto Maintenance"),
-        "Entertainment & Leisure" to listOf("Streaming & Digital", "Movies & Events", "Hobbies & Gaming", "Outings & Travel"),
-        TRANSACTION_FEE_CATEGORY to listOf("Transfer Fee", "Payment Fee", "ATM & Cash Out Fee", "Government Levy", "Bank Charge"),
-        "Other Expenses" to listOf("Education & Books", "Gifts & Charity", "Medical & Pharmacy", "General Miscellaneous")
-    )
+    // Expense Categories sourced directly from Tanzanian StarterCatalog (most used first)
+    val expenseCategories: Map<String, List<String>> =
+        StarterCatalog.defaultExpenseCategories.associate { spec ->
+            spec.nameEn to spec.subcategories.map { it.en }
+        }
 
-    // Categories for INCOME
-    val incomeCategories = mapOf(
-        "Primary Salary" to listOf("Base Salary", "Overtime Pay", "Commissions"),
-        "Bonuses" to listOf("Annual Bonus", "Performance Incentive", "Holiday Stipend"),
-        "Side Hustle" to listOf("Freelance Work", "Consulting", "Online Sales & Creator", "Gig Economy"),
-        "Other Income" to listOf("Dividends & Interest", "Rental Returns", "Cashback & Rebates", "Gifts & Grants")
-    )
+    // Income Categories sourced directly from Tanzanian StarterCatalog
+    val incomeCategories: Map<String, List<String>> =
+        StarterCatalog.defaultIncomeCategories.associate { spec ->
+            spec.nameEn to spec.subcategories.map { it.en }
+        }
 
     // Categories for OTHER (Investments, Goals, Savings & Debt)
     val otherCategories = mapOf(

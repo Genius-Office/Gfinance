@@ -164,8 +164,10 @@ object AdvisoryDataTools {
         val (start, end) = resolvePeriodBounds(period, nowMillis)
         val inPeriod = allowed.filter { it.dateMillis in start..end }
 
-        val income = inPeriod.filter { it.type.equals("INCOME", ignoreCase = true) }
-            .sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
+        val income = inPeriod.filter {
+            it.type.equals("INCOME", ignoreCase = true) &&
+                !com.example.domain.starter.StarterCatalog.isNonEarningsIncome(it)
+        }.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
         val expenses = inPeriod.filter { BudgetEvaluator.isExpenseTransaction(it) }
             .sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
         val fees = computeTotalFees(inPeriod, baseCurrency)

@@ -125,7 +125,18 @@ object ImportReconciliationEngine {
 
                 if (bestAcc == null) {
                     for (existing in existingAccounts) {
-                        val (nameScore, nameReason) = ImportNormalizer.nameSimilarityScore(displayName, existing.name)
+                        var (nameScore, nameReason) = ImportNormalizer.nameSimilarityScore(displayName, existing.name)
+                        // Also match fixed starter account IDs (English/Swahili defaults & carrier aliases)
+                        // so imports still resolve after renaming or language translation!
+                        val starterAliases = com.example.domain.starter.StarterCatalog.aliasesForAccountSourceId(existing.sourceId)
+                        for (alias in starterAliases) {
+                            val (aliasScore, _) = ImportNormalizer.nameSimilarityScore(displayName, alias)
+                            val cappedAliasScore = if (aliasScore >= 95) 94 else aliasScore
+                            if (cappedAliasScore > nameScore) {
+                                nameScore = cappedAliasScore
+                                nameReason = "Matched starter account (${existing.name})"
+                            }
+                        }
                         if (nameScore == 0) continue
                         var score = nameScore
                         // Respect currency compatibility: penalize currency mismatch so we never auto-merge conflicting currencies!

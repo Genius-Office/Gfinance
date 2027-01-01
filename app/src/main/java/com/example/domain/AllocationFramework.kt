@@ -115,6 +115,35 @@ data class AllocationStrategyFramework(
 
         fun defaultFrameworks(): List<AllocationStrategyFramework> = listOf(
             AllocationStrategyFramework(
+                id = "rule_tz_80_10_10",
+                name = "80/10/10 Starter Plan",
+                description = "Practical Tanzanian starter allocation: 80% needs, 10% family, giving & personal, 10% savings.",
+                segments = listOf(
+                    AllocationSegment(
+                        id = "seg_80_needs",
+                        name = "Needs (Mahitaji)",
+                        percentage = 80.0,
+                        description = "Food & beverages, rent, transport, LUKU/water/gas, airtime & internet, health",
+                        colorHex = "#047857"
+                    ),
+                    AllocationSegment(
+                        id = "seg_10_family_giving_personal",
+                        name = "Family, Giving & Personal",
+                        percentage = 10.0,
+                        description = "Family & friends support, offerings/sadaka, and personal care",
+                        colorHex = "#1E3A8A"
+                    ),
+                    AllocationSegment(
+                        id = "seg_10_savings",
+                        name = "Savings & Investment (Akiba)",
+                        percentage = 10.0,
+                        description = "Emergency fund (Savings), Kibubu, UTT, DSE, and Mgodi transfers",
+                        colorHex = "#D97706"
+                    )
+                ),
+                isCustom = false
+            ),
+            AllocationStrategyFramework(
                 id = "rule_50_30_20",
                 name = "50/30/20 Rule",
                 description = "Classic balanced rule for essential needs, discretionary spending, and future wealth.",

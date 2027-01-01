@@ -71,7 +71,11 @@ class AiAdvisoryAcceptanceTest {
     // Acceptance Test 1: Totals in chat match the Records screen for the same period.
     @Test
     fun acceptance1_chatTotalsMatchRecordsScreenForSamePeriod() = runBlocking {
-        val now = System.currentTimeMillis()
+        // Use deterministic mid-month timestamp so `now - 1 day` is always within THIS_MONTH (even on the 1st of a month)
+        val now = Calendar.getInstance().apply {
+            set(2027, Calendar.JANUARY, 15, 14, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
         val txs = listOf(
             TransactionEntity(id = 1, title = "Monthly Salary", amount = 1_200_000.0, currency = "TZS", type = "INCOME", category = "Primary Salary", dateMillis = now - 86_400_000L),
             TransactionEntity(id = 2, title = "Groceries", amount = 85_000.0, currency = "TZS", type = "EXPENSE", category = "Food & Beverages", dateMillis = now - 43_200_000L),
@@ -190,7 +194,10 @@ class AiAdvisoryAcceptanceTest {
     // Acceptance Test 5: Swahili questions get Swahili answers.
     @Test
     fun acceptance5_swahiliQuestionsGetSwahiliAnswers() = runBlocking {
-        val now = System.currentTimeMillis()
+        val now = Calendar.getInstance().apply {
+            set(2027, Calendar.JANUARY, 15, 14, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
         val txs = listOf(
             TransactionEntity(id = 30, title = "Mshahara", amount = 800_000.0, currency = "TZS", type = "INCOME", category = "Primary Salary", dateMillis = now - 86_400_000L),
             TransactionEntity(id = 31, title = "Chakula sokoni", amount = 45_000.0, currency = "TZS", type = "EXPENSE", category = "Food & Beverages", dateMillis = now - 3_600_000L)

@@ -261,6 +261,10 @@ class BackupSyncJobService : JobService() {
                 } catch (_: Exception) {}
 
                 try {
+                    put("quickEntryConfig", com.example.domain.QuickEntryPreferences.exportJson(applicationContext))
+                } catch (_: Exception) {}
+
+                try {
                     put("catalogPreferences", CatalogPreferencesStore(applicationContext).exportJson())
                 } catch (_: Exception) {}
             }.toString()

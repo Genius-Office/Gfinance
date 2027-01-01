@@ -13,6 +13,7 @@ import com.example.domain.*
 import com.example.domain.backup.*
 import com.example.domain.backup.export.*
 import com.example.domain.catalog.*
+import com.example.domain.starter.*
 import com.example.ui.theme.ThemePreference
 import com.example.ui.viewmodel.AppContainer
 import com.example.widget.QuickEntryWidgetProvider
@@ -531,6 +532,80 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     private val _dataEntryConfig = MutableStateFlow(DataEntryPreferences.load(application))
     val dataEntryConfig: StateFlow<DataEntryConfig> = _dataEntryConfig.asStateFlow()
 
+    // Quick Entry & Widget Selection/Order Settings (Settings -> Data Entry Settings -> Quick Entry)
+    private val _quickEntryConfig = MutableStateFlow(QuickEntryPreferences.load(application))
+    val quickEntryConfig: StateFlow<QuickEntryConfig> = _quickEntryConfig.asStateFlow()
+
+    // Unified Analytics Time Period shared across Evaluator, Category/Sub-category, Account Detail & Stats
+    private val _analyticsPeriodState = MutableStateFlow(AnalyticsPeriodState())
+    val analyticsPeriodState: StateFlow<AnalyticsPeriodState> = _analyticsPeriodState.asStateFlow()
+
+    fun updateAnalyticsPeriodState(transform: AnalyticsPeriodState.() -> AnalyticsPeriodState) {
+        _analyticsPeriodState.value = _analyticsPeriodState.value.transform()
+    }
+
+    fun setAnalyticsPeriodKind(kind: AnalyticsPeriodKind) {
+        _analyticsPeriodState.value = _analyticsPeriodState.value.copy(
+            kind = kind,
+            anchorMillis = if (kind == AnalyticsPeriodKind.MONTH || kind == AnalyticsPeriodKind.DAY || kind == AnalyticsPeriodKind.WEEK || kind == AnalyticsPeriodKind.LAST_3_MONTHS) {
+                System.currentTimeMillis()
+            } else {
+                _analyticsPeriodState.value.anchorMillis
+            }
+        )
+    }
+
+    fun stepAnalyticsPeriod(delta: Int) {
+        _analyticsPeriodState.value = _analyticsPeriodState.value.step(delta)
+    }
+
+    fun setAnalyticsCustomRange(startMillis: Long, endMillis: Long) {
+        _analyticsPeriodState.value = _analyticsPeriodState.value.copy(
+            kind = AnalyticsPeriodKind.CUSTOM,
+            customStartMillis = minOf(startMillis, endMillis),
+            customEndMillis = maxOf(startMillis, endMillis)
+        )
+    }
+
+    fun openAnalyticsForExactMonth(year: Int, monthZeroBased: Int) {
+        _analyticsPeriodState.value = AnalyticsPeriodState.forExactMonth(year, monthZeroBased, _analyticsPeriodState.value)
+    }
+
+    fun openAnalyticsForExactYear(year: Int) {
+        _analyticsPeriodState.value = AnalyticsPeriodState.forExactYear(year, _analyticsPeriodState.value)
+    }
+
+    fun openAnalyticsForExactDay(dayMillis: Long) {
+        _analyticsPeriodState.value = AnalyticsPeriodState.forExactDay(dayMillis, _analyticsPeriodState.value)
+    }
+
+    fun updateQuickEntryConfig(transform: QuickEntryConfig.() -> QuickEntryConfig) {
+        val updated = _quickEntryConfig.value.transform()
+        _quickEntryConfig.value = updated
+        QuickEntryPreferences.save(getApplication(), updated)
+        scheduleWidgetBroadcast(debounceMs = 100L)
+    }
+
+    fun resetQuickEntryConfig() {
+        val fresh = QuickEntryPreferences.reset(getApplication())
+        _quickEntryConfig.value = fresh
+        scheduleWidgetBroadcast(debounceMs = 100L)
+        showMessage("Quick Entry settings reset to defaults")
+    }
+
+    fun selectAllQuickEntryItems() {
+        val updated = QuickEntryFilterEngine.selectAll(
+            accounts = accounts.value,
+            expenseCategories = expenseCatalogCategories.value,
+            incomeCategories = incomeCatalogCategories.value,
+            current = _quickEntryConfig.value
+        )
+        _quickEntryConfig.value = updated
+        QuickEntryPreferences.save(getApplication(), updated)
+        scheduleWidgetBroadcast(debounceMs = 100L)
+        showMessage("All accounts and categories selected for Quick Entry")
+    }
+
     private val _undoBannerEvent = MutableStateFlow<UndoBannerEvent?>(null)
     val undoBannerEvent: StateFlow<UndoBannerEvent?> = _undoBannerEvent.asStateFlow()
 
@@ -806,7 +881,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 phoneNumbers = acc.phoneNumbersCsv.split(",").map { it.trim() }.filter { it.isNotBlank() },
                 accountNumbers = acc.accountNumbersCsv.split(",").map { it.trim() }.filter { it.isNotBlank() },
                 senderIds = acc.smsSenderIdsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() },
-                currentBalance = acc.currentBalance
+                currentBalance = acc.currentBalance,
+                sourceId = acc.sourceId
             )
         }
 
@@ -1390,9 +1466,111 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     // Accounts & Categories Unified Catalog Manager
     val catalogPrefsStore = CatalogPreferencesStore(application)
+    val samplePlanStore = SamplePlanStore(application)
     val accountsCategoriesManager = AccountsCategoriesManager(application, database, catalogPrefsStore)
+    val starterSetupManager = StarterSetupManager(application, database, samplePlanStore, catalogPrefsStore)
     private val _catalogVersion = MutableStateFlow(0L)
     val catalogVersion: StateFlow<Long> = _catalogVersion.asStateFlow()
+
+    private val _starterSampleState = MutableStateFlow(samplePlanStore.loadState())
+    val starterSampleState: StateFlow<StarterSampleState> = _starterSampleState.asStateFlow()
+
+    private val _forceShowTour = MutableStateFlow(false)
+    val forceShowTour: StateFlow<Boolean> = _forceShowTour.asStateFlow()
+
+    fun refreshStarterSampleState() {
+        _starterSampleState.value = samplePlanStore.loadState()
+    }
+
+    fun completeFirstTimeTour() {
+        _starterSampleState.value = samplePlanStore.markTourCompleted(true)
+        _forceShowTour.value = false
+    }
+
+    fun replayFirstTimeTour() {
+        _forceShowTour.value = true
+    }
+
+    fun removeAllStarterSamples() {
+        _starterSampleState.value = samplePlanStore.removeAllSamples()
+        val msg = if (currentLanguage.value == AppLanguage.SWAHILI) {
+            "Mifano yote imeondolewa. Data yako halisi iko salama."
+        } else {
+            "All sample items removed. Your real data is untouched."
+        }
+        showMessage(msg)
+    }
+
+    fun useSampleBudget(sample: SamplePlanCatalog.SampleBudget, reviewedAmount: Double = sample.amountTzs) {
+        launchSafe(Dispatchers.IO) {
+            starterSetupManager.convertSampleBudgetToReal(sample, reviewedAmount)
+            withContext(Dispatchers.Main) {
+                _starterSampleState.value = samplePlanStore.loadState()
+                showMessage("Added '${sample.titleFor(currentLanguage.value)}' to your real budgets!")
+            }
+        }
+    }
+
+    fun useSampleGoal(
+        sample: SamplePlanCatalog.SampleGoal,
+        reviewedTargetAmount: Double = sample.targetAmountTzs,
+        reviewedTargetDateMillis: Long? = null
+    ) {
+        launchSafe(Dispatchers.IO) {
+            starterSetupManager.convertSampleGoalToReal(
+                sample = sample,
+                language = currentLanguage.value,
+                reviewedTargetAmount = reviewedTargetAmount,
+                reviewedTargetDateMillis = reviewedTargetDateMillis
+            )
+            withContext(Dispatchers.Main) {
+                _starterSampleState.value = samplePlanStore.loadState()
+                showMessage("Added '${sample.titleFor(currentLanguage.value)}' to your real goals!")
+            }
+        }
+    }
+
+    fun useSampleMilestone(
+        sample: SamplePlanCatalog.SampleMilestone,
+        reviewedTargetAmount: Double = sample.targetAmountTzs
+    ) {
+        launchSafe(Dispatchers.IO) {
+            starterSetupManager.convertSampleMilestoneToReal(sample, currentLanguage.value, reviewedTargetAmount)
+            withContext(Dispatchers.Main) {
+                _starterSampleState.value = samplePlanStore.loadState()
+                showMessage("Added '${sample.titleFor(currentLanguage.value)}' to your milestones!")
+            }
+        }
+    }
+
+    fun useSampleHabit(sample: SamplePlanCatalog.SampleHabit) {
+        launchSafe(Dispatchers.IO) {
+            starterSetupManager.convertSampleHabitToReal(sample, currentLanguage.value)
+            withContext(Dispatchers.Main) {
+                _starterSampleState.value = samplePlanStore.loadState()
+                showMessage("Added '${sample.titleFor(currentLanguage.value)}' to your habits!")
+            }
+        }
+    }
+
+    fun useSampleReminder(
+        sample: SamplePlanCatalog.SampleReminder,
+        reviewedAmount: Double? = sample.amountTzs,
+        reviewedDueDateMillis: Long? = null
+    ) {
+        launchSafe(Dispatchers.IO) {
+            starterSetupManager.convertSampleReminderToReal(
+                sample = sample,
+                language = currentLanguage.value,
+                reviewedAmount = reviewedAmount,
+                reviewedDueDateMillis = reviewedDueDateMillis
+            )
+            withContext(Dispatchers.Main) {
+                _starterSampleState.value = samplePlanStore.loadState()
+                showMessage("Added '${sample.titleFor(currentLanguage.value)}' to your reminders!")
+            }
+        }
+    }
 
     private fun bumpCatalogVersion() {
         _catalogVersion.value = _catalogVersion.value + 1L
@@ -1421,36 +1599,66 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         accountOrderPrefs.edit().putString("account_group_order", newGroups.joinToString(",")).apply()
     }
 
-    // Accounts Management ordered by user preferences (supports ID + name fallback across backup/restore)
+    // Account Sorting Mode (My order, Name A to Z, Most used, Last used, Highest balance)
+    private val _accountSortMode = MutableStateFlow(catalogPrefsStore.getAccountSortMode())
+    val accountSortMode: StateFlow<com.example.domain.catalog.AccountSortMode> = _accountSortMode.asStateFlow()
+
+    fun setAccountSortMode(mode: com.example.domain.catalog.AccountSortMode) {
+        catalogPrefsStore.setAccountSortMode(mode)
+        _accountSortMode.value = mode
+        bumpCatalogVersion()
+        scheduleWidgetBroadcast(debounceMs = 100L)
+        showMessage("Accounts sorted by: ${mode.label}")
+    }
+
+    // Accounts Management ordered by chosen AccountSortMode (manual order is always preserved)
     val accounts: StateFlow<List<AccountEntity>> = combine(
         repository.allAccounts,
         _accountOrderIds,
+        transactions,
+        baseCurrency,
         _catalogVersion
-    ) { rawAccounts, orderIds, _ ->
+    ) { rawAccounts, orderIds, txs, cur, _ ->
         val state = catalogPrefsStore.loadState()
         val effectiveIds = orderIds.ifEmpty { state.accountOrderIds }
-        accountsCategoriesManager.orderAccounts(rawAccounts, effectiveIds, state.accountOrderNames)
+        accountsCategoriesManager.orderAccounts(
+            rawAccounts = rawAccounts,
+            orderIds = effectiveIds,
+            orderNames = state.accountOrderNames,
+            sortMode = state.accountSortMode,
+            transactions = txs,
+            baseCurrency = cur
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val visibleAccounts: StateFlow<List<AccountEntity>> = accounts.map { list ->
         list.filter { !it.isHidden }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val quickEntryAccounts: StateFlow<List<AccountEntity>> = combine(
+        accounts,
+        _quickEntryConfig
+    ) { sortedAccounts, qeCfg ->
+        QuickEntryFilterEngine.resolveQuickEntryAccounts(sortedAccounts, qeCfg)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     // Custom Categories
     val customCategories: StateFlow<List<CustomCategoryEntity>> = repository.allCustomCategories
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Unified Expense & Income Category Catalogs (respecting order, visuals, hidden flags, entry counts)
+    // Unified Expense & Income Category Catalogs (respecting order, visuals, hidden flags, language & entry counts)
     val expenseCatalogCategories: StateFlow<List<CatalogCategoryItem>> = combine(
         customCategories,
         transactions,
-        _catalogVersion
-    ) { customCats, txs, _ ->
+        _catalogVersion,
+        currentLanguage
+    ) { customCats, txs, _, lang ->
         accountsCategoriesManager.buildCategoriesList(
             type = "EXPENSE",
             customCategories = customCats,
             transactions = txs,
-            includeHidden = true
+            includeHidden = true,
+            language = lang
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -1458,13 +1666,15 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     val incomeCatalogCategories: StateFlow<List<CatalogCategoryItem>> = combine(
         customCategories,
         transactions,
-        _catalogVersion
-    ) { customCats, txs, _ ->
+        _catalogVersion,
+        currentLanguage
+    ) { customCats, txs, _, lang ->
         accountsCategoriesManager.buildCategoriesList(
             type = "INCOME",
             customCategories = customCats,
             transactions = txs,
-            includeHidden = true
+            includeHidden = true,
+            language = lang
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -1479,6 +1689,20 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         list.filter { !it.isHidden }.map { cat ->
             cat.copy(subcategories = cat.subcategories.filter { !it.isHidden })
         }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val quickEntryExpenseCategories: StateFlow<List<CatalogCategoryItem>> = combine(
+        expenseCatalogCategories,
+        _quickEntryConfig
+    ) { cats, qeCfg ->
+        QuickEntryFilterEngine.resolveQuickEntryCategories("EXPENSE", cats, qeCfg)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val quickEntryIncomeCategories: StateFlow<List<CatalogCategoryItem>> = combine(
+        incomeCatalogCategories,
+        _quickEntryConfig
+    ) { cats, qeCfg ->
+        QuickEntryFilterEngine.resolveQuickEntryCategories("INCOME", cats, qeCfg)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Intelligent Financial Import History & Profiles
@@ -1582,8 +1806,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         launchSafe(Dispatchers.Default) {
             repository.allTransactions
                 .map { txs ->
-                    txs.filter { it.type.equals("INCOME", ignoreCase = true) }
-                        .sumOf { CurrencyService.convert(it.amount, it.currency, CurrencyService.baseCurrency.value) }
+                    txs.filter {
+                        it.type.equals("INCOME", ignoreCase = true) &&
+                            !StarterCatalog.isNonEarningsIncome(it)
+                    }.sumOf { CurrencyService.convert(it.amount, it.currency, CurrencyService.baseCurrency.value) }
                 }
                 .flowOn(Dispatchers.Default)
                 .collect { accumulatedInc ->
@@ -1828,6 +2054,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         } catch (_: Exception) {}
 
         try {
+            root.put("starterSampleState", samplePlanStore.exportJson())
+        } catch (_: Exception) {}
+
+        try {
             val customWords = DescriptionWordService.getCustomWords(getApplication())
             val wordsJson = org.json.JSONObject()
             customWords.forEach { (cat, words) ->
@@ -1838,6 +2068,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
         try {
             root.put("dataEntryConfig", _dataEntryConfig.value.toJson())
+        } catch (_: Exception) {}
+
+        try {
+            root.put("quickEntryConfig", _quickEntryConfig.value.toJson())
         } catch (_: Exception) {}
 
         try {
@@ -2086,6 +2320,15 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     bumpCatalogVersion()
                 } catch (_: Exception) {}
             }
+            if (root.has("starterSampleState")) {
+                try {
+                    _starterSampleState.value = samplePlanStore.importJson(root.getJSONObject("starterSampleState"))
+                } catch (_: Exception) {}
+            } else {
+                // Restored legacy backup: never re-enable first-time tour or sample items over restored data
+                _starterSampleState.value = samplePlanStore.removeAllSamples()
+                samplePlanStore.markTourCompleted(true)
+            }
             if (root.has("customDescriptionWords")) {
                 try {
                     val cw = root.getJSONObject("customDescriptionWords")
@@ -2106,6 +2349,14 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     _dataEntryConfig.value = restored
                 } catch (_: Exception) {}
             }
+            if (root.has("quickEntryConfig")) {
+                try {
+                    val qe = root.getJSONObject("quickEntryConfig")
+                    val restored = QuickEntryPreferences.importJson(getApplication(), qe)
+                    _quickEntryConfig.value = restored
+                } catch (_: Exception) {}
+            }
+            _accountSortMode.value = catalogPrefsStore.getAccountSortMode()
             if (root.has("appearanceLayoutConfig")) {
                 try {
                     val al = root.getJSONObject("appearanceLayoutConfig")
@@ -3961,6 +4212,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             _smsSensorConfig.value = smsSensorPrefs.loadConfig()
             _widgetConfig.value = widgetPrefs.loadConfig()
             _dataEntryConfig.value = DataEntryPreferences.load(getApplication())
+            _quickEntryConfig.value = QuickEntryPreferences.load(getApplication())
+            _accountSortMode.value = catalogPrefsStore.getAccountSortMode()
             bumpCatalogVersion()
             val snap = res.undoSnapshot
             if (snap != null) {
@@ -4925,6 +5178,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     // Language Actions
     fun setAppLanguage(lang: AppLanguage) {
         LanguageService.setLanguage(getApplication(), lang)
+        launchSafe(Dispatchers.IO) {
+            starterSetupManager.applyLanguageToStarterAccounts(lang)
+            bumpCatalogVersion()
+        }
         val msg = if (lang == AppLanguage.SWAHILI) {
             "Lugha imebadilishwa kuwa Kiswahili kwa mafanikio!"
         } else {
@@ -6133,7 +6390,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 "In hand", "buz & savings ✨📠", "Network 💰", "Network",
                 "Banks", "Savings / Investments", "Investments", "Savings", "Cash", "Liabilities", "Other"
             )
+            bumpCatalogVersion()
         }
+        refreshStarterSampleState()
 
         if (com.example.domain.reset.ResetDepartment.BUDGETS_AND_ALLOCATION in resetSet) {
             val freshFrameworks = loadFrameworks()
@@ -6158,6 +6417,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             _appMode.value = AppMode.LEARNER
             _widgetConfig.value = widgetPrefs.loadConfig()
             _dataEntryConfig.value = DataEntryPreferences.load(getApplication())
+            _quickEntryConfig.value = QuickEntryPreferences.load(getApplication())
+            _accountSortMode.value = catalogPrefsStore.getAccountSortMode()
             _journalSortOption.value = JournalSortOption.DEFAULT
             _nextExpenseSortOption.value = NextExpenseSortOption.DEFAULT
             _accountOrderIds.value = emptyList()
