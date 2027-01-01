@@ -19,6 +19,30 @@ data class SmsOwnAccount(
     val sourceId: String? = null
 )
 
+enum class SmsExpenseClassificationKey(
+    val id: String,
+    val label: String,
+    val defaultCategory: String,
+    val defaultSubcategory: String
+) {
+    ELECTRICITY("ELECTRICITY", "Electricity (LUKU)", "Home & Utilities", "Electricity"),
+    INTERNET_BUNDLES("INTERNET_BUNDLES", "Internet bundles", "Airtime & Internet", "Internet Bundles"),
+    AIRTIME("AIRTIME", "Airtime", "Airtime & Internet", "Airtime"),
+    WATER("WATER", "Water", "Home & Utilities", "Water"),
+    GOVERNMENT_PAYMENTS("GOVERNMENT_PAYMENTS", "Government payments", "Government", ""),
+    LOAN_CHARGES("LOAN_CHARGES", "Loan charges", "Debt Repayment", "");
+
+    companion object {
+        fun fromId(raw: String?): SmsExpenseClassificationKey? =
+            entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) }
+    }
+}
+
+data class SmsExpenseClassification(
+    val category: String,
+    val subcategory: String = ""
+)
+
 data class SmsRecentTransaction(
     val id: Long,
     val type: String,
@@ -37,7 +61,9 @@ data class SmsRecentTransaction(
     val isPendingReview: Boolean = false,
     val title: String = "",
     val notes: String = "",
-    val groupId: String? = null
+    val groupId: String? = null,
+    val category: String = "",
+    val subcategory: String = ""
 )
 
 data class SmsCategoryCatalog(
@@ -88,16 +114,19 @@ data class SmsSensorConfig(
     val defaultAccountName: String = "Auto Detect / Default",
     val autoMatchSenderToAccount: Boolean = true, // If true, matches e.g. "M-PESA" to an account named M-Pesa
     val minAmountThreshold: Double = 0.0,
-    val notifyOnDetection: Boolean = true
+    val notifyOnDetection: Boolean = true,
+    val estimateFeesFromTariffs: Boolean = false, // Add tariffs: estimate missing fees from Transfer Tariffs when ON
+    val expenseClassifications: Map<String, SmsExpenseClassification> = emptyMap() // User overrides for electricity, bundles, airtime, water, government, loan charges
 ) {
     companion object {
         val defaultPresetSenders = listOf(
-            "MPESA", "M-PESA",
+            "MPESA", "M-PESA", "SONGESHA",
             "TIGOPESA", "TIGO PESA", "TIGO-PESA",
             "MIXX", "MIXX BY YAS", "MIXXBYYAS", "YAS",
             "AIRTELMONEY", "AIRTEL MONEY", "AIRTEL",
             "HALOPESA", "HALO PESA",
             "SELCOM", "SELCOMPAY", "SELCOMPESA", "SELCOM PESA", "SELCOM LIPA",
+            "LUKU", "TANESCO", "DAWASA", "GEPG",
             "AZAMPESA", "TTCL PESA", "EZY PESA", "M-KOBA",
             "CRDB", "CRDB BANK", "NMB", "NMB BANK", "NBC", "NBC BANK",
             "EQUITY", "KCB", "STANBIC", "ABSA", "TPB", "DTB", "EXIM", "BOA",
@@ -108,14 +137,15 @@ data class SmsSensorConfig(
         val defaultIncomeKeywords = listOf(
             "received", "has received", "credited", "deposit", "deposited", "cash in",
             "salary", "refund", "paid by", "transferred from", "cashback",
-            "ingizo", "umepokea", "umewekewa", "umeweka", "kuweka"
+            "ingizo", "umepokea", "umewekewa", "umeweka", "kuweka",
+            "kimewekwa", "imewekwa", "wekwa", "mkopo", "songesha"
         )
 
         val defaultExpenseKeywords = listOf(
-            "sent to", "sent", "paid to", "paid", "debited", "withdrawn", "cash out",
+            "sent to", "sent", "paid to", "paid", "debited", "withdrawn", "withdrew", "withdraw", "cash out",
             "purchase", "transferred to", "spent", "bought", "charge",
             "kutoa", "umetoa", "umetuma", "ulizotuma", "umelipa", "umenunua",
-            "kwenda", "malipo"
+            "kwenda", "malipo", "luku", "buy bundle", "kifurushi", "deni"
         )
     }
 }
@@ -146,7 +176,13 @@ data class SmsDetectionResult(
     val dateMillis: Long = System.currentTimeMillis(),
     val confidence: Double = 0.9,
     val needsCheck: Boolean = false,
-    val checkNote: String = ""
+    val checkNote: String = "",
+    val isFeeEstimated: Boolean = false,
+    val feeExplicitlyStated: Boolean = false,
+    val loanPrincipalAmount: Double = 0.0,
+    val loanChargeAmount: Double = 0.0,
+    val loanRepaymentDueAmount: Double = 0.0,
+    val isUnknownFormatForReview: Boolean = false
 ) {
     val reference: String get() = referenceCode
     val dateTime: Long get() = dateMillis

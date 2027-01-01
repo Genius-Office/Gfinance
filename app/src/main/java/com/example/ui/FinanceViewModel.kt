@@ -908,7 +908,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     isPendingReview = false,
                     title = tx.title,
                     notes = tx.notes,
-                    groupId = tx.groupId
+                    groupId = tx.groupId,
+                    category = tx.category,
+                    subcategory = tx.subcategory
                 )
             }
         val pendingRecent = smsSensorPrefs.loadPendingReviews().map { r ->
@@ -929,7 +931,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 rawText = r.rawSmsBody,
                 isPendingReview = true,
                 title = r.title,
-                notes = r.note
+                notes = r.note,
+                category = r.category,
+                subcategory = r.subcategory
             )
         }
 
@@ -960,7 +964,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             ownAccounts = ownAccounts,
             recentTransactions = recentTxs,
             categoryCatalog = catalog,
-            receivedAtMillis = System.currentTimeMillis()
+            receivedAtMillis = System.currentTimeMillis(),
+            tariffSchedules = _tariffSchedules.value
         )
     }
 
@@ -982,7 +987,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             ownAccounts = ownAccounts,
             recentTransactions = recentTxs,
             categoryCatalog = catalog,
-            receivedAtMillis = receivedAtMillis
+            receivedAtMillis = receivedAtMillis,
+            tariffSchedules = _tariffSchedules.value
         )
     }
 
@@ -1999,6 +2005,15 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 put("incomeSources", org.json.JSONArray(smsPrefs.incomeSources))
                 put("incomeSourceGroups", org.json.JSONObject(smsPrefs.incomeSourceGroups))
                 put("merchantMemory", org.json.JSONObject(smsPrefs.merchantMemory))
+                put("estimateFeesFromTariffs", smsPrefs.estimateFeesFromTariffs)
+                val ecObj = org.json.JSONObject()
+                smsPrefs.expenseClassifications.forEach { (k, v) ->
+                    ecObj.put(k, org.json.JSONObject().apply {
+                        put("category", v.category)
+                        put("subcategory", v.subcategory)
+                    })
+                }
+                put("expenseClassifications", ecObj)
             }
             root.put("smsSensorConfig", smsJson)
         } catch (_: Exception) {}
@@ -2227,6 +2242,19 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                         }
                         return map
                     }
+                    val restoredClassifications = linkedMapOf<String, SmsExpenseClassification>()
+                    s.optJSONObject("expenseClassifications")?.let { ecObj ->
+                        val keys = ecObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            val item = ecObj.optJSONObject(k) ?: continue
+                            val c = item.optString("category", "").trim()
+                            val sub = item.optString("subcategory", "").trim()
+                            if (k.isNotBlank() && c.isNotBlank()) {
+                                restoredClassifications[k] = SmsExpenseClassification(c, sub)
+                            }
+                        }
+                    }
                     updateSmsSensorConfig {
                         copy(
                             isEnabled = s.optBoolean("isEnabled", isEnabled),
@@ -2245,7 +2273,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                             defaultAccountName = s.optString("defaultAccountName", defaultAccountName),
                             autoMatchSenderToAccount = s.optBoolean("autoMatchSender", autoMatchSenderToAccount),
                             minAmountThreshold = s.optDouble("minAmount", minAmountThreshold),
-                            notifyOnDetection = s.optBoolean("notify", notifyOnDetection)
+                            notifyOnDetection = s.optBoolean("notify", notifyOnDetection),
+                            estimateFeesFromTariffs = s.optBoolean("estimateFeesFromTariffs", estimateFeesFromTariffs),
+                            expenseClassifications = if (s.has("expenseClassifications")) restoredClassifications else expenseClassifications
                         )
                     }
                 } catch (_: Exception) {}

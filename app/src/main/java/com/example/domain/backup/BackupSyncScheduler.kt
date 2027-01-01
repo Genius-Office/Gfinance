@@ -252,6 +252,15 @@ class BackupSyncJobService : JobService() {
                             put("incomeSources", JSONArray(smsCfg.incomeSources))
                             put("incomeSourceGroups", JSONObject(smsCfg.incomeSourceGroups))
                             put("merchantMemory", JSONObject(smsCfg.merchantMemory))
+                            put("estimateFeesFromTariffs", smsCfg.estimateFeesFromTariffs)
+                            val ecObj = JSONObject()
+                            smsCfg.expenseClassifications.forEach { (k, v) ->
+                                ecObj.put(k, JSONObject().apply {
+                                    put("category", v.category)
+                                    put("subcategory", v.subcategory)
+                                })
+                            }
+                            put("expenseClassifications", ecObj)
                         }
                     )
                 } catch (_: Exception) {}
