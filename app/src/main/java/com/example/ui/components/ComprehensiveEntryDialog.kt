@@ -18,6 +18,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -37,11 +39,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -230,6 +236,23 @@ fun ComprehensiveEntryDialog(
     var showKeypad by remember { mutableStateOf(true) }
     // Active bottom picker mode: ACCOUNTS, CATEGORIES, or NOTES
     var activePickerMode by remember { mutableStateOf(PickerMode.ACCOUNTS) }
+
+    // Mutually exclusive keyboard contract: numeric keypad and system typing keyboard never coexist.
+    val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    var wasImeVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(isImeVisible) {
+        if (isImeVisible && !wasImeVisible) {
+            showKeypad = false
+            isSelectionAreaVisible = false
+        }
+        wasImeVisible = isImeVisible
+    }
+    LaunchedEffect(showKeypad) {
+        if (showKeypad) {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
+    }
 
     // Date
     val calendar = remember { Calendar.getInstance() }
@@ -1028,6 +1051,8 @@ fun ComprehensiveEntryDialog(
                                             isSelectionAreaVisible = false
                                         }
                                         3 -> {
+                                            keyboardController?.hide()
+                                            focusManager.clearFocus(force = true)
                                             activePickerMode = PickerMode.NOTES
                                             isSelectionAreaVisible = true
                                             showKeypad = false
@@ -1551,6 +1576,17 @@ fun ComprehensiveEntryDialog(
                                             textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
                                             cursorBrush = SolidColor(Color(0xFF3B82F6)),
                                             singleLine = true,
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Text,
+                                                capitalization = KeyboardCapitalization.Sentences,
+                                                imeAction = ImeAction.Done
+                                            ),
+                                            keyboardActions = KeyboardActions(
+                                                onDone = {
+                                                    focusManager.clearFocus()
+                                                    keyboardController?.hide()
+                                                }
+                                            ),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .testTag("entry_note_input")
@@ -1558,6 +1594,7 @@ fun ComprehensiveEntryDialog(
                                                     if (focusState.isFocused) {
                                                         activePickerMode = PickerMode.NOTES
                                                         showKeypad = false
+                                                        isSelectionAreaVisible = false
                                                     }
                                                 },
                                             decorationBox = { innerTextField ->
@@ -1569,6 +1606,8 @@ fun ComprehensiveEntryDialog(
                                         )
                                         IconButton(
                                             onClick = {
+                                                keyboardController?.hide()
+                                                focusManager.clearFocus(force = true)
                                                 activePickerMode = PickerMode.NOTES
                                                 isSelectionAreaVisible = true
                                                 showKeypad = false
@@ -1638,9 +1677,26 @@ fun ComprehensiveEntryDialog(
                                             textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
                                             cursorBrush = SolidColor(Color(0xFF3B82F6)),
                                             singleLine = true,
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Text,
+                                                capitalization = KeyboardCapitalization.Sentences,
+                                                imeAction = ImeAction.Done
+                                            ),
+                                            keyboardActions = KeyboardActions(
+                                                onDone = {
+                                                    focusManager.clearFocus()
+                                                    keyboardController?.hide()
+                                                }
+                                            ),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .testTag("entry_description_input"),
+                                                .testTag("entry_description_input")
+                                                .onFocusChanged { focusState ->
+                                                    if (focusState.isFocused) {
+                                                        showKeypad = false
+                                                        isSelectionAreaVisible = false
+                                                    }
+                                                },
                                             decorationBox = { innerTextField ->
                                                 if (title.isEmpty()) {
                                                     Text("Description", color = Color(0xFF94A3B8), fontSize = 14.sp)
@@ -1990,7 +2046,7 @@ fun ComprehensiveEntryDialog(
                 // ================= BOTTOM CONDITIONAL VIEW: KEYPAD vs SELECTION ZONE =================
                 if (inGroupView) {
                     // Group mode renders rows above pinned Total + Save; system keypad handles input
-                } else if (showKeypad) {
+                } else if (showKeypad && !isImeVisible) {
                     // Custom 4x4 keypad (fixed intrinsic height so it never gets crushed on compact screens)
                     FinancialKeypad(
                         currentAmount = amountStr,

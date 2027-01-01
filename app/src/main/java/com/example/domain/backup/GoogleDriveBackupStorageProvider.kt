@@ -170,10 +170,16 @@ class GoogleDriveBackupStorageProvider(
                 val respBody = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val detail = extractGoogleError(respBody, "HTTP ${response.code}")
-                    val errMsg = if (response.code == 401 || response.code == 403) {
-                        "Google Drive authorization expired or rejected ($detail). Please sign in again."
-                    } else {
-                        "Google Drive upload failed ($detail)."
+                    if (response.code == 401) {
+                        authManager.invalidateCachedAccessToken()
+                    }
+                    val errMsg = when {
+                        response.code == 403 && detail.contains("Drive API", ignoreCase = true) ->
+                            "Google Drive API is not enabled for this Google Cloud project yet ($detail)."
+                        response.code == 401 || response.code == 403 ->
+                            "Google Drive authorization expired or rejected ($detail). Please sign in again."
+                        else ->
+                            "Google Drive upload failed ($detail)."
                     }
                     lastError = errMsg
                     prefs.edit().putString("gdrive_last_status_message", errMsg).apply()
@@ -259,7 +265,14 @@ class GoogleDriveBackupStorageProvider(
                 val bodyStr = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val detail = extractGoogleError(bodyStr, "HTTP ${response.code}")
-                    lastError = "Could not list Google Drive backups ($detail)."
+                    if (response.code == 401) {
+                        authManager.invalidateCachedAccessToken()
+                    }
+                    lastError = if (response.code == 403 && detail.contains("Drive API", ignoreCase = true)) {
+                        "Google Drive API is not enabled for this Google Cloud project yet ($detail)."
+                    } else {
+                        "Could not list Google Drive backups ($detail)."
+                    }
                     Log.w(TAG, lastError!!)
                     return@withContext if (response.code == 401 || response.code == 403) {
                         emptyList()

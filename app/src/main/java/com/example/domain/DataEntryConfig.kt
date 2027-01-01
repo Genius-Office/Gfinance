@@ -72,7 +72,7 @@ data class DataEntryConfig(
     val lastUsedCategory: String = "",
     val lastUsedSubcategory: String = "",
     val suggestionHistoryClearedAtMillis: Long = 0L,
-    val defaultRecordsView: String = "TODAY" // "TODAY", "DAILY", "MONTHLY", "CALENDAR"
+    val defaultRecordsView: String = "DAILY" // "TODAY", "DAILY", "MONTHLY", "CALENDAR"
 ) {
     fun isFieldVisible(field: OptionalEntryField): Boolean = visibleFields.contains(field)
 
@@ -177,10 +177,10 @@ data class DataEntryConfig(
                 .takeIf { it == "EXPENSE" || it == "INCOME" || it == "TRANSFER" }
                 ?: "EXPENSE"
 
-            val recordsView = obj.optString("defaultRecordsView", "TODAY")
+            val recordsView = obj.optString("defaultRecordsView", "DAILY")
                 .uppercase(Locale.ROOT)
                 .takeIf { it == "TODAY" || it == "DAILY" || it == "MONTHLY" || it == "CALENDAR" }
-                ?: "TODAY"
+                ?: "DAILY"
 
             return DataEntryConfig(
                 fieldOrder = order,

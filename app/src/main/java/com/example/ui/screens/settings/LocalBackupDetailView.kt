@@ -1,12 +1,18 @@
 package com.example.ui.screens.settings
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -39,6 +45,7 @@ import com.example.domain.backup.BackupDestination
 import com.example.domain.backup.BackupEngine
 import com.example.domain.backup.BackupItem
 import com.example.domain.backup.BackupValidationResult
+import com.example.domain.backup.GoogleDriveAuthManager
 import com.example.domain.backup.export.CustomExportResult
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
@@ -90,6 +97,47 @@ fun LocalBackupDetailView(
     // OAuth Client ID expandable setup state
     var showAdvancedOAuth by remember { mutableStateOf(false) }
     var oauthClientIdInput by remember(backupOAuthClientId) { mutableStateOf(backupOAuthClientId) }
+    var isAuthorizingDrive by remember { mutableStateOf(false) }
+
+    // Native Google Play Services AuthorizationClient launcher (no custom URI scheme / browser redirect)
+    val driveAuthorizationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { activityResult ->
+        if (activityResult.resultCode == Activity.RESULT_OK && activityResult.data != null) {
+            try {
+                val authorizationResult = Identity.getAuthorizationClient(context)
+                    .getAuthorizationResultFromIntent(activityResult.data)
+                val accessToken = authorizationResult.accessToken
+                if (!accessToken.isNullOrBlank()) {
+                    viewModel.completeNativeGoogleDriveAuth(accessToken) {
+                        isAuthorizingDrive = false
+                    }
+                } else {
+                    isAuthorizingDrive = false
+                    viewModel.reportGoogleDriveAuthError(
+                        "Google did not grant a Drive access token. Please try again and approve Drive access."
+                    )
+                }
+            } catch (e: ApiException) {
+                isAuthorizingDrive = false
+                if (e.statusCode == CommonStatusCodes.CANCELED || e.statusCode == 12501) {
+                    Toast.makeText(context, "Google Drive sign-in cancelled", Toast.LENGTH_SHORT).show()
+                } else {
+                    viewModel.reportGoogleDriveAuthError(
+                        GoogleDriveAuthManager.describeAuthorizationFailure(e)
+                    )
+                }
+            } catch (e: Exception) {
+                isAuthorizingDrive = false
+                viewModel.reportGoogleDriveAuthError(
+                    GoogleDriveAuthManager.describeAuthorizationFailure(e)
+                )
+            }
+        } else {
+            isAuthorizingDrive = false
+            Toast.makeText(context, "Google Drive sign-in cancelled", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     // Encryption passphrase dialog state
     var showPassphraseDialog by remember { mutableStateOf(false) }
@@ -365,18 +413,72 @@ fun LocalBackupDetailView(
                     if (!isCloudAuthorized) {
                         Button(
                             onClick = {
+                                if (isAuthorizingDrive) return@Button
+                                isAuthorizingDrive = true
+                                viewModel.unifiedBackupManager.setCloudSyncError(null)
                                 try {
-                                    val authUri = viewModel.buildGoogleDriveAuthUri()
-                                    val intent = Intent(Intent.ACTION_VIEW, authUri)
-                                    context.startActivity(intent)
+                                    val hostActivity = context.findHostActivity()
+                                    val client = if (hostActivity != null) {
+                                        Identity.getAuthorizationClient(hostActivity)
+                                    } else {
+                                        Identity.getAuthorizationClient(context)
+                                    }
+                                    val authRequest = GoogleDriveAuthManager.buildNativeAuthorizationRequest()
+                                    client.authorize(authRequest)
+                                        .addOnSuccessListener { result ->
+                                            if (result.hasResolution()) {
+                                                val pendingIntent = result.pendingIntent
+                                                if (pendingIntent != null) {
+                                                    try {
+                                                        driveAuthorizationLauncher.launch(
+                                                            IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+                                                        )
+                                                    } catch (e: Exception) {
+                                                        isAuthorizingDrive = false
+                                                        viewModel.reportGoogleDriveAuthError(
+                                                            "Could not open Google consent prompt: ${e.localizedMessage}"
+                                                        )
+                                                    }
+                                                } else {
+                                                    isAuthorizingDrive = false
+                                                    viewModel.reportGoogleDriveAuthError(
+                                                        "Google authorization requires consent, but no prompt was returned."
+                                                    )
+                                                }
+                                            } else {
+                                                val accessToken = result.accessToken
+                                                if (!accessToken.isNullOrBlank()) {
+                                                    viewModel.completeNativeGoogleDriveAuth(accessToken) {
+                                                        isAuthorizingDrive = false
+                                                    }
+                                                } else {
+                                                    isAuthorizingDrive = false
+                                                    viewModel.reportGoogleDriveAuthError(
+                                                        "Google did not return a Drive access token."
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        .addOnFailureListener { e ->
+                                            isAuthorizingDrive = false
+                                            if (e is ApiException &&
+                                                (e.statusCode == CommonStatusCodes.CANCELED || e.statusCode == 12501)
+                                            ) {
+                                                Toast.makeText(context, "Google Drive sign-in cancelled", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                viewModel.reportGoogleDriveAuthError(
+                                                    GoogleDriveAuthManager.describeAuthorizationFailure(e)
+                                                )
+                                            }
+                                        }
                                 } catch (e: Exception) {
-                                    Toast.makeText(
-                                        context,
-                                        "Could not launch Google Sign-In: ${e.localizedMessage}",
-                                        Toast.LENGTH_LONG
-                                    ).show()
+                                    isAuthorizingDrive = false
+                                    viewModel.reportGoogleDriveAuthError(
+                                        GoogleDriveAuthManager.describeAuthorizationFailure(e)
+                                    )
                                 }
                             },
+                            enabled = !isAuthorizingDrive,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ForestGreenPrimary,
                                 contentColor = PureWhite
@@ -387,9 +489,19 @@ fun LocalBackupDetailView(
                                 .height(48.dp)
                                 .testTag("google_drive_signin_button")
                         ) {
-                            Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Sign In with Google Drive", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            if (isAuthorizingDrive) {
+                                CircularProgressIndicator(
+                                    color = PureWhite,
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Connecting to Google Drive...", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            } else {
+                                Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Sign In with Google Drive", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            }
                         }
                     } else {
                         Button(
@@ -487,7 +599,7 @@ fun LocalBackupDetailView(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = "Optional: supply your Google Cloud Android OAuth 2.0 Client ID for Drive AppData access.",
+                                        text = "Google Drive now signs in natively via Google Play Services (no browser redirect or custom URI scheme needed). Use this field only if you want a custom Android OAuth 2.0 Client ID override.",
                                         fontSize = 11.sp,
                                         color = SlateGrey300
                                     )
@@ -1822,6 +1934,12 @@ private fun BackupSnapshotCard(
             }
         }
     }
+}
+
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext?.findHostActivity()
+    else -> null
 }
 
 /**

@@ -186,8 +186,23 @@ class UnifiedBackupManager @JvmOverloads constructor(
      * refreshes authorization state, and discovers available cloud backups.
      */
     suspend fun handleGoogleAuthCallback(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
-        val result = authManager.handleAuthCallback(uri)
-        result.fold(
+        finalizeAuthResult(authManager.handleAuthCallback(uri))
+    }
+
+    /**
+     * Completes native Google Play Services AuthorizationClient sign-in (no browser redirect or
+     * custom URI scheme required), persists encrypted token state, and discovers cloud backups.
+     */
+    suspend fun completeNativeGoogleAuth(accessToken: String): Result<String> = withContext(Dispatchers.IO) {
+        finalizeAuthResult(authManager.completeNativeAuthorization(accessToken))
+    }
+
+    fun setCloudSyncError(message: String?) {
+        _cloudSyncError.value = message
+    }
+
+    private suspend fun finalizeAuthResult(result: Result<String>): Result<String> {
+        return result.fold(
             onSuccess = { email ->
                 prefs.edit()
                     .putString("backup_google_email", email)

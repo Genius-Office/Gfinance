@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">GFinance</string>
+    <string name="google_drive_oauth_client_id" translatable="false">504450132733-eurt71gdrkuqg0cb31gm63nbjn44fu7v.apps.googleusercontent.com</string>
 </resources>

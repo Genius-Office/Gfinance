@@ -114,8 +114,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.example.domain.advisory.FirebaseAppCheckHelper.configureAppCheck(this, intent)
         AppLockManager.init(this)
-        com.example.domain.advisory.FirebaseAppCheckHelper.ensureInitialized(this)
         enableEdgeToEdge()
 
         handleIncomingIntent(intent)
@@ -803,44 +803,6 @@ fun MainAppScaffold(
                                     },
                                     initialSection = destination.initialSection,
                                     navToken = destination.navToken
-                                )
-                            }
-                        }
-
-                        // In-App Floating Quick-Entry Widget Button — positioned cleanly above primary FAB (zero overlap!)
-                        val showInAppWidget = widgetConfig.isEnabled &&
-                                widgetConfig.showInAppFloatingButton &&
-                                !isDetailedFinancialPageActive &&
-                                (currentScreen == Screen.Home ||
-                                        (currentScreen == Screen.Transactions && !isAccountsTabActive) ||
-                                        currentScreen == Screen.Budgets)
-
-                        if (showInAppWidget) {
-                            val iconItem = remember(widgetConfig.selectedIconId) {
-                                WidgetIconRegistry.getIconById(widgetConfig.selectedIconId)
-                            }
-                            val themeColor = remember(widgetConfig.colorTheme, widgetConfig.customColorHex) {
-                                Color(widgetConfig.resolvedColorHex)
-                            }
-                            val buttonSize = widgetConfig.buttonSize.sizeDp.dp
-                            val bottomOffset = if (!hideFab) 84.dp else 16.dp
-
-                            FloatingActionButton(
-                                onClick = { showComprehensiveEntryDialog = true },
-                                containerColor = themeColor.copy(alpha = widgetConfig.alphaFloat.coerceAtLeast(0.45f)),
-                                contentColor = themeColor.contrastingInk(),
-                                shape = CircleShape,
-                                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(end = 16.dp, bottom = bottomOffset)
-                                    .size(buttonSize)
-                                    .testTag("in_app_floating_widget_button")
-                            ) {
-                                Icon(
-                                    imageVector = iconItem.icon,
-                                    contentDescription = "New Entry",
-                                    modifier = Modifier.size((widgetConfig.buttonSize.sizeDp * 0.45).dp)
                                 )
                             }
                         }

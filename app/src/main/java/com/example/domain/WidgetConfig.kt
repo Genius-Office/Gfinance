@@ -37,7 +37,7 @@ enum class WidgetButtonSize(val id: String, val displayName: String, val sizeDp:
 
 data class WidgetConfig(
     val isEnabled: Boolean = true,
-    val showInAppFloatingButton: Boolean = true,
+    val showInAppFloatingButton: Boolean = false,
     val transparencyPercent: Int = 90, // 20% to 100% opacity
     val selectedIconId: String = "plus",
     val colorTheme: WidgetGreenColor = WidgetGreenColor.FOREST_GREEN,

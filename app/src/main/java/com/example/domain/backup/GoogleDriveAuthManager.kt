@@ -7,10 +7,18 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.ClearTokenRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import okhttp3.FormBody
 import okhttp3.Request
 import org.json.JSONObject
@@ -37,11 +45,14 @@ class GoogleDriveAuthManager(context: Context) {
         const val PREFS_NAME = "gfinance_oauth_secure_prefs"
         const val KEYSTORE_ALIAS = "gfinance_oauth_token_key"
         const val REDIRECT_URI = "com.aistudio.genstopcentre.nxqrv:/oauth2redirect"
-        const val SCOPES =
-            "https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email"
+        const val DRIVE_APPDATA_SCOPE = "https://www.googleapis.com/auth/drive.appdata"
+        const val USERINFO_EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email"
+        const val SCOPES = "$DRIVE_APPDATA_SCOPE $USERINFO_EMAIL_SCOPE"
         const val AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
         const val TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
         const val USERINFO_ENDPOINT = "https://www.googleapis.com/oauth2/v2/userinfo"
+        const val AUTH_MODE_GIS_NATIVE = "gis_native"
+        const val AUTH_MODE_BROWSER_PKCE = "browser_pkce"
 
         /**
          * Default Android OAuth 2.0 Client ID (can be overridden in Settings / preferences).
@@ -52,6 +63,7 @@ class GoogleDriveAuthManager(context: Context) {
         private const val KEY_REFRESH_TOKEN = "refresh_token"
         private const val KEY_EXPIRES_AT = "expires_at"
         private const val KEY_USER_EMAIL = "user_email"
+        private const val KEY_AUTH_MODE = "auth_mode"
         private const val KEY_OAUTH_CLIENT_ID = "oauth_client_id"
         private const val KEY_PKCE_VERIFIER = "pkce_code_verifier"
         private const val KEY_OAUTH_STATE = "oauth_state"
@@ -59,7 +71,52 @@ class GoogleDriveAuthManager(context: Context) {
         private const val PREFIX_KS = "ks1:"
         private const val PREFIX_FB = "fb1:"
         private const val TOKEN_REFRESH_MARGIN_MS = 60_000L
+        private const val NATIVE_TOKEN_TTL_MS = 50 * 60_000L
         private val keystoreLock = Any()
+
+        /**
+         * Builds the native Google Play Services [AuthorizationRequest] for Drive AppData backup
+         * without requiring browser redirects or custom URI schemes.
+         */
+        fun buildNativeAuthorizationRequest(): AuthorizationRequest {
+            return AuthorizationRequest.builder()
+                .setRequestedScopes(
+                    listOf(
+                        Scope(DRIVE_APPDATA_SCOPE),
+                        Scope(USERINFO_EMAIL_SCOPE)
+                    )
+                )
+                .build()
+        }
+
+        /**
+         * Converts Play Services / OAuth exceptions into concise, actionable user-facing text.
+         */
+        fun describeAuthorizationFailure(throwable: Throwable): String {
+            if (throwable is ApiException) {
+                return when (throwable.statusCode) {
+                    CommonStatusCodes.CANCELED, 12501 ->
+                        "Google Drive sign-in was cancelled."
+                    CommonStatusCodes.DEVELOPER_ERROR ->
+                        "Google OAuth configuration error (DEVELOPER_ERROR). Verify package name and SHA-1 certificate in Google Cloud Console for project gen-lang-client-0315007765."
+                    CommonStatusCodes.NETWORK_ERROR ->
+                        "Network error while contacting Google Play Services. Check your internet connection and try again."
+                    CommonStatusCodes.SIGN_IN_REQUIRED ->
+                        "Please select a Google account on this device and try again."
+                    CommonStatusCodes.RESOLUTION_REQUIRED ->
+                        "Additional Google consent is required. Please tap Sign In with Google Drive again."
+                    CommonStatusCodes.API_NOT_CONNECTED, CommonStatusCodes.SERVICE_VERSION_UPDATE_REQUIRED ->
+                        "Google Play Services is unavailable or outdated on this device."
+                    else -> {
+                        val detail = throwable.status.statusMessage?.takeIf { it.isNotBlank() }
+                            ?: "code ${throwable.statusCode}"
+                        "Google Drive authorization failed ($detail). Confirm Google Drive API and drive.appdata scope are enabled in Google Cloud Console."
+                    }
+                }
+            }
+            return throwable.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: "Google Drive authorization failed."
+        }
     }
 
     private val appContext: Context = context.applicationContext ?: context
@@ -82,9 +139,14 @@ class GoogleDriveAuthManager(context: Context) {
     }
 
     /**
-     * Returns true ONLY when a valid (non-expired) access token or refreshable OAuth refresh token exists.
+     * Returns true when a native Play Services Drive authorization session, refreshable OAuth
+     * refresh token, or non-expired access token exists.
      */
     fun isAuthorized(): Boolean {
+        val authMode = getEncryptedString(KEY_AUTH_MODE)
+        if (authMode == AUTH_MODE_GIS_NATIVE && getConnectedEmail().isNotBlank()) {
+            return true
+        }
         val refreshToken = getEncryptedString(KEY_REFRESH_TOKEN)
         if (!refreshToken.isNullOrBlank()) return true
 
@@ -93,9 +155,66 @@ class GoogleDriveAuthManager(context: Context) {
         return !accessToken.isNullOrBlank() && expiresAt > System.currentTimeMillis() + 30_000L
     }
 
+    /**
+     * Persists a token obtained from native Google Play Services [Identity.getAuthorizationClient]
+     * after verifying the connected account's email address from Google's userinfo endpoint.
+     */
+    suspend fun completeNativeAuthorization(accessToken: String): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val cleanToken = accessToken.trim()
+            if (cleanToken.isBlank()) {
+                return@withContext Result.failure(
+                    IllegalStateException("Google Play Services did not return a Drive access token.")
+                )
+            }
+            val email = fetchUserEmail(cleanToken)
+                ?: return@withContext Result.failure(
+                    IllegalStateException(
+                        "Authorized Google Drive, but could not verify your Google account email. Check your internet connection and retry."
+                    )
+                )
+            saveTokens(
+                accessToken = cleanToken,
+                refreshToken = null,
+                expiresAtMillis = System.currentTimeMillis() + NATIVE_TOKEN_TTL_MS,
+                email = email,
+                authMode = AUTH_MODE_GIS_NATIVE
+            )
+            Result.success(email)
+        } catch (e: Exception) {
+            Log.e(TAG, "Native Google Drive authorization completion failed", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Clears the cached access token locally (and in Play Services cache) so the next request
+     * fetches a fresh token cleanly.
+     */
+    fun invalidateCachedAccessToken() {
+        val oldToken = getEncryptedString(KEY_ACCESS_TOKEN)
+        prefs.edit()
+            .remove(KEY_ACCESS_TOKEN)
+            .remove(KEY_EXPIRES_AT)
+            .apply()
+        if (!oldToken.isNullOrBlank() && getEncryptedString(KEY_AUTH_MODE) == AUTH_MODE_GIS_NATIVE) {
+            clearPlayServicesTokenAsync(oldToken)
+        }
+    }
+
     fun getOAuthClientId(): String {
         val stored = getEncryptedString(KEY_OAUTH_CLIENT_ID)?.trim()
-        return if (!stored.isNullOrBlank()) stored else DEFAULT_OAUTH_CLIENT_ID
+        if (!stored.isNullOrBlank()) return stored
+        val resId = appContext.resources.getIdentifier(
+            "google_drive_oauth_client_id",
+            "string",
+            appContext.packageName
+        )
+        if (resId != 0) {
+            val fromRes = runCatching { appContext.getString(resId).trim() }.getOrDefault("")
+            if (fromRes.isNotBlank()) return fromRes
+        }
+        return DEFAULT_OAUTH_CLIENT_ID
     }
 
     fun setOAuthClientId(clientId: String) {
@@ -256,7 +375,8 @@ class GoogleDriveAuthManager(context: Context) {
                 accessToken = accessToken,
                 refreshToken = refreshToken,
                 expiresAtMillis = System.currentTimeMillis() + expiresInSec * 1000L,
-                email = email
+                email = email,
+                authMode = AUTH_MODE_BROWSER_PKCE
             )
 
             prefs.edit()
@@ -289,6 +409,17 @@ class GoogleDriveAuthManager(context: Context) {
 
             if (!cachedAccess.isNullOrBlank() && expiresAt > now + TOKEN_REFRESH_MARGIN_MS) {
                 return@withLock cachedAccess
+            }
+
+            val authMode = getEncryptedString(KEY_AUTH_MODE)
+            if (authMode == AUTH_MODE_GIS_NATIVE) {
+                val refreshed = refreshNativeTokenSilently()
+                if (!refreshed.isNullOrBlank()) {
+                    putEncryptedString(KEY_ACCESS_TOKEN, refreshed)
+                    putEncryptedString(KEY_EXPIRES_AT, (System.currentTimeMillis() + NATIVE_TOKEN_TTL_MS).toString())
+                    return@withLock refreshed
+                }
+                return@withLock if (!cachedAccess.isNullOrBlank() && expiresAt > now) cachedAccess else null
             }
 
             val refreshToken = getEncryptedString(KEY_REFRESH_TOKEN)
@@ -345,14 +476,20 @@ class GoogleDriveAuthManager(context: Context) {
      * while preserving any user-configured OAuth Client ID.
      */
     fun signOut() {
+        val oldToken = getEncryptedString(KEY_ACCESS_TOKEN)
+        val wasNative = getEncryptedString(KEY_AUTH_MODE) == AUTH_MODE_GIS_NATIVE
         prefs.edit()
             .remove(KEY_ACCESS_TOKEN)
             .remove(KEY_REFRESH_TOKEN)
             .remove(KEY_EXPIRES_AT)
             .remove(KEY_USER_EMAIL)
+            .remove(KEY_AUTH_MODE)
             .remove(KEY_PKCE_VERIFIER)
             .remove(KEY_OAUTH_STATE)
             .apply()
+        if (wasNative && !oldToken.isNullOrBlank()) {
+            clearPlayServicesTokenAsync(oldToken)
+        }
     }
 
     /**
@@ -381,6 +518,7 @@ class GoogleDriveAuthManager(context: Context) {
             .remove(KEY_ACCESS_TOKEN)
             .remove(KEY_REFRESH_TOKEN)
             .remove(KEY_EXPIRES_AT)
+            .remove(KEY_AUTH_MODE)
             .apply()
     }
 
@@ -388,7 +526,8 @@ class GoogleDriveAuthManager(context: Context) {
         accessToken: String,
         refreshToken: String?,
         expiresAtMillis: Long,
-        email: String
+        email: String,
+        authMode: String = AUTH_MODE_BROWSER_PKCE
     ) {
         putEncryptedString(KEY_ACCESS_TOKEN, accessToken)
         if (!refreshToken.isNullOrBlank()) {
@@ -396,6 +535,45 @@ class GoogleDriveAuthManager(context: Context) {
         }
         putEncryptedString(KEY_EXPIRES_AT, expiresAtMillis.toString())
         putEncryptedString(KEY_USER_EMAIL, email.trim())
+        putEncryptedString(KEY_AUTH_MODE, authMode)
+    }
+
+    private suspend fun refreshNativeTokenSilently(): String? = suspendCancellableCoroutine { cont ->
+        try {
+            val request = buildNativeAuthorizationRequest()
+            Identity.getAuthorizationClient(appContext)
+                .authorize(request)
+                .addOnSuccessListener { result ->
+                    if (!cont.isActive) return@addOnSuccessListener
+                    if (result.hasResolution()) {
+                        // User revoked consent or re-authentication is required
+                        clearTokenCredentials()
+                        cont.resume(null)
+                    } else {
+                        cont.resume(result.accessToken?.takeIf { it.isNotBlank() })
+                    }
+                }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "Silent native Drive token refresh failed: ${e.localizedMessage}")
+                    if (cont.isActive) cont.resume(null)
+                }
+        } catch (e: Exception) {
+            Log.w(TAG, "Silent native Drive token refresh error: ${e.localizedMessage}")
+            if (cont.isActive) cont.resume(null)
+        }
+    }
+
+    private fun clearPlayServicesTokenAsync(token: String) {
+        try {
+            val req = ClearTokenRequest.builder().setToken(token).build()
+            Identity.getAuthorizationClient(appContext)
+                .clearToken(req)
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "Failed to clear Play Services Drive token cache: ${e.localizedMessage}")
+                }
+        } catch (e: Exception) {
+            Log.w(TAG, "clearToken unavailable: ${e.localizedMessage}")
+        }
     }
 
     private fun fetchUserEmail(accessToken: String): String? {

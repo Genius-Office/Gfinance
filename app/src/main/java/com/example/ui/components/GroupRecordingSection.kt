@@ -502,6 +502,7 @@ private fun GroupRowCard(
                     },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Text,
                         imeAction = ImeAction.Next
                     ),
                     keyboardActions = KeyboardActions(

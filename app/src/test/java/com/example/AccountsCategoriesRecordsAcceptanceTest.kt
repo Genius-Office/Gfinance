@@ -479,13 +479,13 @@ class AccountsCategoriesRecordsAcceptanceTest {
         assertEquals(273_000.0, monthTotals.expense, 0.01)
         assertEquals(-173_000.0, monthTotals.net, 0.01)
 
-        // 3. Default Records view defaults to TODAY and round-trips through DataEntryConfig JSON
+        // 3. Default Records view defaults to DAILY and round-trips through DataEntryConfig JSON
         val defaultCfg = DataEntryConfig()
-        assertEquals("TODAY", defaultCfg.defaultRecordsView)
-        val savedCustom = defaultCfg.copy(defaultRecordsView = "DAILY")
+        assertEquals("DAILY", defaultCfg.defaultRecordsView)
+        val savedCustom = defaultCfg.copy(defaultRecordsView = "TODAY")
         DataEntryPreferences.save(context, savedCustom)
         val reloaded = DataEntryPreferences.load(context)
-        assertEquals("DAILY", reloaded.defaultRecordsView)
+        assertEquals("TODAY", reloaded.defaultRecordsView)
     }
 
     // =========================================================================

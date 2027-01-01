@@ -253,21 +253,41 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun handleGoogleDriveAuthCallback(uri: Uri) {
         launchSafe(Dispatchers.IO) {
-            val res = unifiedBackupManager.handleGoogleAuthCallback(uri)
-            res.onSuccess { email ->
-                val discovered = unifiedBackupManager.discoverCloudBackups()
+            finalizeGoogleDriveSignInResult(unifiedBackupManager.handleGoogleAuthCallback(uri))
+        }
+    }
+
+    fun completeNativeGoogleDriveAuth(accessToken: String, onFinished: (() -> Unit)? = null) {
+        launchSafe(Dispatchers.IO) {
+            try {
+                finalizeGoogleDriveSignInResult(unifiedBackupManager.completeNativeGoogleAuth(accessToken))
+            } finally {
                 withContext(Dispatchers.Main) {
-                    _googleDriveConfig.value = googleDriveBackupService.loadConfig()
-                    if (discovered.isNotEmpty()) {
-                        showMessage("Connected to $email — found ${discovered.size} cloud backup(s) ready to restore!")
-                    } else {
-                        showMessage("Google Drive connected as $email")
-                    }
+                    onFinished?.invoke()
                 }
-            }.onFailure { err ->
-                withContext(Dispatchers.Main) {
-                    showMessage("Google Drive sign-in failed: ${err.localizedMessage ?: "Unknown error"}")
+            }
+        }
+    }
+
+    fun reportGoogleDriveAuthError(message: String) {
+        unifiedBackupManager.setCloudSyncError(message)
+        showMessage(message)
+    }
+
+    private suspend fun finalizeGoogleDriveSignInResult(res: Result<String>) {
+        res.onSuccess { email ->
+            val discovered = unifiedBackupManager.discoverCloudBackups()
+            withContext(Dispatchers.Main) {
+                _googleDriveConfig.value = googleDriveBackupService.loadConfig()
+                if (discovered.isNotEmpty()) {
+                    showMessage("Connected to $email — found ${discovered.size} cloud backup(s) ready to restore!")
+                } else {
+                    showMessage("Google Drive connected as $email")
                 }
+            }
+        }.onFailure { err ->
+            withContext(Dispatchers.Main) {
+                showMessage("Google Drive sign-in failed: ${err.localizedMessage ?: "Unknown error"}")
             }
         }
     }

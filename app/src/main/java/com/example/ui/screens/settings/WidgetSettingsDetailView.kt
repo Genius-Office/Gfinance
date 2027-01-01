@@ -623,34 +623,12 @@ fun WidgetSettingsDetailView(
 
                     HorizontalDivider(color = financeColors.cardBorder)
 
-                    // Toggle: Floating Button On Screen in App
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Show Floating Widget on Screen",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.5.sp,
-                                color = colorScheme.onSurface
-                            )
-                            if (!isPro) {
-                                Text(
-                                    text = "Keeps this quick entry button floating on the screen across the app",
-                                    fontSize = 11.sp,
-                                    color = colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = widgetConfig.showInAppFloatingButton,
-                            onCheckedChange = { viewModel.setWidgetInAppFloatingButton(it) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = PureWhite, checkedTrackColor = ForestGreenPrimary),
-                            modifier = Modifier.testTag("toggle_in_app_floating_widget")
-                        )
-                    }
+                    Text(
+                        text = "This quick entry button appears on your device home screen widget outside the app only.",
+                        fontSize = 12.sp,
+                        color = colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }

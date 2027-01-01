@@ -89,6 +89,7 @@ import java.util.Date
 import java.util.Locale
 
 enum class TimePeriodFilter(val title: String) {
+    ALL_TIME("All Times"),
     TODAY("Today"),
     DAILY("Daily"),
     MONTHLY("Monthly"),
@@ -97,11 +98,12 @@ enum class TimePeriodFilter(val title: String) {
 
     companion object {
         fun fromConfigKey(raw: String): TimePeriodFilter = when (raw.trim().uppercase(Locale.ROOT)) {
+            "ALL_TIME" -> ALL_TIME
             "TODAY" -> TODAY
             "DAILY" -> DAILY
             "MONTHLY" -> MONTHLY
             "CALENDAR" -> CALENDAR
-            else -> TODAY
+            else -> DAILY
         }
     }
 }
@@ -217,26 +219,47 @@ fun TransactionsScreen(
         }
     }
 
-    // Date Navigation Row state (always visible in Daily for month arrows & swipe-header, auto-hides in Monthly/Calendar)
+    // Date Navigation Row state: hidden by default, shown only when selecting Today/Daily/Monthly/Calendar
+    // or when scrolling to the end of the Daily month list so the user can switch months.
     var isDateNavVisible by remember { mutableStateOf(false) }
     var dateNavInteractionNonce by remember { mutableIntStateOf(0) }
     var isDatePickerOpen by remember { mutableStateOf(false) }
     val transactionsListState = rememberLazyListState()
 
-    LaunchedEffect(isDateNavVisible, dateNavInteractionNonce, isDatePickerOpen, selectedPeriod) {
+    val isAtEndOfDailyList by remember(selectedPeriod) {
+        derivedStateOf {
+            if (selectedPeriod != TimePeriodFilter.DAILY) return@derivedStateOf false
+            val info = transactionsListState.layoutInfo
+            val total = info.totalItemsCount
+            if (total == 0) return@derivedStateOf false
+            val lastVisible = info.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf false
+            val userScrolledDown = transactionsListState.canScrollBackward ||
+                (info.visibleItemsInfo.firstOrNull()?.index ?: 0) > 0
+            userScrolledDown && lastVisible.index >= total - 1 && !transactionsListState.canScrollForward
+        }
+    }
+
+    LaunchedEffect(isAtEndOfDailyList) {
+        if (isAtEndOfDailyList) {
+            isDateNavVisible = true
+            dateNavInteractionNonce++
+        }
+    }
+
+    LaunchedEffect(isDateNavVisible, dateNavInteractionNonce, isDatePickerOpen, selectedPeriod, isAtEndOfDailyList) {
         if (isDateNavVisible && !isDatePickerOpen &&
             selectedPeriod != TimePeriodFilter.CUSTOM &&
-            selectedPeriod != TimePeriodFilter.DAILY
+            !isAtEndOfDailyList
         ) {
             delay(4500L)
             isDateNavVisible = false
         }
     }
 
-    LaunchedEffect(transactionsListState.isScrollInProgress, isDatePickerOpen, selectedPeriod) {
+    LaunchedEffect(transactionsListState.isScrollInProgress, isDatePickerOpen, selectedPeriod, isAtEndOfDailyList) {
         if (isDateNavVisible && !isDatePickerOpen &&
             selectedPeriod != TimePeriodFilter.CUSTOM &&
-            selectedPeriod != TimePeriodFilter.DAILY &&
+            !isAtEndOfDailyList &&
             transactionsListState.isScrollInProgress
         ) {
             isDateNavVisible = false
@@ -250,6 +273,7 @@ fun TransactionsScreen(
                 val newCal = (currentDailyMonthCal.clone() as Calendar).apply { add(Calendar.MONTH, -1) }
                 currentDailyMonthCal = newCal
                 collapsedDailyDates = emptySet()
+                coroutineScope.launch { transactionsListState.scrollToItem(0) }
                 checkYearCrossing(newCal.get(Calendar.YEAR))
             }
             TimePeriodFilter.MONTHLY -> {
@@ -274,6 +298,7 @@ fun TransactionsScreen(
                 val newCal = (currentDailyMonthCal.clone() as Calendar).apply { add(Calendar.MONTH, 1) }
                 currentDailyMonthCal = newCal
                 collapsedDailyDates = emptySet()
+                coroutineScope.launch { transactionsListState.scrollToItem(0) }
                 checkYearCrossing(newCal.get(Calendar.YEAR))
             }
             TimePeriodFilter.MONTHLY -> {
@@ -305,6 +330,10 @@ fun TransactionsScreen(
     // Search activation state (only appears once touched)
     var isSearchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var preSearchPeriod by remember { mutableStateOf<TimePeriodFilter?>(null) }
+    var preSearchCustomStart by remember { mutableStateOf<Long?>(null) }
+    var preSearchCustomEnd by remember { mutableStateOf<Long?>(null) }
+    var preSearchDateNavVisible by remember { mutableStateOf<Boolean?>(null) }
     val searchFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(isSearchActive) {
@@ -319,6 +348,31 @@ fun TransactionsScreen(
     var showCustomDateDialog by remember { mutableStateOf(false) }
     var customStartDateMillis by remember { mutableStateOf(System.currentTimeMillis() - 30L * 86400000L) }
     var customEndDateMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    fun enterSearchMode() {
+        if (!isSearchActive) {
+            preSearchPeriod = selectedPeriod
+            preSearchCustomStart = customStartDateMillis
+            preSearchCustomEnd = customEndDateMillis
+            preSearchDateNavVisible = isDateNavVisible
+            selectedPeriod = TimePeriodFilter.ALL_TIME
+            isDateNavVisible = false
+            isSearchActive = true
+        }
+    }
+
+    fun exitSearchMode() {
+        isSearchActive = false
+        searchQuery = ""
+        preSearchPeriod?.let { selectedPeriod = it }
+        preSearchCustomStart?.let { customStartDateMillis = it }
+        preSearchCustomEnd?.let { customEndDateMillis = it }
+        preSearchDateNavVisible?.let { isDateNavVisible = it }
+        preSearchPeriod = null
+        preSearchCustomStart = null
+        preSearchCustomEnd = null
+        preSearchDateNavVisible = null
+    }
 
     // Category filter when tapped from pie chart
     var selectedDrilldownCategory by remember { mutableStateOf<String?>(null) }
@@ -361,7 +415,7 @@ fun TransactionsScreen(
             selectedAccountForDetail != null -> selectedAccountForDetail = null
             selectedDrilldownCategory != null -> selectedDrilldownCategory = null
             searchQuery.isNotBlank() -> searchQuery = ""
-            isSearchActive -> isSearchActive = false
+            isSearchActive -> exitSearchMode()
             isDateNavVisible -> isDateNavVisible = false
             tabHistory.isNotEmpty() -> selectedTopTab = tabHistory.removeAt(tabHistory.size - 1)
             else -> onBack()
@@ -485,6 +539,7 @@ fun TransactionsScreen(
         val targetCalMonth = currentCalendarMonthCal.get(Calendar.MONTH)
 
         when (selectedPeriod) {
+            TimePeriodFilter.ALL_TIME -> transactions
             TimePeriodFilter.TODAY -> RecordsViewHelper.filterForToday(transactions, todayAnchorMillis)
             TimePeriodFilter.DAILY -> RecordsViewHelper.filterForMonth(transactions, targetDailyYear, targetDailyMonth)
             TimePeriodFilter.MONTHLY -> transactions.filter { item ->
@@ -549,7 +604,10 @@ fun TransactionsScreen(
 
     // Weekly-grouped daily buckets for the Daily (whole-month) view
     val dailyWeekSections = remember(displayTransactions, baseCurrency, selectedPeriod) {
-        if (selectedPeriod == TimePeriodFilter.DAILY || selectedPeriod == TimePeriodFilter.CUSTOM) {
+        if (selectedPeriod == TimePeriodFilter.DAILY ||
+            selectedPeriod == TimePeriodFilter.CUSTOM ||
+            selectedPeriod == TimePeriodFilter.ALL_TIME
+        ) {
             RecordsViewHelper.buildDailyMonthSections(displayTransactions, baseCurrency)
         } else {
             emptyList()
@@ -720,8 +778,11 @@ fun TransactionsScreen(
 
                         IconButton(
                             onClick = {
-                                isSearchActive = !isSearchActive
-                                if (!isSearchActive) searchQuery = ""
+                                if (isSearchActive) {
+                                    exitSearchMode()
+                                } else {
+                                    enterSearchMode()
+                                }
                             },
                             modifier = Modifier
                                 .size(36.dp)
@@ -853,8 +914,7 @@ fun TransactionsScreen(
                                     }
                                 }
                                 IconButton(onClick = {
-                                    isSearchActive = false
-                                    searchQuery = ""
+                                    exitSearchMode()
                                 }) {
                                     Icon(Icons.Default.Close, contentDescription = "Close Search")
                                 }
@@ -984,12 +1044,23 @@ fun TransactionsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        listOf(
-                            TimePeriodFilter.TODAY to "Today",
-                            TimePeriodFilter.DAILY to "Daily",
-                            TimePeriodFilter.MONTHLY to "Monthly",
-                            TimePeriodFilter.CALENDAR to "Calendar"
-                        ).forEach { (period, title) ->
+                        val timelinePeriods = if (isSearchActive) {
+                            listOf(
+                                TimePeriodFilter.ALL_TIME to "All Times",
+                                TimePeriodFilter.TODAY to "Today",
+                                TimePeriodFilter.DAILY to "Daily",
+                                TimePeriodFilter.MONTHLY to "Monthly",
+                                TimePeriodFilter.CALENDAR to "Calendar"
+                            )
+                        } else {
+                            listOf(
+                                TimePeriodFilter.TODAY to "Today",
+                                TimePeriodFilter.DAILY to "Daily",
+                                TimePeriodFilter.MONTHLY to "Monthly",
+                                TimePeriodFilter.CALENDAR to "Calendar"
+                            )
+                        }
+                        timelinePeriods.forEach { (period, title) ->
                             val isSelected = selectedPeriod == period
                             Box(
                                 modifier = Modifier
@@ -1001,6 +1072,8 @@ fun TransactionsScreen(
                                         selectedPeriod = period
                                         if (period == TimePeriodFilter.TODAY) {
                                             todayAnchorMillis = System.currentTimeMillis()
+                                        }
+                                        if (period == TimePeriodFilter.ALL_TIME) {
                                             isDateNavVisible = false
                                         } else {
                                             isDateNavVisible = true
@@ -1013,7 +1086,10 @@ fun TransactionsScreen(
                             ) {
                                 Text(
                                     text = title,
-                                    fontSize = 12.sp,
+                                    fontSize = if (isSearchActive) 10.5.sp else 12.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) PureWhite else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1061,7 +1137,7 @@ fun TransactionsScreen(
                                 }
                                 IconButton(
                                     onClick = {
-                                        selectedPeriod = TimePeriodFilter.TODAY
+                                        selectedPeriod = TimePeriodFilter.DAILY
                                         isDateNavVisible = false
                                     },
                                     modifier = Modifier.size(24.dp)
@@ -1077,10 +1153,14 @@ fun TransactionsScreen(
                         }
                     }
 
-                    // 5. Date Navigation Bar (< Month/Year >)
-                    // Always visible in Daily (supports < / > arrows AND horizontal header swipe to switch months,
-                    // keeping row swipes strictly for Edit & Delete). Hidden in Today (shows compact today date banner).
-                    if (selectedPeriod == TimePeriodFilter.TODAY) {
+                    // 5. Timeline Navigation Bar (< Month/Year > or Today banner)
+                    // Hidden by default; appears when user taps Today/Daily/Monthly/Calendar or reaches
+                    // the end of the Daily month list, then auto-hides after inactivity or scrolling.
+                    AnimatedVisibility(
+                        visible = isDateNavVisible && selectedPeriod == TimePeriodFilter.TODAY,
+                        enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                        exit = fadeOut(tween(160)) + shrinkVertically(tween(180))
+                    ) {
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(8.dp),
@@ -1122,9 +1202,8 @@ fun TransactionsScreen(
                     }
 
                     AnimatedVisibility(
-                        visible = selectedPeriod == TimePeriodFilter.DAILY ||
-                            selectedPeriod == TimePeriodFilter.CUSTOM ||
-                            (isDateNavVisible && selectedPeriod != TimePeriodFilter.TODAY),
+                        visible = selectedPeriod == TimePeriodFilter.CUSTOM ||
+                            (isDateNavVisible && selectedPeriod != TimePeriodFilter.TODAY && selectedPeriod != TimePeriodFilter.ALL_TIME),
                         enter = fadeIn(tween(180)) + expandVertically(tween(200)),
                         exit = fadeOut(tween(160)) + shrinkVertically(tween(180))
                     ) {
@@ -1250,6 +1329,7 @@ fun TransactionsScreen(
                                         .padding(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
                                     val periodTitleText = when (selectedPeriod) {
+                                        TimePeriodFilter.ALL_TIME -> "All Times"
                                         TimePeriodFilter.TODAY -> todayTitle
                                         TimePeriodFilter.DAILY -> dailyMonthTitle
                                         TimePeriodFilter.MONTHLY -> "$currentMonthlyYear"
@@ -3317,15 +3397,6 @@ fun TransactionRowItem(
                     maxLines = 1,
                     softWrap = false
                 )
-                if (item.currency != baseCurrency) {
-                    Text(
-                        text = "(${CurrencyService.getSymbol(item.currency)}${String.format(Locale.US, "%,.0f", item.amount)})",
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
             }
         }
     }

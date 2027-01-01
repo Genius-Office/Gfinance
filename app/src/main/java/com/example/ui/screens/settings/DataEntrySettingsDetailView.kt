@@ -341,7 +341,7 @@ fun DataEntrySettingsDetailView(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Which tab Records opens on first (Today is recommended)",
+                    text = "Which tab Records opens on first (Daily is default)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
