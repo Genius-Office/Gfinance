@@ -51,6 +51,7 @@ fun AutoEntriesSmsSensorDetailView(
 
     val config by viewModel.smsSensorConfig.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
+    val expenseCatalogCategories by viewModel.visibleExpenseCatalogCategories.collectAsState()
     val transactions by viewModel.transactions.collectAsState()
 
     val allAutoTransactions = remember(transactions) {
@@ -342,6 +343,32 @@ fun AutoEntriesSmsSensorDetailView(
 
                     HorizontalDivider(color = financeColors.cardBorder)
 
+                    // Add tariffs switch (Page 10)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Add tariffs", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = colorScheme.onSurface)
+                            Text(
+                                "When ON, if a payment, transfer, or withdrawal SMS states no fee, estimate it from Tariffs and flag as Estimated. Never estimates fees for deposits or loans; stated fees (including 0) always win.",
+                                fontSize = 11.sp,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = config.estimateFeesFromTariffs,
+                            onCheckedChange = { enabled ->
+                                viewModel.updateSmsSensorConfig { copy(estimateFeesFromTariffs = enabled) }
+                            },
+                            colors = SwitchDefaults.colors(checkedThumbColor = PureWhite, checkedTrackColor = ForestGreenPrimary),
+                            modifier = Modifier.testTag("sms_add_tariffs_switch")
+                        )
+                    }
+
+                    HorizontalDivider(color = financeColors.cardBorder)
+
                     // Default Account Picker
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Fallback Default Account", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colorScheme.onSurfaceVariant)
@@ -398,6 +425,193 @@ fun AutoEntriesSmsSensorDetailView(
                                             showAccountDropdown = false
                                         }
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2B. EXPENSE CLASSIFICATION OVERRIDES (Page 10)
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, financeColors.cardBorder),
+                modifier = Modifier.fillMaxWidth().testTag("sms_expense_classification_card")
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Expense classification",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Choose the category and sub-category used for auto-detected utilities, bundles, government payments, and loan charges. Overrides keyword rules for new entries.",
+                                fontSize = 11.sp,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (config.expenseClassifications.isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    viewModel.updateSmsSensorConfig { copy(expenseClassifications = emptyMap()) }
+                                }
+                            ) {
+                                Text("Reset", fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    val availableCats = remember(expenseCatalogCategories) {
+                        expenseCatalogCategories.ifEmpty {
+                            com.example.domain.CategoryRegistry.expenseCategories.entries.map { (catName, subs) ->
+                                com.example.domain.catalog.CatalogCategoryItem(
+                                    name = catName, type = "EXPENSE", iconKey = "other", colorHex = "#334155",
+                                    isHidden = false, isCustom = false, isProtectedOthers = false, isProtectedFees = false, entryCount = 0,
+                                    subcategories = subs.map { s ->
+                                        com.example.domain.catalog.CatalogSubcategoryItem(s, catName, "EXPENSE", "other", "#334155", false, 0)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    com.example.domain.SmsExpenseClassificationKey.entries.forEach { key ->
+                        val saved = config.expenseClassifications[key.id]
+                        val defaultCat = availableCats.firstOrNull { it.name.equals(key.defaultCategory, ignoreCase = true) }?.name ?: "Others"
+                        val activeCat = saved?.category?.takeIf { c -> availableCats.any { it.name.equals(c, ignoreCase = true) } } ?: defaultCat
+                        val activeCatObj = availableCats.firstOrNull { it.name.equals(activeCat, ignoreCase = true) }
+                        val availableSubs = activeCatObj?.subcategories?.map { it.name }.orEmpty()
+                        val defaultSub = availableSubs.firstOrNull { it.equals(key.defaultSubcategory, ignoreCase = true) } ?: ""
+                        val activeSub = saved?.subcategory ?: defaultSub
+
+                        var catExpanded by remember(key.id) { mutableStateOf(false) }
+                        var subExpanded by remember(key.id) { mutableStateOf(false) }
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = key.label,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colorScheme.onSurface
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        OutlinedCard(
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { catExpanded = true }
+                                                .testTag("sms_class_cat_${key.id.lowercase(Locale.ROOT)}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = activeCat,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                        DropdownMenu(expanded = catExpanded, onDismissRequest = { catExpanded = false }) {
+                                            availableCats.forEach { catItem ->
+                                                DropdownMenuItem(
+                                                    text = { Text(catItem.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                    onClick = {
+                                                        val firstSub = catItem.subcategories.firstOrNull()?.name ?: ""
+                                                        viewModel.updateSmsSensorConfig {
+                                                            copy(
+                                                                expenseClassifications = expenseClassifications +
+                                                                    (key.id to com.example.domain.SmsExpenseClassification(catItem.name, firstSub))
+                                                            )
+                                                        }
+                                                        catExpanded = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        OutlinedCard(
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable(enabled = availableSubs.isNotEmpty()) { subExpanded = true }
+                                                .testTag("sms_class_sub_${key.id.lowercase(Locale.ROOT)}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = activeSub.ifBlank { "General" },
+                                                    fontSize = 11.5.sp,
+                                                    color = if (activeSub.isBlank()) colorScheme.onSurfaceVariant else colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                        DropdownMenu(expanded = subExpanded, onDismissRequest = { subExpanded = false }) {
+                                            DropdownMenuItem(
+                                                text = { Text("None / General") },
+                                                onClick = {
+                                                    viewModel.updateSmsSensorConfig {
+                                                        copy(
+                                                            expenseClassifications = expenseClassifications +
+                                                                (key.id to com.example.domain.SmsExpenseClassification(activeCat, ""))
+                                                        )
+                                                    }
+                                                    subExpanded = false
+                                                }
+                                            )
+                                            availableSubs.forEach { subName ->
+                                                DropdownMenuItem(
+                                                    text = { Text(subName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                    onClick = {
+                                                        viewModel.updateSmsSensorConfig {
+                                                            copy(
+                                                                expenseClassifications = expenseClassifications +
+                                                                    (key.id to com.example.domain.SmsExpenseClassification(activeCat, subName))
+                                                            )
+                                                        }
+                                                        subExpanded = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -27,6 +27,8 @@ class SmsSensorPreferences(context: Context) {
         val autoMatchSender = prefs.getBoolean("sms_auto_match_sender", true)
         val minAmount = prefs.getFloat("sms_min_amount", 0.0f).toDouble()
         val notify = prefs.getBoolean("sms_notify_on_detection", true)
+        val estimateFeesFromTariffs = prefs.getBoolean("sms_estimate_fees_from_tariffs", false)
+        val expenseClassifications = loadExpenseClassifications()
 
         val allowedSenders = loadStringList("sms_allowed_senders", SmsSensorConfig.defaultPresetSenders)
         val incomeKeywords = loadStringList("sms_income_keywords", SmsSensorConfig.defaultIncomeKeywords)
@@ -37,15 +39,15 @@ class SmsSensorPreferences(context: Context) {
         val incomeSourceGroups = loadStringMap("sms_income_source_groups")
         val merchantMemory = loadStringMap("sms_merchant_memory")
 
-        // Ensure newly added official Tanzania senders (SELCOM, Mixx by Yas, etc.) exist if user kept defaults
-        val mergedSenders = if (!prefs.getBoolean("sms_tz_senders_v2_migrated", false)) {
+        // Ensure newly added official Tanzania senders (SELCOM, Mixx by Yas, LUKU, Songesha, etc.) exist
+        val mergedSenders = if (!prefs.getBoolean("sms_tz_senders_v3_migrated", false)) {
             val base = allowedSenders.toMutableList()
-            listOf("SELCOM", "SELCOMPAY", "SELCOMPESA", "SELCOM PESA", "MIXX", "MIXX BY YAS", "YAS", "TIGO PESA").forEach { sid ->
+            listOf("SELCOM", "SELCOMPAY", "SELCOMPESA", "SELCOM PESA", "MIXX", "MIXX BY YAS", "YAS", "TIGO PESA", "SONGESHA", "LUKU", "TANESCO", "DAWASA", "GEPG").forEach { sid ->
                 if (base.none { it.equals(sid, ignoreCase = true) }) base.add(sid)
             }
             prefs.edit()
                 .putString("sms_allowed_senders", JSONArray(base).toString())
-                .putBoolean("sms_tz_senders_v2_migrated", true)
+                .putBoolean("sms_tz_senders_v3_migrated", true)
                 .apply()
             base
         } else {
@@ -69,7 +71,9 @@ class SmsSensorPreferences(context: Context) {
             defaultAccountName = defaultAccountName,
             autoMatchSenderToAccount = autoMatchSender,
             minAmountThreshold = minAmount,
-            notifyOnDetection = notify
+            notifyOnDetection = notify,
+            estimateFeesFromTariffs = estimateFeesFromTariffs,
+            expenseClassifications = expenseClassifications
         )
     }
 
@@ -94,7 +98,9 @@ class SmsSensorPreferences(context: Context) {
                 .putBoolean("sms_auto_match_sender", config.autoMatchSenderToAccount)
                 .putFloat("sms_min_amount", config.minAmountThreshold.toFloat())
                 .putBoolean("sms_notify_on_detection", config.notifyOnDetection)
-                .putBoolean("sms_tz_senders_v2_migrated", true)
+                .putBoolean("sms_estimate_fees_from_tariffs", config.estimateFeesFromTariffs)
+                .putString("sms_expense_classifications", encodeExpenseClassifications(config.expenseClassifications).toString())
+                .putBoolean("sms_tz_senders_v3_migrated", true)
                 .apply()
         }
     }
@@ -230,6 +236,40 @@ class SmsSensorPreferences(context: Context) {
             (0 until array.length()).mapNotNull { array.optString(it)?.takeIf { s -> s.isNotBlank() } }
         } catch (_: Exception) {
             fallback
+        }
+    }
+
+    private fun encodeExpenseClassifications(map: Map<String, SmsExpenseClassification>): JSONObject {
+        val root = JSONObject()
+        map.forEach { (key, value) ->
+            if (key.isNotBlank() && value.category.isNotBlank()) {
+                root.put(key, JSONObject().apply {
+                    put("category", value.category.trim())
+                    put("subcategory", value.subcategory.trim())
+                })
+            }
+        }
+        return root
+    }
+
+    private fun loadExpenseClassifications(): Map<String, SmsExpenseClassification> {
+        val raw = prefs.getString("sms_expense_classifications", null) ?: return emptyMap()
+        return try {
+            val root = JSONObject(raw)
+            val result = linkedMapOf<String, SmsExpenseClassification>()
+            val iter = root.keys()
+            while (iter.hasNext()) {
+                val k = iter.next()
+                val obj = root.optJSONObject(k) ?: continue
+                val cat = obj.optString("category", "").trim()
+                val sub = obj.optString("subcategory", "").trim()
+                if (k.isNotBlank() && cat.isNotBlank()) {
+                    result[k] = SmsExpenseClassification(cat, sub)
+                }
+            }
+            result
+        } catch (_: Exception) {
+            emptyMap()
         }
     }
 

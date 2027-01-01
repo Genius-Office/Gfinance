@@ -77,9 +77,11 @@ object SmsTransactionParser {
     private val strongConfirmationWords = listOf(
         "confirmed", "successful", "imethibitishwa", "umefanikiwa", "kimetolewa",
         "umepokea", "umewekewa", "umetuma", "ulizotuma", "umelipa", "umenunua",
-        "umetoa", "umeweka", "has received", "you have received", "you have sent",
+        "umetoa", "umeweka", "kimewekwa", "imewekwa", "wekwa", "mkopo umetolewa",
+        "has received", "you have received", "you have sent",
         "you have paid", "has been credited", "has been debited", "acct credited",
-        "withdrawn", "deposited", "bought", "debited"
+        "withdrawn", "withdrew", "withdraw", "deposited", "bought", "debited",
+        "buy bundle", "kifurushi", "songesha", "luku"
     )
 
     private val feeKeywords = listOf("total fee", "fee", "vat", "government levy", "ada", "makato", "tozo ya serikali", "charge")
@@ -123,8 +125,14 @@ object SmsTransactionParser {
 
     private val phoneNumberRegex = Regex("""(?<!\d)(?:\+?255|0)[67]\d{8}(?!\d)""")
     private val maskedAccountRegex = Regex("""(?i)(?:account|a/c|acct|acc)\s*(?:number|no\.?)?\s*[:#]?\s*([0-9][0-9*]{5,20})""")
+    private val accountEndingRegex = Regex("""(?i)(?:inayoishia(?:\s+na)?|ending(?:\s+with|\s+in)?|a/c\s*\*+|acct\s*\*+)\s*[:#*]?\s*(\d{3,10})""")
     private val payNumberRegex = Regex("""(?i)\b(?:TL|LIPA|METER|NAMBA YA MALIPO|CONTROL NUMBER|WAKALA)\s*[:#]?\s*([A-Z0-9-]{4,20})""")
     private val vehiclePlateFineRegex = Regex("""(?i)\bT\s?\d{3}\s?[A-Z]{3}\b""")
+    private val tidTimestampRegex = Regex("""\b[A-Z]{2}(\d{2})(\d{2})(\d{2})\.(\d{2})(\d{2})\b""")
+    private val ussdCodeRegex = Regex("""\*\d+(?:\*\d+)*#""")
+    private val kwhRegex = Regex("""(?i)(\d+(?:\.\d+)?)\s*k?wh\b""")
+    private val lukuTokenRegex = Regex("""(?i)\btoken\s*[:#-]?\s*([0-9][0-9\s-]{8,28})""")
+    private val lukuMeterRegex = Regex("""(?i)\b(?:meter|mita)\s*(?:no\.?|number|#|:)?\s*([0-9]{6,15})""")
 
     private val currencyAmountPrefixPattern = Pattern.compile(
         """(?i)([\$€£¥₹₦]|TZS|TSH|KES|KSH|UGX|USH|RWF|USD|EUR|GBP|CAD|AUD|INR|ZAR|NGN)\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""
@@ -144,7 +152,8 @@ object SmsTransactionParser {
         ownAccounts: List<SmsOwnAccount> = emptyList(),
         recentTransactions: List<SmsRecentTransaction> = emptyList(),
         categoryCatalog: SmsCategoryCatalog? = null,
-        receivedAtMillis: Long = System.currentTimeMillis()
+        receivedAtMillis: Long = System.currentTimeMillis(),
+        tariffSchedules: List<TariffSchedule> = emptyList()
     ): SmsDetectionResult {
         val cleanSender = senderAddress.trim()
         val rawText = smsBody.trim()
@@ -212,29 +221,74 @@ object SmsTransactionParser {
             }
         }
 
-        // 1D. Check if it has transaction direction/confirmation cues
+        // 1D. Detect message type signals in strict real-message priority order (Page 8):
+        // 1. Loan received -> 2. Loan repayment -> 3. LUKU -> 4. Bundle/Airtime -> 5. Withdrawal -> 6. Deposit -> 7. Other
+        val isLoanRepayment = isLoanRepaymentMessage(lowerText)
+        val isLoanReceived = !isLoanRepayment && isLoanReceivedMessage(lowerText)
+        val isLuku = !isLoanReceived && !isLoanRepayment && isLukuMessage(lowerText)
+        val isLukuTokenNotice = isLuku && isLukuTokenNoticeMessage(lowerText)
+        val isBundleOrAirtime = !isLoanReceived && !isLoanRepayment && !isLuku && isBundleOrAirtimeMessage(lowerText)
         val isFollowUpCollection = lowerText.contains("kimetolewa") || containsWholeWord(lowerText, "collected")
         val isRecipientConfirmation = Regex("""(?i)\b[A-Za-z][A-Za-z\s.'-]{2,45}?\s+has\s+received\b""").containsMatchIn(text)
-        val hasWithdrawCue = isWithdrawalMessage(lowerText)
-        val hasDepositCue = isDepositMessage(lowerText)
+        val hasWithdrawCue = !isLoanReceived && !isLoanRepayment && !isLuku && !isBundleOrAirtime && isWithdrawalMessage(lowerText)
+        val hasDepositCue = !isLoanReceived && !isLoanRepayment && !isLuku && !isBundleOrAirtime && !hasWithdrawCue && isDepositMessage(lowerText)
         val hasIncomeCue = isMoneyInMessage(lowerText, config.incomeKeywords) || isRecipientConfirmation
         val hasExpenseCue = isMoneyOutMessage(lowerText, config.expenseKeywords)
 
-        if (!hasIncomeCue && !hasExpenseCue && !hasWithdrawCue && !hasDepositCue && !isFollowUpCollection && !hasStrongConfirmation) {
-            if (config.filterByKeywords) {
-                return ignored(cleanSender, "Message does not match any transaction action keywords (income or expense)")
-            }
-        }
+        val hasRecognizedTypeCue = isLoanReceived || isLoanRepayment || isLuku || isBundleOrAirtime ||
+            hasWithdrawCue || hasDepositCue || hasIncomeCue || hasExpenseCue || isFollowUpCollection
 
-        // 2. EXTRACT FIELDS (separating fee/levy/balance from amount!)
+        // 2. EXTRACT FIELDS (separating fee/levy/balance/salio la deni/non-money codes from amount!)
         val referenceCode = extractReferenceCode(text)
         val feeExtraction = extractFee(text, fallbackCurrency)
         val balanceAfter = extractBalance(text)
         val textWithoutFeeAndBalance = removeFeeAndBalanceSpans(text)
         val nonFeeLower = textWithoutFeeAndBalance.lowercase(Locale.ROOT)
-        val amountPair = extractMainAmountAndCurrency(textWithoutFeeAndBalance, text, fallbackCurrency)
+        val amountPair = if (isLoanReceived) {
+            extractLoanMainAmountAndCurrency(textWithoutFeeAndBalance, text, fallbackCurrency)
+        } else {
+            extractMainAmountAndCurrency(textWithoutFeeAndBalance, text, fallbackCurrency)
+        }
         val amount = amountPair.first
         val currency = amountPair.second
+
+        if (!hasRecognizedTypeCue && !hasStrongConfirmation) {
+            // Unknown format from a financial/allowed sender that still carries an amount or financial ref:
+            // keep for review instead of silently guessing as income or expense!
+            val looksFinancialUnknown = amount > 0.0 && (isKnownSender || referenceCode.isNotBlank() ||
+                looksLikeFinancialProvider(cleanSender, lowerText, detectedProvider))
+            if (looksFinancialUnknown && !config.filterByKeywords) {
+                // Keep for review below
+            } else if (looksFinancialUnknown && (referenceCode.isNotBlank() || detectedProvider.isNotBlank() && isKnownSender)) {
+                val parsedDateUnknown = extractDateMillis(text, referenceCode, receivedAtMillis)
+                val ownAccUnknown = matchOwnAccount(cleanSender, detectedProvider, extractOwnAccountNumberMention(text), ownAccounts, config)
+                return SmsDetectionResult(
+                    isMatched = true,
+                    reason = "Unknown SMS format kept for user review",
+                    senderAddress = cleanSender,
+                    action = SmsParseAction.ADD,
+                    type = "EXPENSE",
+                    amount = amount,
+                    fee = feeExtraction.totalFee,
+                    currency = currency,
+                    balanceAfter = balanceAfter,
+                    category = "Others",
+                    note = "Unknown SMS format",
+                    referenceCode = referenceCode,
+                    provider = detectedProvider,
+                    fromAccountId = ownAccUnknown?.id,
+                    cleanTitle = "Review SMS ($cleanSender)",
+                    dateMillis = parsedDateUnknown,
+                    confidence = 0.45,
+                    needsCheck = true,
+                    checkNote = "Unknown SMS format — please verify type, account, and category",
+                    feeExplicitlyStated = feeExtraction.feeExplicitlyStated,
+                    isUnknownFormatForReview = true
+                )
+            } else if (config.filterByKeywords) {
+                return ignored(cleanSender, "Message does not match any transaction action keywords (income or expense)")
+            }
+        }
 
         if (amount <= 0.0) {
             return ignored(cleanSender, "Could not identify a valid transaction monetary amount in SMS")
@@ -244,12 +298,16 @@ object SmsTransactionParser {
             return ignored(cleanSender, "Amount $amount is below configured threshold of ${config.minAmountThreshold}")
         }
 
-        val parsedDateMillis = extractDateMillis(text, receivedAtMillis)
+        val parsedDateMillis = extractDateMillis(text, referenceCode, receivedAtMillis)
         val ownAccountNumberInMsg = extractOwnAccountNumberMention(text)
-        val rawCounterparty = extractCounterpartyInfo(textWithoutFeeAndBalance, text, hasWithdrawCue, hasDepositCue, isFollowUpCollection, isRecipientConfirmation, hasIncomeCue && !hasExpenseCue, ownAccountNumberInMsg)
+        val rawCounterparty = extractCounterpartyInfo(textWithoutFeeAndBalance, text, hasWithdrawCue, hasDepositCue, isFollowUpCollection, isRecipientConfirmation, (hasIncomeCue && !hasExpenseCue) || isLoanReceived, ownAccountNumberInMsg)
 
         // Determine preliminary direction before duplicate/merge/transfer checks
         val preliminaryDirection = when {
+            isLoanReceived -> "IN"
+            isLoanRepayment -> "OUT"
+            isLuku -> "OUT"
+            isBundleOrAirtime -> "OUT"
             isFollowUpCollection -> "OUT"
             isRecipientConfirmation -> "OUT"
             hasWithdrawCue -> "WITHDRAW"
@@ -261,10 +319,10 @@ object SmsTransactionParser {
                 val idxOut = firstMatchIndex(lowerText, listOf("umetuma", "ulizotuma", "umelipa", "umenunua", "sent to", "you have sent", "you have paid", "bought", "debited", "kwenda"))
                 if (idxIn in 0 until (if (idxOut >= 0) idxOut else Int.MAX_VALUE)) "IN" else "OUT"
             }
-            else -> "OUT"
+            else -> "UNKNOWN"
         }
 
-        // Match own account representing THIS SMS's wallet/bank
+        // Match own account representing THIS SMS's wallet/bank (SMS sender ID + account ending `inayoishia` decide the exact account)
         val matchedOwnAccount = matchOwnAccount(
             sender = cleanSender,
             provider = detectedProvider,
@@ -274,13 +332,17 @@ object SmsTransactionParser {
         )
 
         // Look up other own account referenced by counterparty number or name
-        val otherOwnAccountByNumber = findOwnAccountByNumber(rawCounterparty.number, ownAccounts)
-            ?.takeIf { matchedOwnAccount == null || it.id != matchedOwnAccount.id }
-            ?: if (rawCounterparty.number.isNotBlank() && matchedOwnAccount != null && accountMatchesNumber(matchedOwnAccount, rawCounterparty.number)) {
-                matchedOwnAccount
-            } else null
+        // IMPORTANT (Page 9): For LUKU and bundles, the meter number or user's own phone number in the text NEVER makes it a transfer!
+        val allowOwnTransferMatch = !isLoanReceived && !isLoanRepayment && !isLuku && !isBundleOrAirtime
+        val otherOwnAccountByNumber = if (allowOwnTransferMatch) {
+            findOwnAccountByNumber(rawCounterparty.number, ownAccounts)
+                ?.takeIf { matchedOwnAccount == null || it.id != matchedOwnAccount.id }
+                ?: if (rawCounterparty.number.isNotBlank() && matchedOwnAccount != null && accountMatchesNumber(matchedOwnAccount, rawCounterparty.number)) {
+                    matchedOwnAccount
+                } else null
+        } else null
 
-        val matchesUserName = rawCounterparty.name.isNotBlank() && matchesAnyUserName(rawCounterparty.name, config.userNames)
+        val matchesUserName = allowOwnTransferMatch && rawCounterparty.name.isNotBlank() && matchesAnyUserName(rawCounterparty.name, config.userNames)
         val otherOwnAccountByProviderName = if (matchesUserName && otherOwnAccountByNumber == null) {
             val viaProvider = extractViaProvider(text)
             if (viaProvider.isNotBlank()) {
@@ -292,12 +354,11 @@ object SmsTransactionParser {
         } else null
 
         // Determine if own account match turns this into a transfer
-        val isOwnNumberTransfer = otherOwnAccountByNumber != null
-        val isUserNameTransfer = matchesUserName
-        val isCashMovement = hasWithdrawCue || hasDepositCue
+        val isOwnNumberTransfer = allowOwnTransferMatch && otherOwnAccountByNumber != null
+        val isUserNameTransfer = allowOwnTransferMatch && matchesUserName
         val cashAccount = findCashAccount(ownAccounts)
 
-        // Prepare flags & notes
+        // Prepare flags, loan details, and notes
         var needsCheck = unknownProviderFlag
         val checkReasons = mutableListOf<String>()
         if (unknownProviderFlag) {
@@ -312,9 +373,97 @@ object SmsTransactionParser {
         var toAccountId: Long? = null
         var possibleDuplicateOf: Long? = null
         var effectiveFee = feeExtraction.totalFee
+        var isFeeEstimated = false
+        var loanPrincipalAmount = 0.0
+        var loanChargeAmount = 0.0
+        var loanRepaymentDueAmount = 0.0
+        var isUnknownFormatForReview = false
 
-        // 4. CHECK TRANSFERS, WITHDRAWALS AND DEPOSITS (before income/expense keyword tests!)
+        val expenseGroupsList = categoryCatalog?.expenseGroups?.keys?.toList() ?: defaultExpenseCatalogGroups()
+        val incomeGroupsList = categoryCatalog?.incomeGroups?.keys?.toList() ?: defaultIncomeCatalogGroups()
+
+        // STRICT PRIORITY CLASSIFICATION (Page 8 table — First Match Wins!)
         when {
+            // ORDER 1: Loan received (Income / Loan, excluded from earnings; NEVER recorded as a deposit; never estimate fee!)
+            isLoanReceived -> {
+                finalType = "INCOME"
+                toAccountId = matchedOwnAccount?.id
+                finalCategory = resolveLoanIncomeCategory(incomeGroupsList)
+                finalSubcategory = when {
+                    lowerText.contains("songesha") -> "Songesha"
+                    detectedProvider.isNotBlank() -> detectedProvider
+                    else -> "Mobile Loan"
+                }
+                effectiveFee = 0.0 // Never record or estimate transfer fee on a loan receipt
+                val loanInfo = extractLoanDetails(text, amount)
+                loanPrincipalAmount = loanInfo.principalAmount
+                loanChargeAmount = loanInfo.chargeAmount
+                loanRepaymentDueAmount = loanInfo.repaymentDueAmount
+                finalNote = loanInfo.note
+                confidence = if (unknownProviderFlag) 0.75 else 0.94
+                if (!unknownProviderFlag) needsCheck = false
+            }
+            // ORDER 2: Loan repayment (Debt Repayment expense)
+            isLoanRepayment -> {
+                finalType = "EXPENSE"
+                fromAccountId = matchedOwnAccount?.id
+                val overridden = resolveConfiguredExpenseClassification(SmsExpenseClassificationKey.LOAN_CHARGES, config, categoryCatalog)
+                if (overridden != null && config.expenseClassifications.containsKey(SmsExpenseClassificationKey.LOAN_CHARGES.id)) {
+                    finalCategory = overridden.first
+                    finalSubcategory = overridden.second
+                } else {
+                    finalCategory = resolveDebtRepaymentCategory(expenseGroupsList)
+                    finalSubcategory = if (lowerText.contains("songesha")) "Songesha" else "Loan Repayment"
+                }
+                val remDebt = extractRemainingDebt(text)
+                finalNote = buildString {
+                    append("Debt repayment")
+                    if (lowerText.contains("songesha")) append(" (Songesha)")
+                    append(" — anything above open principal is a loan charge")
+                    if (remDebt != null) append("; remaining debt: ${String.format(Locale.US, "%,.2f", remDebt)}")
+                }
+                confidence = if (unknownProviderFlag) 0.75 else 0.93
+                if (!unknownProviderFlag) needsCheck = false
+            }
+            // ORDER 3: LUKU / Electricity (with cost = total / 1.22 breakdown; meter/own phone NEVER makes it a transfer)
+            isLuku -> {
+                finalType = "EXPENSE"
+                fromAccountId = matchedOwnAccount?.id
+                val (cat, sub) = resolveConfiguredOrDefaultExpense(
+                    key = SmsExpenseClassificationKey.ELECTRICITY,
+                    config = config,
+                    categoryCatalog = categoryCatalog,
+                    fallbackResolver = { resolveUtilitiesOrGovernmentGroup("Electricity", expenseGroupsList) to "Electricity" }
+                )
+                finalCategory = cat
+                finalSubcategory = sub
+                finalNote = buildLukuNote(text, amount)
+                confidence = if (unknownProviderFlag) 0.75 else 0.95
+                if (!unknownProviderFlag) needsCheck = false
+            }
+            // ORDER 4: Bundle / Airtime (own phone NEVER makes it a transfer)
+            isBundleOrAirtime -> {
+                finalType = "EXPENSE"
+                fromAccountId = matchedOwnAccount?.id
+                val isAirtimeOnly = (containsWholeWord(lowerText, "airtime") || containsWholeWord(lowerText, "vocha") || lowerText.contains("muda wa maongezi")) &&
+                    !lowerText.contains("bundle") && !lowerText.contains("kifurushi") && !lowerText.contains("internet") && !lowerText.contains("data")
+                val classKey = if (isAirtimeOnly) SmsExpenseClassificationKey.AIRTIME else SmsExpenseClassificationKey.INTERNET_BUNDLES
+                val (cat, sub) = resolveConfiguredOrDefaultExpense(
+                    key = classKey,
+                    config = config,
+                    categoryCatalog = categoryCatalog,
+                    fallbackResolver = {
+                        val grp = resolveAirtimeInternetCategory(expenseGroupsList)
+                        grp to if (isAirtimeOnly) "Airtime" else "Internet Bundles"
+                    }
+                )
+                finalCategory = cat
+                finalSubcategory = sub
+                finalNote = if (isAirtimeOnly) "Airtime" else "Internet bundle"
+                confidence = if (unknownProviderFlag) 0.75 else 0.94
+                if (!unknownProviderFlag) needsCheck = false
+            }
+            // ORDER 5: Withdrawal (Transfer to Cash)
             hasWithdrawCue -> {
                 finalType = "TRANSFER"
                 fromAccountId = matchedOwnAccount?.id
@@ -328,12 +477,14 @@ object SmsTransactionParser {
                     checkReasons.add("No Cash account found for withdrawal")
                 }
             }
+            // ORDER 6: Deposit (Transfer from Cash, ALWAYS fee = 0, NEVER estimate tariff fees!)
             hasDepositCue -> {
                 finalType = "TRANSFER"
                 fromAccountId = cashAccount?.id
                 toAccountId = matchedOwnAccount?.id
                 finalCategory = "Transfers"
                 finalSubcategory = "Cash Deposit"
+                effectiveFee = 0.0
                 val hasOtherPersonSource = rawCounterparty.name.isNotBlank() &&
                     !matchesUserName &&
                     !isProviderOrGenericName(rawCounterparty.name) &&
@@ -352,6 +503,7 @@ object SmsTransactionParser {
                 }
                 finalNote = if (rawCounterparty.name.isNotBlank()) "Deposit (${rawCounterparty.name})" else "Cash deposit"
             }
+            // ORDER 7: Other (Own-account transfer, follow-up, government/utility, INCOME_SOURCES, MERCHANT_MEMORY, payee clues, else Others)
             isOwnNumberTransfer || isUserNameTransfer -> {
                 finalType = "TRANSFER"
                 finalCategory = "Transfers"
@@ -372,7 +524,6 @@ object SmsTransactionParser {
                 finalNote = "Own account transfer"
             }
             isFollowUpCollection -> {
-                // Collection notice without own-account match yet — default to transfer/expense note and check recent tx
                 finalType = if (isOwnNumberTransfer) "TRANSFER" else "EXPENSE"
                 fromAccountId = matchedOwnAccount?.id
                 finalCategory = if (finalType == "TRANSFER") "Transfers" else "Others"
@@ -381,22 +532,31 @@ object SmsTransactionParser {
                 confidence = minOf(confidence, 0.75)
                 checkReasons.add("Follow-up collection notice — verify linked send")
             }
+            preliminaryDirection == "UNKNOWN" -> {
+                // Unknown message format — keep for review instead of guessing as income or expense!
+                finalType = "EXPENSE"
+                fromAccountId = matchedOwnAccount?.id
+                finalCategory = "Others"
+                finalNote = "Unknown SMS format"
+                needsCheck = true
+                isUnknownFormatForReview = true
+                confidence = 0.45
+                checkReasons.add("Unknown SMS format — review before saving")
+            }
             preliminaryDirection == "IN" -> {
-                // Check bank gateway / savings group / no sender name receipts (step 3 & 5)
                 val isGatewayOrNoSender = rawCounterparty.name.isBlank() ||
                     gatewayTokens.any { lowerText.contains(it) } ||
                     isProviderOrGenericName(rawCounterparty.name)
                 finalType = "INCOME"
                 toAccountId = matchedOwnAccount?.id
 
-                // Step 6: Check INCOME_SOURCES (transfer already handled above)
                 val matchedIncomeSource = findMatchingIncomeSource(rawCounterparty.name, text, config)
                 if (matchedIncomeSource != null && !isGatewayOrNoSender) {
                     val mappedGroup = config.incomeSourceGroups[matchedIncomeSource]
                         ?: config.incomeSourceGroups.entries.firstOrNull { it.key.equals(matchedIncomeSource, ignoreCase = true) }?.value
                     finalCategory = resolveExistingGroup(
                         requested = mappedGroup,
-                        availableGroups = categoryCatalog?.incomeGroups?.keys?.toList() ?: defaultIncomeCatalogGroups(),
+                        availableGroups = incomeGroupsList,
                         fallback = "Others"
                     )
                     confidence = maxOf(confidence, 0.95)
@@ -420,22 +580,28 @@ object SmsTransactionParser {
                 finalType = "EXPENSE"
                 fromAccountId = matchedOwnAccount?.id
 
-                // 5. Government & Utility payments (checked ONLY on non-fee text so Government levy doesn't trigger!)
                 val govtMatch = detectGovernmentOrUtility(nonFeeLower, textWithoutFeeAndBalance)
                 if (govtMatch != null) {
-                    finalCategory = resolveUtilitiesOrGovernmentGroup(
-                        serviceNote = govtMatch.serviceNote,
-                        expenseGroups = categoryCatalog?.expenseGroups?.keys?.toList() ?: defaultExpenseCatalogGroups()
+                    val classKey = when (govtMatch.serviceNote) {
+                        "Electricity" -> SmsExpenseClassificationKey.ELECTRICITY
+                        "Water" -> SmsExpenseClassificationKey.WATER
+                        else -> SmsExpenseClassificationKey.GOVERNMENT_PAYMENTS
+                    }
+                    val (cat, sub) = resolveConfiguredOrDefaultExpense(
+                        key = classKey,
+                        config = config,
+                        categoryCatalog = categoryCatalog,
+                        fallbackResolver = { resolveUtilitiesOrGovernmentGroup(govtMatch.serviceNote, expenseGroupsList) to govtMatch.serviceNote }
                     )
+                    finalCategory = cat
+                    finalSubcategory = sub
                     finalNote = govtMatch.serviceNote
                     confidence = if (unknownProviderFlag) 0.75 else 0.95
                     if (!unknownProviderFlag) needsCheck = false
                 } else {
-                    // 7. MERCHANT_MEMORY first, then meaning of payee name (whole-word only), else Others + red flag
-                    val expenseGroups = categoryCatalog?.expenseGroups?.keys?.toList() ?: defaultExpenseCatalogGroups()
                     val memoryGroup = lookupMerchantMemory(rawCounterparty.name, config.merchantMemory)
                     if (memoryGroup != null) {
-                        val validGroup = resolveExistingGroup(memoryGroup, expenseGroups, "Others")
+                        val validGroup = resolveExistingGroup(memoryGroup, expenseGroupsList, "Others")
                         finalCategory = validGroup
                         confidence = if (unknownProviderFlag) 0.75 else 0.93
                         if (!unknownProviderFlag) needsCheck = false
@@ -443,14 +609,13 @@ object SmsTransactionParser {
                         val meaningGroup = resolveExpenseGroupFromMeaning(
                             payeeName = rawCounterparty.name,
                             nonFeeLowerText = nonFeeLower,
-                            expenseGroups = expenseGroups
+                            expenseGroups = expenseGroupsList
                         )
                         if (meaningGroup != null) {
                             finalCategory = meaningGroup
                             confidence = if (unknownProviderFlag) 0.75 else 0.90
                             if (!unknownProviderFlag) needsCheck = false
                         } else {
-                            // 8. Fallback: Others with red flag
                             finalCategory = "Others"
                             needsCheck = true
                             confidence = minOf(confidence, 0.65)
@@ -469,13 +634,48 @@ object SmsTransactionParser {
             }
         }
 
+        // ADD TARIFFS (Page 10):
+        // - When ON, and a payment, transfer, or withdrawal states NO fee (!feeExplicitlyStated),
+        //   estimate from TransferTariffMatcher and mark Estimated with a red flag (or flag if no tariff matches).
+        // - A fee stated in the message ALWAYS wins (including 0!).
+        // - NEVER estimate fees for deposits or loans or LUKU token-only notices.
+        val isEligibleForTariffEstimation = config.estimateFeesFromTariffs &&
+            !feeExtraction.feeExplicitlyStated &&
+            !isLoanReceived &&
+            !hasDepositCue &&
+            !isLukuTokenNotice &&
+            !isUnknownFormatForReview &&
+            (finalType == "EXPENSE" || finalType == "TRANSFER")
+
+        if (isEligibleForTariffEstimation) {
+            val fromOwnAcc = ownAccounts.firstOrNull { it.id == fromAccountId } ?: matchedOwnAccount
+            val toOwnAcc = ownAccounts.firstOrNull { it.id == toAccountId }
+            val estimatedMatch = estimateFeeFromTariffs(
+                schedules = tariffSchedules,
+                fromOwnAccount = fromOwnAcc,
+                toOwnAccount = toOwnAcc,
+                isWithdrawal = hasWithdrawCue,
+                amount = amount
+            )
+            if (estimatedMatch != null && estimatedMatch.totalFee > 0.0) {
+                effectiveFee = round2(estimatedMatch.totalFee)
+                isFeeEstimated = true
+                needsCheck = true
+                checkReasons.add("Estimated fee from tariff (${estimatedMatch.schedule.rail.shortTitle})")
+            } else {
+                effectiveFee = 0.0
+                needsCheck = true
+                checkReasons.add("No matching tariff found — verify fee")
+            }
+        }
+
         // Balance reconciliation check (also verifies whether VAT is already inside fee!)
         val balanceCheck = evaluateBalanceCheck(
             ownAccountId = matchedOwnAccount?.id,
             type = finalType,
             direction = preliminaryDirection,
             amount = amount,
-            feeExtraction = feeExtraction,
+            feeExtraction = feeExtraction.copy(totalFee = effectiveFee),
             balanceAfter = balanceAfter,
             dateMillis = parsedDateMillis,
             recentTransactions = recentTransactions
@@ -487,7 +687,7 @@ object SmsTransactionParser {
             checkReasons.add("Balance gap of ${String.format(Locale.US, "%.2f", balanceGap)} — a message may be missing")
         }
 
-        // 3. DUPLICATE & LINKED MESSAGE CHECK (last 72h)
+        // 3. DUPLICATE & LINKED MESSAGE CHECK (last 72h — incl. Airtel dual loan SMS & LUKU token+payment merge!)
         val recentWindow = recentTransactions.filter {
             abs(parsedDateMillis - it.dateMillis) <= SEVENTY_TWO_HOURS_MS
         }
@@ -507,6 +707,9 @@ object SmsTransactionParser {
             isFollowUpCollection = isFollowUpCollection,
             isRecipientConfirmation = isRecipientConfirmation,
             isOwnTransfer = isOwnNumberTransfer || isUserNameTransfer,
+            isLoanReceived = isLoanReceived,
+            isLuku = isLuku,
+            isLukuTokenNotice = isLukuTokenNotice,
             fromAccountId = fromAccountId,
             toAccountId = toAccountId,
             recentWindow = recentWindow
@@ -589,7 +792,13 @@ object SmsTransactionParser {
             dateMillis = parsedDateMillis,
             confidence = confidence,
             needsCheck = needsCheck,
-            checkNote = finalCheckNote
+            checkNote = finalCheckNote,
+            isFeeEstimated = isFeeEstimated,
+            feeExplicitlyStated = feeExtraction.feeExplicitlyStated,
+            loanPrincipalAmount = loanPrincipalAmount,
+            loanChargeAmount = loanChargeAmount,
+            loanRepaymentDueAmount = loanRepaymentDueAmount,
+            isUnknownFormatForReview = isUnknownFormatForReview
         )
     }
 
@@ -664,8 +873,64 @@ object SmsTransactionParser {
         return best
     }
 
+    private fun isLoanRepaymentMessage(lowerText: String): Boolean {
+        val hasDeniPay = Regex("""(?i)\b(?:umelipa|lipa|kulipa)\b.{0,40}\b(?:deni|mkopo|songesha|kamilisha|nivushe|timiza)\b""").containsMatchIn(lowerText)
+        val hasDeniDeduct = lowerText.contains("makato ya deni") ||
+            lowerText.contains("loan repayment") ||
+            lowerText.contains("repaid loan") ||
+            (containsWholeWord(lowerText, "umelipa") && containsWholeWord(lowerText, "songesha"))
+        return hasDeniPay || hasDeniDeduct
+    }
+
+    private fun isLoanReceivedMessage(lowerText: String): Boolean {
+        if (lowerText.contains("umepokea mkopo") ||
+            lowerText.contains("mkopo umetolewa") ||
+            (lowerText.contains("mkopo wako") && lowerText.contains("umefanikiwa")) ||
+            (lowerText.contains("nyongeza") && lowerText.contains("songesha"))
+        ) return true
+        if (containsWholeWord(lowerText, "songesha") && !isLoanRepaymentMessage(lowerText)) return true
+        if ((containsWholeWord(lowerText, "mkopo") || containsWholeWord(lowerText, "loan")) &&
+            (lowerText.contains("paid in") || lowerText.contains("umepokea") || lowerText.contains("umewekewa") ||
+                lowerText.contains("imewekwa") || lowerText.contains("credited") || lowerText.contains("disbursed") ||
+                lowerText.contains("approved") || lowerText.contains("repay") || lowerText.contains("due ") ||
+                lowerText.contains("umetolewa") || lowerText.contains("received"))
+        ) return true
+        return false
+    }
+
+    private fun isLukuMessage(lowerText: String): Boolean {
+        if (containsWholeWord(lowerText, "luku") || containsWholeWord(lowerText, "tanesco")) return true
+        val hasTokenAndKwh = containsWholeWord(lowerText, "token") && (kwhRegex.containsMatchIn(lowerText) || containsWholeWord(lowerText, "units"))
+        val hasMeterAndKwh = (containsWholeWord(lowerText, "meter") || containsWholeWord(lowerText, "mita")) &&
+            (kwhRegex.containsMatchIn(lowerText) || containsWholeWord(lowerText, "token") || containsWholeWord(lowerText, "umeme"))
+        return hasTokenAndKwh || hasMeterAndKwh
+    }
+
+    private fun isLukuTokenNoticeMessage(lowerText: String): Boolean {
+        val hasTokenOrKwh = containsWholeWord(lowerText, "token") || kwhRegex.containsMatchIn(lowerText) ||
+            Regex("""(?i)\btotal\s*[:=]?\s*[0-9]""").containsMatchIn(lowerText)
+        val hasPaymentVerb = lowerText.contains("bought luku") || lowerText.contains("sent to") ||
+            lowerText.contains("you have paid") || lowerText.contains("umelipa") || lowerText.contains("umetuma") ||
+            lowerText.contains("to luku")
+        return hasTokenOrKwh && !hasPaymentVerb
+    }
+
+    private fun isBundleOrAirtimeMessage(lowerText: String): Boolean {
+        return lowerText.contains("buy bundle") ||
+            containsWholeWord(lowerText, "kifurushi") ||
+            lowerText.contains("internet bundle") ||
+            lowerText.contains("data bundle") ||
+            (containsWholeWord(lowerText, "bundle") && (containsWholeWord(lowerText, "bought") || containsWholeWord(lowerText, "umenunua") || containsWholeWord(lowerText, "buy") || containsWholeWord(lowerText, "paid"))) ||
+            (containsWholeWord(lowerText, "airtime") && (containsWholeWord(lowerText, "bought") || containsWholeWord(lowerText, "umenunua") || containsWholeWord(lowerText, "recharged") || containsWholeWord(lowerText, "topup") || containsWholeWord(lowerText, "paid"))) ||
+            containsWholeWord(lowerText, "vocha") ||
+            lowerText.contains("muda wa maongezi")
+    }
+
     private fun isWithdrawalMessage(lowerText: String): Boolean {
+        // Whole-word matching ONLY (never matches "toa" inside another word!)
         return containsWholeWord(lowerText, "withdrawn") ||
+            containsWholeWord(lowerText, "withdrew") ||
+            containsWholeWord(lowerText, "withdraw") ||
             lowerText.contains("cash out") ||
             lowerText.contains("cashout") ||
             containsWholeWord(lowerText, "umetoa") ||
@@ -679,7 +944,10 @@ object SmsTransactionParser {
             lowerText.contains("cash in") ||
             lowerText.contains("cashin") ||
             containsWholeWord(lowerText, "umeweka") ||
-            containsWholeWord(lowerText, "kuweka")
+            containsWholeWord(lowerText, "kuweka") ||
+            containsWholeWord(lowerText, "kimewekwa") ||
+            containsWholeWord(lowerText, "imewekwa") ||
+            containsWholeWord(lowerText, "wekwa")
     }
 
     private fun isMoneyInMessage(lowerText: String, configuredIncomeKeywords: List<String>): Boolean {
@@ -687,7 +955,7 @@ object SmsTransactionParser {
         if (builtIn.any { lowerText.contains(it) }) return true
         return configuredIncomeKeywords.any { kw ->
             val clean = kw.trim().lowercase(Locale.ROOT)
-            clean.isNotBlank() && clean !in listOf("deposit", "deposited", "cash in", "umeweka", "kuweka") && lowerText.contains(clean)
+            clean.isNotBlank() && clean !in listOf("deposit", "deposited", "cash in", "umeweka", "kuweka", "kimewekwa", "imewekwa", "wekwa") && lowerText.contains(clean)
         }
     }
 
@@ -696,7 +964,7 @@ object SmsTransactionParser {
         if (builtIn.any { lowerText.contains(it) }) return true
         return configuredExpenseKeywords.any { kw ->
             val clean = kw.trim().lowercase(Locale.ROOT)
-            clean.isNotBlank() && clean !in listOf("withdrawn", "cash out", "kutoa", "umetoa") && lowerText.contains(clean)
+            clean.isNotBlank() && clean !in listOf("withdrawn", "withdrew", "withdraw", "cash out", "kutoa", "umetoa") && lowerText.contains(clean)
         }
     }
 
@@ -705,61 +973,87 @@ object SmsTransactionParser {
     private data class FeeExtraction(
         val totalFee: Double = 0.0,
         val baseFeeWithoutVat: Double? = null,
-        val hasSeparateVat: Boolean = false
+        val hasSeparateVat: Boolean = false,
+        val feeExplicitlyStated: Boolean = false
     )
 
     private fun extractFee(text: String, fallbackCurrency: String): FeeExtraction {
         // 1. Total fee Tsh1,000.00 (...) -> authoritative, don't double-count breakdown inside parentheses
         val totalFeeMatcher = Pattern.compile(
-            """(?i)\btotal\s+fee\s*(?:is|:)?\s*(?:(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|[\$€£])\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
+            """(?i)\btotal\s+(?:fee|charges?)\s*(?:is|:)?\s*(?:(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|[\$€£])\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
         ).matcher(text)
         if (totalFeeMatcher.find()) {
             val total = totalFeeMatcher.group(1)?.replace(",", "")?.toDoubleOrNull() ?: 0.0
-            return FeeExtraction(totalFee = total, baseFeeWithoutVat = total, hasSeparateVat = false)
+            return FeeExtraction(totalFee = total, baseFeeWithoutVat = total, hasSeparateVat = false, feeExplicitlyStated = true)
         }
 
-        // Remove parenthetical fee breakdown text when summing standalone Fee + VAT + Levy + Ada
+        // Remove parenthetical breakdowns after total fee or unrelated brackets
         val feePattern = Pattern.compile(
-            """(?i)\b(?:fee|ada|makato)\s*(?:is|:)?\s*(?:(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|[\$€£])\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
+            """(?i)\b(?:fees?|ada|makato)\s*(?:is|ni|:)?\s*(?:(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|[\$€£])\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
         )
         val vatPattern = Pattern.compile(
-            """(?i)\b(?:vat|kodi ya ongezeko)\s*(?:is|:)?\s*(?:(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|[\$€£])\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
+            """(?i)\b(?:vat|kodi ya ongezeko)\s*(?:is|ni|:)?\s*(?:(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|[\$€£])\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
         )
         val levyPattern = Pattern.compile(
-            """(?i)\b(?:government\s+levy|tozo\s+ya\s+serikali|levy)\s*(?:is|:)?\s*(?:(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|[\$€£])\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
+            """(?i)\b(?:government\s+levy|tozo\s+ya\s+serikali|tozo|levy)\s*(?:is|ni|:)?\s*(?:(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|[\$€£])\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
         )
+        // Also support explicit "fees 1,300 + 102" shorthand
+        val sumFeeMatcher = Pattern.compile(
+            """(?i)\b(?:fees?|makato|ada)\s*(?:is|ni|:)?\s*(?:(?:TZS|TSH)\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*\+\s*(?:(?:TZS|TSH|levy|tozo|vat)\s*)*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
+        ).matcher(text)
+        if (sumFeeMatcher.find()) {
+            val f1 = sumFeeMatcher.group(1)?.replace(",", "")?.toDoubleOrNull() ?: 0.0
+            val f2 = sumFeeMatcher.group(2)?.replace(",", "")?.toDoubleOrNull() ?: 0.0
+            return FeeExtraction(
+                totalFee = round2(f1 + f2),
+                baseFeeWithoutVat = f1,
+                hasSeparateVat = false,
+                feeExplicitlyStated = true
+            )
+        }
+
+        // Ignore LUKU VAT/EWURA/REA breakdown lines (part of LUKU total, NOT a separate transaction fee!)
+        val feeScanText = if (isLukuMessage(text.lowercase(Locale.ROOT))) {
+            text.replace(Regex("""(?i)\b(?:vat|ewura|rea)\s*[:=]?\s*(?:(?:TZS|TSH)\s*)?[0-9][0-9,]*(?:\.[0-9]{1,2})?"""), " ")
+        } else text
 
         var baseFee: Double? = null
-        val fm = feePattern.matcher(text)
+        val fm = feePattern.matcher(feeScanText)
         if (fm.find()) baseFee = fm.group(1)?.replace(",", "")?.toDoubleOrNull()
 
         var vat: Double? = null
-        val vm = vatPattern.matcher(text)
+        val vm = vatPattern.matcher(feeScanText)
         if (vm.find()) vat = vm.group(1)?.replace(",", "")?.toDoubleOrNull()
 
         var levy: Double? = null
-        val lm = levyPattern.matcher(text)
+        val lm = levyPattern.matcher(feeScanText)
         if (lm.find()) levy = lm.group(1)?.replace(",", "")?.toDoubleOrNull()
 
         if (baseFee == null && vat == null && levy == null) {
-            return FeeExtraction(0.0, null, false)
+            return FeeExtraction(0.0, null, false, feeExplicitlyStated = false)
         }
 
         val combined = (baseFee ?: 0.0) + (vat ?: 0.0) + (levy ?: 0.0)
         return FeeExtraction(
             totalFee = round2(combined),
             baseFeeWithoutVat = baseFee,
-            hasSeparateVat = vat != null && vat > 0.0
+            hasSeparateVat = vat != null && vat > 0.0,
+            feeExplicitlyStated = true
         )
     }
 
     private fun extractBalance(text: String): Double? {
+        // Ignore "Salio la deni" (remaining debt, NOT wallet balance!)
+        val withoutDebtBal = text.replace(
+            Regex("""(?i)\bsalio\s+la\s+deni\s*(?:lako)?\s*(?:ni|:)?\s*(?:(?:TZS|TSH)\s*)?[0-9][0-9,]*(?:\.[0-9]{1,2})?(?:\s*(?:TZS|TSH|/=))?"""),
+            " "
+        )
         val balancePatterns = listOf(
             Pattern.compile("""(?i)\b(?:new\s+(?:[a-z-]+\s+)?balance|current\s+balance|available\s+balance|salio(?:\s+lako)?\s+jipya(?:\s+ni)?|salio(?:\s+lako)?(?:\s+ni)?|balance|bal)\s*(?:is|:)?\s*(?:(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|[\$€£])\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""),
             Pattern.compile("""(?i)\b(?:new\s+(?:[a-z-]+\s+)?balance|salio(?:\s+lako)?\s+jipya(?:\s+ni)?|salio(?:\s+lako)?(?:\s+ni)?|balance|bal)\s*(?:is|:)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|/=)""")
         )
         for (p in balancePatterns) {
-            val m = p.matcher(text)
+            val m = p.matcher(withoutDebtBal)
             if (m.find()) {
                 val bal = m.group(1)?.replace(",", "")?.toDoubleOrNull()
                 if (bal != null && bal >= 0.0) return bal
@@ -770,18 +1064,35 @@ object SmsTransactionParser {
 
     private fun removeFeeAndBalanceSpans(text: String): String {
         var cleaned = text
+        // Remove USSD codes like *150*00#
+        cleaned = ussdCodeRegex.replace(cleaned, " ")
+        // Remove KWH units, meter numbers, till numbers, token codes (never money!)
+        cleaned = cleaned.replace(Regex("""(?i)\b[0-9][0-9,]*(?:\.[0-9]+)?\s*k?wh\b"""), " ")
+        cleaned = cleaned.replace(Regex("""(?i)\btoken\s*[:#-]?\s*[0-9][0-9\s-]{6,28}"""), " ")
+        cleaned = cleaned.replace(Regex("""(?i)\b(?:meter|mita|till)\s*(?:no\.?|number|#|:)?\s*[0-9]{4,16}"""), " ")
+        // Remove Salio la deni (remaining debt)
+        cleaned = cleaned.replace(Regex("""(?i)\bsalio\s+la\s+deni\s*(?:lako)?\s*(?:ni|:)?\s*(?:(?:TZS|TSH)\s*)?[0-9][0-9,]*(?:\.[0-9]{1,2})?(?:\s*(?:TZS|TSH|/=))?"""), " ")
         // Remove parenthetical fee breakdowns like "(M-Pesa fee Tsh1,000.00 + Government levy Tsh0.00)"
         cleaned = cleaned.replace(Regex("""\([^)]*(?:fee|levy|vat|ada|tozo|makato)[^)]*\)""", RegexOption.IGNORE_CASE), " ")
         // Remove Total fee ... clause
-        cleaned = cleaned.replace(Regex("""(?i)\btotal\s+fee\s*(?:is|:)?\s*(?:(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|[\$€£])\s*)?[0-9][0-9,]*(?:\.[0-9]{1,2})?(?:\s*(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|/=))?\.?"""), " ")
-        // Remove Fee / VAT / Government levy / Ada / Makato / Tozo ya Serikali spans
-        cleaned = cleaned.replace(Regex("""(?i)\b(?:fee|vat|government\s+levy|tozo\s+ya\s+serikali|ada|makato|levy)\s*(?:is|:)?\s*(?:(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|[\$€£])\s*)?[0-9][0-9,]*(?:\.[0-9]{1,2})?(?:\s*(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|/=))?\.?"""), " ")
+        cleaned = cleaned.replace(Regex("""(?i)\btotal\s+(?:fee|charges?)\s*(?:is|ni|:)?\s*(?:(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|[\$€£])\s*)?[0-9][0-9,]*(?:\.[0-9]{1,2})?(?:\s*(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|/=))?\.?"""), " ")
+        // Remove Fee + Levy sum shorthand like "fees 1,300 + 102"
+        cleaned = cleaned.replace(Regex("""(?i)\b(?:fees?|makato|ada)\s*(?:is|ni|:)?\s*(?:(?:TZS|TSH)\s*)?[0-9][0-9,]*(?:\.[0-9]{1,2})?\s*\+\s*(?:(?:TZS|TSH|levy|tozo|vat)\s*)*[0-9][0-9,]*(?:\.[0-9]{1,2})?"""), " ")
+        // Remove Fee / VAT / Government levy / Ada / Makato / Tozo spans
+        cleaned = cleaned.replace(Regex("""(?i)\b(?:fees?|vat|government\s+levy|tozo\s+ya\s+serikali|tozo|ada|makato|levy|ewura|rea)\s*(?:is|ni|:)?\s*(?:(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|[\$€£])\s*)?[0-9][0-9,]*(?:\.[0-9]{1,2})?(?:\s*(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|/=))?\.?"""), " ")
         // Remove Balance / Salio spans
         cleaned = cleaned.replace(Regex("""(?i)\b(?:new\s+(?:[a-z-]+\s+)?balance|current\s+balance|available\s+balance|salio(?:\s+lako)?\s+jipya(?:\s+ni)?|salio(?:\s+lako)?(?:\s+ni)?|balance|bal)\s*(?:is|:)?\s*(?:(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|[\$€£])\s*)?[0-9][0-9,]*(?:\.[0-9]{1,2})?(?:\s*(?:TZS|TSH|KES|KSH|UGX|USD|EUR|GBP|/=))?\.?"""), " ")
         return cleaned.replace(Regex("""\s+"""), " ").trim()
     }
 
     private fun extractMainAmountAndCurrency(cleanedNoFeeNoBal: String, fullText: String, fallbackCurrency: String): Pair<Double, String> {
+        // Explicit "TOTAL 2,000.00" (common in LUKU token receipts)
+        val totalMatcher = Pattern.compile("""(?i)\btotal\s*[:=]?\s*(?:(?:TZS|TSH)\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)""").matcher(cleanedNoFeeNoBal)
+        if (totalMatcher.find()) {
+            val amt = totalMatcher.group(1)?.replace(",", "")?.toDoubleOrNull() ?: 0.0
+            if (amt > 0.0) return amt to fallbackCurrency
+        }
+
         val m1 = currencyAmountPrefixPattern.matcher(cleanedNoFeeNoBal)
         if (m1.find()) {
             val currToken = m1.group(1)?.uppercase(Locale.ROOT)?.trim() ?: fallbackCurrency
@@ -796,6 +1107,23 @@ object SmsTransactionParser {
             val token = m2.group(2)?.uppercase(Locale.ROOT)?.trim() ?: ""
             val curr = if (token == "/=") "TZS" else (currencyMap[token] ?: fallbackCurrency)
             if (amt > 0.0) return amt to curr
+        }
+
+        // Verb-anchored plain numeric amounts (e.g. "Umetoa 100,000", "Withdrew 12,000", "Withdraw 105,000", "Buy Bundle 500", "Umelipa 8,535", "30,000 kimewekwa")
+        val verbBeforeAmt = Pattern.compile(
+            """(?i)\b(?:umetoa|withdrew|withdraw|withdrawn|umelipa|umetuma|umepokea|umeweka|buy\s+bundle|kifurushi|songesha|luku|mkopo(?:\s+umetolewa)?|loan)\s*[:=]?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\b"""
+        ).matcher(cleanedNoFeeNoBal)
+        if (verbBeforeAmt.find()) {
+            val amt = verbBeforeAmt.group(1)?.replace(",", "")?.toDoubleOrNull() ?: 0.0
+            if (amt > 0.0) return amt to fallbackCurrency
+        }
+
+        val amtBeforeVerb = Pattern.compile(
+            """(?i)\b([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s+(?:kimewekwa|imewekwa|wekwa|to\s+luku)\b"""
+        ).matcher(cleanedNoFeeNoBal)
+        if (amtBeforeVerb.find()) {
+            val amt = amtBeforeVerb.group(1)?.replace(",", "")?.toDoubleOrNull() ?: 0.0
+            if (amt > 0.0) return amt to fallbackCurrency
         }
 
         // Fallback: look for amount/kiasi explicitly (NEVER balance!)
@@ -841,7 +1169,7 @@ object SmsTransactionParser {
         return ""
     }
 
-    private fun extractDateMillis(text: String, receivedAtMillis: Long): Long {
+    private fun extractDateMillis(text: String, referenceCode: String, receivedAtMillis: Long): Long {
         // 1. yyyy-MM-dd[T ]HH:mm[:ss]
         val isoMatcher = Pattern.compile("""\b(\d{4}-\d{2}-\d{2})[T\s](\d{2}:\d{2}(?::\d{2})?)\b""").matcher(text)
         if (isoMatcher.find()) {
@@ -849,10 +1177,10 @@ object SmsTransactionParser {
             val fmt = if (isoMatcher.group(2)!!.count { it == ':' } == 2) "yyyy-MM-dd HH:mm:ss" else "yyyy-MM-dd HH:mm"
             parseWithEat(dtStr, fmt)?.let { return it }
         }
-        // 2. dd/MM/yyyy [at|saa] HH:mm[:ss] [am/pm]
-        val dmy4Matcher = Pattern.compile("""(?i)\b(\d{1,2}/\d{1,2}/\d{4})\s*(?:(?:at|saa)\s+)?(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?)\b""").matcher(text)
+        // 2. dd/MM/yyyy or dd-MM-yyyy [at|saa] HH:mm[:ss] [am/pm] (day first!)
+        val dmy4Matcher = Pattern.compile("""(?i)\b(\d{1,2}[/-]\d{1,2}[/-]\d{4})\s*(?:(?:at|saa)\s+)?(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?)\b""").matcher(text)
         if (dmy4Matcher.find()) {
-            val datePart = dmy4Matcher.group(1)!!
+            val datePart = dmy4Matcher.group(1)!!.replace('-', '/')
             val timePart = dmy4Matcher.group(2)!!.replace(Regex("""\s+"""), " ").uppercase(Locale.US)
             val hasAmPm = timePart.endsWith("AM") || timePart.endsWith("PM")
             val hasSec = timePart.count { it == ':' } == 2
@@ -864,24 +1192,44 @@ object SmsTransactionParser {
             }
             parseWithEat("$datePart $timePart", fmt)?.let { return it }
         }
-        // 3. dd/MM/yy [at|saa] HH:mm[:ss] [am/pm]
-        val dmy2Matcher = Pattern.compile("""(?i)\b(\d{1,2}/\d{1,2}/\d{2})\s*(?:(?:at|saa)\s+)?(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?)\b""").matcher(text)
+        // 3. dd/MM/yy or dd-MM-yy [at|saa] HH:mm[:ss] [am/pm] (day first!)
+        val dmy2Matcher = Pattern.compile("""(?i)\b(\d{1,2}[/-]\d{1,2}[/-]\d{2})\s*(?:(?:at|saa)\s+)?(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?)\b""").matcher(text)
         if (dmy2Matcher.find()) {
-            val datePart = dmy2Matcher.group(1)!!
+            val datePart = dmy2Matcher.group(1)!!.replace('-', '/')
             val timePart = dmy2Matcher.group(2)!!.replace(Regex("""\s+"""), " ").uppercase(Locale.US)
             val hasAmPm = timePart.endsWith("AM") || timePart.endsWith("PM")
             val fmt = if (hasAmPm) "d/M/yy h:mm a" else "d/M/yy H:mm"
             parseWithEat("$datePart $timePart", fmt)?.let { return it }
         }
-        // 4. Date only: yyyy-MM-dd or dd/MM/yyyy or dd/MM/yy
-        val dateOnlyIso = Pattern.compile("""\b(\d{4}-\d{2}-\d{2})\b""").matcher(text)
+        // 4. Date only: yyyy-MM-dd or dd/MM/yyyy or dd-MM-yyyy or dd/MM/yy (ignoring "due 06/12/2025" future due dates!)
+        val textWithoutDueDate = text.replace(Regex("""(?i)\b(?:due|tarehe\s+ya\s+mwisho|kabla\s+ya)\s+\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b"""), " ")
+        val dateOnlyIso = Pattern.compile("""\b(\d{4}-\d{2}-\d{2})\b""").matcher(textWithoutDueDate)
         if (dateOnlyIso.find()) parseWithEat(dateOnlyIso.group(1)!!, "yyyy-MM-dd")?.let { return it }
 
-        val dateOnlyDmy4 = Pattern.compile("""\b(\d{1,2}/\d{1,2}/\d{4})\b""").matcher(text)
-        if (dateOnlyDmy4.find()) parseWithEat(dateOnlyDmy4.group(1)!!, "d/M/yyyy")?.let { return it }
+        val dateOnlyDmy4 = Pattern.compile("""\b(\d{1,2}[/-]\d{1,2}[/-]\d{4})\b""").matcher(textWithoutDueDate)
+        if (dateOnlyDmy4.find()) parseWithEat(dateOnlyDmy4.group(1)!!.replace('-', '/'), "d/M/yyyy")?.let { return it }
 
-        val dateOnlyDmy2 = Pattern.compile("""\b(\d{1,2}/\d{1,2}/\d{2})\b""").matcher(text)
-        if (dateOnlyDmy2.find()) parseWithEat(dateOnlyDmy2.group(1)!!, "d/M/yy")?.let { return it }
+        val dateOnlyDmy2 = Pattern.compile("""\b(\d{1,2}[/-]\d{1,2}[/-]\d{2})\b""").matcher(textWithoutDueDate)
+        if (dateOnlyDmy2.find()) parseWithEat(dateOnlyDmy2.group(1)!!.replace('-', '/'), "d/M/yy")?.let { return it }
+
+        // 5. Fallback: TID embedded timestamp like CO251129.0742 -> 2025-11-29 07:42 EAT
+        val tidMatch = tidTimestampRegex.find(referenceCode) ?: tidTimestampRegex.find(text)
+        if (tidMatch != null) {
+            val yy = tidMatch.groupValues[1].toIntOrNull()
+            val mm = tidMatch.groupValues[2].toIntOrNull()
+            val dd = tidMatch.groupValues[3].toIntOrNull()
+            val hh = tidMatch.groupValues[4].toIntOrNull()
+            val min = tidMatch.groupValues[5].toIntOrNull()
+            if (yy != null && mm != null && dd != null && hh != null && min != null &&
+                mm in 1..12 && dd in 1..31 && hh in 0..23 && min in 0..59
+            ) {
+                val cal = java.util.Calendar.getInstance(eatTimeZone).apply {
+                    set(2000 + yy, mm - 1, dd, hh, min, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                }
+                return cal.timeInMillis
+            }
+        }
 
         return receivedAtMillis
     }
@@ -899,10 +1247,17 @@ object SmsTransactionParser {
     }
 
     private fun extractOwnAccountNumberMention(text: String): String {
+        // 1. Account ending (e.g., "akaunti inayoishia na 4829", "ending with 4829", "A/C *4829")
+        val endingMatch = accountEndingRegex.find(text)
+        if (endingMatch != null) {
+            val digits = endingMatch.groupValues.getOrNull(1)?.trim().orEmpty()
+            if (digits.length >= 3) return "*$digits"
+        }
+        // 2. Full or masked account number ("in your account number: 0100********200")
         for (match in maskedAccountRegex.findAll(text)) {
             val num = match.groupValues.getOrNull(1)?.trim().orEmpty()
             val contextBefore = text.substring(0, match.range.first).lowercase(Locale.ROOT)
-            if (contextBefore.contains("your") || contextBefore.contains("in your") || contextBefore.contains("account number")) {
+            if (contextBefore.contains("your") || contextBefore.contains("in your") || contextBefore.contains("account number") || contextBefore.contains("akaunti yako")) {
                 return num
             }
         }
@@ -1095,6 +1450,13 @@ object SmsTransactionParser {
             val storedLower = storedTrim.lowercase(Locale.ROOT).replace(" ", "")
             if (storedLower == rawLower) return@any true
             if (normStored.length >= 6 && normCandidate.length >= 6 && normStored == normCandidate) return@any true
+            // Support account ending match e.g. "*4829" (from `inayoishia na 4829` or `A/C *4829`)
+            if (rawLower.startsWith("*")) {
+                val suffix = rawLower.trimStart('*').filter { it.isDigit() }
+                if (suffix.length >= 3 && normStored.endsWith(suffix)) {
+                    return@any true
+                }
+            }
             // Support masked account matching e.g. 0100********200 against 0100123456200
             if (rawLower.contains("*")) {
                 val parts = rawLower.split(Regex("""\*+""")).filter { it.isNotBlank() }
@@ -1254,11 +1616,62 @@ object SmsTransactionParser {
         isFollowUpCollection: Boolean,
         isRecipientConfirmation: Boolean,
         isOwnTransfer: Boolean,
+        isLoanReceived: Boolean,
+        isLuku: Boolean,
+        isLukuTokenNotice: Boolean,
         fromAccountId: Long?,
         toAccountId: Long?,
         recentWindow: List<SmsRecentTransaction>
     ): DuplicateCheckOutcome {
         if (recentWindow.isEmpty()) return DuplicateCheckOutcome(SmsParseAction.ADD)
+
+        // 0A. Two loan messages for the SAME loan (e.g. Airtel loan 18,400 + Mkopo Umetolewa 18,400) -> ONE loan in EITHER arrival order!
+        if (isLoanReceived) {
+            val existingLoan = recentWindow.firstOrNull { tx ->
+                tx.type.equals("INCOME", ignoreCase = true) &&
+                    (tx.category.equals("Loan", ignoreCase = true) || tx.category.equals("Mkopo", ignoreCase = true)) &&
+                    abs(tx.amount - amount) < 0.01 &&
+                    tx.currency.equals(currency, ignoreCase = true) &&
+                    abs(dateMillis - tx.dateMillis) <= SIXTY_MINUTES_MS
+            }
+            if (existingLoan != null) {
+                return DuplicateCheckOutcome(
+                    action = SmsParseAction.MERGE,
+                    mergeWithId = existingLoan.id,
+                    reason = "Merged duplicate loan notification into one loan (#${existingLoan.id})",
+                    mergedType = "INCOME",
+                    mergedToAccountId = existingLoan.toAccountId ?: toAccountId,
+                    mergedCounterpartyName = counterpartyName.ifBlank { existingLoan.counterpartyName }
+                )
+            }
+        }
+
+        // 0B. LUKU token SMS + LUKU payment SMS for the same purchase -> ONE Electricity expense in EITHER arrival order!
+        if (isLuku) {
+            val existingLuku = recentWindow.firstOrNull { tx ->
+                val txIsLuku = tx.notes.contains("Electricity", ignoreCase = true) ||
+                    tx.notes.contains("LUKU", ignoreCase = true) ||
+                    tx.title.contains("Electricity", ignoreCase = true) ||
+                    tx.title.contains("LUKU", ignoreCase = true) ||
+                    tx.subcategory.equals("Electricity", ignoreCase = true)
+                val existingWasTokenNotice = tx.rawText.lowercase(Locale.ROOT).let { isLukuTokenNoticeMessage(it) }
+                // Merge ONLY when one side is a token notice and the other is a payment message (two separate payment SMS with distinct TIDs stay two records!)
+                val complementaryPair = (isLukuTokenNotice && !existingWasTokenNotice) || (!isLukuTokenNotice && existingWasTokenNotice)
+                txIsLuku && complementaryPair &&
+                    abs(tx.amount - amount) < 0.01 &&
+                    tx.currency.equals(currency, ignoreCase = true) &&
+                    abs(dateMillis - tx.dateMillis) <= SIXTY_MINUTES_MS
+            }
+            if (existingLuku != null) {
+                return DuplicateCheckOutcome(
+                    action = SmsParseAction.MERGE,
+                    mergeWithId = existingLuku.id,
+                    reason = "Merged LUKU token & payment into one Electricity expense (#${existingLuku.id})",
+                    mergedType = "EXPENSE",
+                    mergedFromAccountId = existingLuku.fromAccountId ?: fromAccountId
+                )
+            }
+        }
 
         // 1. Same transaction ID (even if wording differs!)
         if (referenceCode.isNotBlank()) {
@@ -1614,6 +2027,209 @@ object SmsTransactionParser {
             .replace(Regex("""\s+"""), " ")
             .trim()
     }
+
+    // ==================== Loan, LUKU, Expense Classification & Tariff Helpers ====================
+
+    private data class LoanDetails(
+        val principalAmount: Double,
+        val chargeAmount: Double,
+        val repaymentDueAmount: Double,
+        val note: String
+    )
+
+    private fun extractLoanMainAmountAndCurrency(cleaned: String, fullText: String, fallbackCurrency: String): Pair<Double, String> {
+        // When message specifies a paid-in / received amount distinct from principal (e.g. "M-Pesa loan 54,000, 43,740 paid in"),
+        // wallet balance rises by the paid-in amount (43,740)!
+        val paidInMatcher = Pattern.compile(
+            """(?i)(?:([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(?:(?:TZS|TSH)\s*)?(?:paid\s+in|credited\s+to\s+account)|(?:paid\s+in|umewekewa|umepokea\s+kiasi\s+cha)\s*(?:(?:TZS|TSH)\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?))"""
+        ).matcher(fullText)
+        if (paidInMatcher.find()) {
+            val rawAmt = paidInMatcher.group(1) ?: paidInMatcher.group(2)
+            val paidIn = rawAmt?.replace(",", "")?.toDoubleOrNull() ?: 0.0
+            if (paidIn > 0.0) return paidIn to fallbackCurrency
+        }
+        return extractMainAmountAndCurrency(cleaned, fullText, fallbackCurrency)
+    }
+
+    private fun extractLoanDetails(text: String, amountReceived: Double): LoanDetails {
+        val lower = text.lowercase(Locale.ROOT)
+        // Extract borrowed principal ("loan 54,000", "mkopo wa 18,400", "Mkopo Umetolewa 18,400", "Songesha 2,935")
+        val principalMatcher = Pattern.compile(
+            """(?i)\b(?:loan|mkopo(?:\s+wako|\s+wa|\s+umetolewa)?|songesha|nyongeza(?:\s+ya\s+songesha)?)\s*(?:wa|of|:)?\s*(?:(?:TZS|TSH)\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
+        ).matcher(text)
+        val principal = if (principalMatcher.find()) {
+            principalMatcher.group(1)?.replace(",", "")?.toDoubleOrNull() ?: amountReceived
+        } else {
+            amountReceived
+        }
+
+        // Extract repayment due ("repay 21,344", "kulipa 21,344", "repayment 21,344", "kiasi cha kulipa 21,344")
+        val repayMatcher = Pattern.compile(
+            """(?i)\b(?:repay(?:ment(?:\s+due)?)?|kulipa|kiasi\s+cha\s+kulipa|jumla\s+ya\s+kulipa)\s*(?:ni|:)?\s*(?:(?:TZS|TSH)\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
+        ).matcher(text)
+        val repayDue = if (repayMatcher.find()) {
+            repayMatcher.group(1)?.replace(",", "")?.toDoubleOrNull() ?: 0.0
+        } else 0.0
+
+        // Explicit Songesha / loan fees read directly from message (NEVER apply a fixed percentage!)
+        val appFeeMatcher = Pattern.compile(
+            """(?i)\b(?:application\s+fee|ada\s+ya\s+maombi)\s*(?:is|ni|:)?\s*(?:(?:TZS|TSH)\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
+        ).matcher(text)
+        val appFee = if (appFeeMatcher.find()) appFeeMatcher.group(1)?.replace(",", "")?.toDoubleOrNull() else null
+
+        val dailyFeeMatcher = Pattern.compile(
+            """(?i)\b(?:loan\s+fee|ada\s+ya\s+mkopo|daily\s+fee)\s*(?:is|ni|:)?\s*(?:(?:TZS|TSH)\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(?:per\s+day|/\s*day|kwa\s+siku)?"""
+        ).matcher(text)
+        val dailyFee = if (dailyFeeMatcher.find()) dailyFeeMatcher.group(1)?.replace(",", "")?.toDoubleOrNull() else null
+
+        val dueDateMatcher = Pattern.compile(
+            """(?i)\b(?:due|tarehe\s+ya\s+mwisho|kabla\s+ya)\s*(?:on|:)?\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})"""
+        ).matcher(text)
+        val dueDate = if (dueDateMatcher.find()) dueDateMatcher.group(1)?.trim() else null
+
+        // Exact Page 9 Loan charge formula:
+        // When less is paid in than borrowed: charge = loan - amount received.
+        // Otherwise (when repayment due is stated): charge = repayment due - amount received.
+        val charge = when {
+            principal > amountReceived + 0.01 -> round2(principal - amountReceived)
+            repayDue > amountReceived + 0.01 -> round2(repayDue - amountReceived)
+            else -> 0.0
+        }
+
+        val noteParts = mutableListOf<String>()
+        noteParts.add(if (lower.contains("songesha")) "Songesha loan (excluded from earnings)" else "Loan received (excluded from earnings)")
+        if (principal > amountReceived + 0.01) {
+            noteParts.add("Loan ${formatPlainNum(principal)}, paid in ${formatPlainNum(amountReceived)}, charge ${formatPlainNum(charge)}")
+        }
+        if (dueDate != null) noteParts.add("due $dueDate")
+        if (repayDue > 0.0) noteParts.add("repay ${formatPlainNum(repayDue)}")
+        if (charge > 0.0 && principal <= amountReceived + 0.01) noteParts.add("charge ${formatPlainNum(charge)}")
+        if (appFee != null) noteParts.add("application fee ${formatPlainNum(appFee)}")
+        if (dailyFee != null) noteParts.add("loan fee ${formatPlainNum(dailyFee)} per day")
+
+        return LoanDetails(
+            principalAmount = principal,
+            chargeAmount = charge,
+            repaymentDueAmount = repayDue,
+            note = noteParts.joinToString("; ")
+        )
+    }
+
+    private fun extractRemainingDebt(text: String): Double? {
+        val m = Pattern.compile(
+            """(?i)\bsalio\s+la\s+deni\s*(?:lako)?\s*(?:ni|:)?\s*(?:(?:TZS|TSH)\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
+        ).matcher(text)
+        return if (m.find()) m.group(1)?.replace(",", "")?.toDoubleOrNull() else null
+    }
+
+    /**
+     * LUKU formula (Page 9):
+     * total = cost + VAT (18% of cost) + EWURA (1%) + REA (3%), so cost = total / 1.22.
+     * Records the total once and puts units, token, and breakdown in the note.
+     */
+    private fun buildLukuNote(text: String, totalAmount: Double): String {
+        val cost = round2(totalAmount / 1.22)
+        val vat = round2(cost * 0.18)
+        val ewura = round2(cost * 0.01)
+        val rea = round2(cost * 0.03)
+        val units = kwhRegex.find(text)?.groupValues?.getOrNull(1)
+        val token = lukuTokenRegex.find(text)?.groupValues?.getOrNull(1)?.trim()
+        val meter = lukuMeterRegex.find(text)?.groupValues?.getOrNull(1)?.trim()
+
+        val parts = mutableListOf("Electricity")
+        if (!units.isNullOrBlank()) parts.add("$units KWH")
+        if (!token.isNullOrBlank()) parts.add("Token: $token")
+        if (!meter.isNullOrBlank()) parts.add("Meter: $meter")
+        parts.add(
+            "Cost ${String.format(Locale.US, "%.2f", cost)} + VAT ${String.format(Locale.US, "%.2f", vat)} + " +
+                "EWURA ${String.format(Locale.US, "%.2f", ewura)} + REA ${String.format(Locale.US, "%.2f", rea)}"
+        )
+        return parts.joinToString(" · ")
+    }
+
+    private fun resolveLoanIncomeCategory(incomeGroups: List<String>): String {
+        incomeGroups.firstOrNull { it.equals("Loan", ignoreCase = true) || it.equals("Mkopo", ignoreCase = true) }?.let { return it }
+        incomeGroups.firstOrNull { it.contains("loan", ignoreCase = true) || it.contains("mkopo", ignoreCase = true) }?.let { return it }
+        return "Loan"
+    }
+
+    private fun resolveDebtRepaymentCategory(expenseGroups: List<String>): String {
+        expenseGroups.firstOrNull { it.equals("Debt Repayment", ignoreCase = true) || it.equals("Malipo ya Madeni", ignoreCase = true) }?.let { return it }
+        expenseGroups.firstOrNull { it.contains("debt", ignoreCase = true) || it.contains("deni", ignoreCase = true) }?.let { return it }
+        return "Others"
+    }
+
+    private fun resolveAirtimeInternetCategory(expenseGroups: List<String>): String {
+        val hints = listOf("airtime", "internet", "vocha", "intaneti", "mobile", "utilities")
+        for (h in hints) {
+            expenseGroups.firstOrNull { it.lowercase(Locale.ROOT).contains(h) }?.let { return it }
+        }
+        return "Others"
+    }
+
+    private fun resolveConfiguredExpenseClassification(
+        key: SmsExpenseClassificationKey,
+        config: SmsSensorConfig,
+        categoryCatalog: SmsCategoryCatalog?
+    ): Pair<String, String>? {
+        val configured = config.expenseClassifications[key.id] ?: return null
+        val available = categoryCatalog?.expenseGroups?.keys?.toList() ?: defaultExpenseCatalogGroups()
+        val matchedCat = available.firstOrNull { it.equals(configured.category.trim(), ignoreCase = true) } ?: return null
+        return matchedCat to configured.subcategory.trim()
+    }
+
+    private fun resolveConfiguredOrDefaultExpense(
+        key: SmsExpenseClassificationKey,
+        config: SmsSensorConfig,
+        categoryCatalog: SmsCategoryCatalog?,
+        fallbackResolver: () -> Pair<String, String>
+    ): Pair<String, String> {
+        resolveConfiguredExpenseClassification(key, config, categoryCatalog)?.let { return it }
+        return fallbackResolver()
+    }
+
+    private fun estimateFeeFromTariffs(
+        schedules: List<TariffSchedule>,
+        fromOwnAccount: SmsOwnAccount?,
+        toOwnAccount: SmsOwnAccount?,
+        isWithdrawal: Boolean,
+        amount: Double
+    ): TariffMatchResult? {
+        if (schedules.isEmpty() || fromOwnAccount == null || amount <= 0.0) return null
+        val dummyFrom = com.example.data.local.AccountEntity(
+            id = fromOwnAccount.id,
+            name = fromOwnAccount.name,
+            type = fromOwnAccount.type,
+            group = fromOwnAccount.group,
+            currency = fromOwnAccount.currency,
+            sourceId = fromOwnAccount.sourceId
+        )
+        val dummyTo = toOwnAccount?.let {
+            com.example.data.local.AccountEntity(
+                id = it.id,
+                name = it.name,
+                type = it.type,
+                group = it.group,
+                currency = it.currency,
+                sourceId = it.sourceId
+            )
+        }
+        val inferredRail = when {
+            isWithdrawal && dummyFrom.type.equals("BANK", ignoreCase = true) -> TransferRail.CRDB_TO_CASH_ATM
+            isWithdrawal -> TransferRail.VODACOM_TO_CASH
+            else -> null
+        }
+        return TransferTariffMatcher.findBestTariffMatch(
+            schedules = schedules,
+            fromAccount = dummyFrom,
+            toAccount = dummyTo,
+            amount = amount,
+            explicitRail = inferredRail
+        )
+    }
+
+    private fun formatPlainNum(v: Double): String =
+        if (v % 1.0 == 0.0) String.format(Locale.US, "%,.0f", v) else String.format(Locale.US, "%,.2f", v)
 
     private fun round2(v: Double): Double = kotlin.math.round(v * 100.0) / 100.0
 }

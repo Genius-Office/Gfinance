@@ -92,6 +92,7 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
                         val recentTransactions = buildRecentTransactions(recentDbTxs, pendingReviews)
 
                         val baseCurrency = CurrencyService.baseCurrency.value
+                        val tariffSchedules = com.example.domain.TransferTariffPreferences(appContext).loadSchedules()
                         val detectionResult = SmsTransactionParser.parseSms(
                             senderAddress = sender,
                             smsBody = fullBody,
@@ -100,15 +101,16 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
                             ownAccounts = ownAccounts,
                             recentTransactions = recentTransactions,
                             categoryCatalog = categoryCatalog,
-                            receivedAtMillis = receivedAtMillis
+                            receivedAtMillis = receivedAtMillis,
+                            tariffSchedules = tariffSchedules
                         )
 
                         if (!detectionResult.isMatched || detectionResult.action == SmsParseAction.IGNORE) {
                             return@withLock
                         }
 
-                        // Review Mode: do NOT write to ledger directly — store pending review & notify user
-                        if (!config.directAutoAdd) {
+                        // Review Mode (or Unknown SMS format): do NOT write to ledger directly — store pending review & notify user
+                        if (!config.directAutoAdd || detectionResult.isUnknownFormatForReview) {
                             val reviewId = if (detectionResult.action == SmsParseAction.MERGE && detectionResult.mergeWithId != null && detectionResult.mergeWithId < 0L) {
                                 detectionResult.mergeWithId
                             } else {
@@ -490,7 +492,10 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
         if (result.note.isNotBlank()) parts.add(result.note)
         parts.add("SMS: ${sender.ifBlank { result.provider }}")
         if (result.referenceCode.isNotBlank()) parts.add("Ref: ${result.referenceCode}")
-        if (result.fee > 0.0) parts.add("Fee: ${CurrencyService.format(result.fee, result.currency)}")
+        if (result.fee > 0.0) {
+            val feeLabel = if (result.isFeeEstimated) "Estimated Fee" else "Fee"
+            parts.add("$feeLabel: ${CurrencyService.format(result.fee, result.currency)}")
+        }
         if (!result.currency.equals(finalCurrency, ignoreCase = true)) {
             parts.add("Converted from ${CurrencyService.format(result.amount, result.currency)}")
         }
@@ -734,7 +739,9 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
                     isPendingReview = false,
                     title = tx.title,
                     notes = tx.notes,
-                    groupId = tx.groupId
+                    groupId = tx.groupId,
+                    category = tx.category,
+                    subcategory = tx.subcategory
                 )
             }
             val fromPending = pendingReviews.map { r ->
@@ -755,7 +762,9 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
                     rawText = r.rawSmsBody,
                     isPendingReview = true,
                     title = r.title,
-                    notes = r.note
+                    notes = r.note,
+                    category = r.category,
+                    subcategory = r.subcategory
                 )
             }
             return fromDb + fromPending
