@@ -805,6 +805,13 @@ class ResetManager(
 
                 if (ResetDepartment.ACCOUNTS in selected) {
                     clearPrefs("account_order_prefs")
+                    com.example.domain.catalog.CatalogPreferencesStore(appContext).updateState {
+                        copy(accountOrderIds = emptyList(), accountOrderNames = emptyList(), userRenamedStarterIds = emptySet())
+                    }
+                }
+
+                if (plan.isFullReset) {
+                    com.example.domain.starter.SamplePlanStore(appContext).activateFreshStarterSamples(resetTour = false)
                 }
 
                 if (ResetDepartment.BUDGETS_AND_ALLOCATION in selected) {
@@ -837,6 +844,7 @@ class ResetManager(
                         "account_order_prefs",
                         "widget_config_prefs",
                         "data_entry_prefs",
+                        "quick_entry_settings_prefs_v1",
                         "app_animation_prefs",
                         "app_mode_prefs",
                         "visual_evaluator_prefs"

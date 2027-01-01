@@ -57,23 +57,11 @@ fun AccountDetailScreen(
 
     val transactions by viewModel.transactions.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
+    val analyticsPeriod by viewModel.analyticsPeriodState.collectAsState()
     val latestAccount = remember(accounts, account.id) {
         accounts.find { it.id == account.id } ?: account
     }
 
-    var selectedPeriodTab by remember { mutableStateOf("Monthly") } // Daily, Monthly, Annually
-    val calendar = remember {
-        Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-    }
-    var selectedMonthYear by remember { mutableStateOf(calendar.clone() as Calendar) }
-    val dayFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.US) }
-    val monthYearFormat = remember { SimpleDateFormat("MMM yyyy", Locale.US) }
-    val yearFormat = remember { SimpleDateFormat("yyyy", Locale.US) }
     val dateGroupFormat = remember { SimpleDateFormat("dd EEE MM.yyyy", Locale.US) }
     val detailDateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US) }
 
@@ -81,31 +69,15 @@ fun AccountDetailScreen(
     var showEditAccountDialog by remember { mutableStateOf(false) }
     var selectedTxForDetail by remember { mutableStateOf<TransactionEntity?>(null) }
 
-    val curYear = selectedMonthYear.get(Calendar.YEAR)
-    val curMonth = selectedMonthYear.get(Calendar.MONTH)
-    val curDayOfYear = selectedMonthYear.get(Calendar.DAY_OF_YEAR)
+    val periodDisplayTitle = analyticsPeriod.compactLabel()
 
-    val periodDisplayTitle = when (selectedPeriodTab) {
-        "Daily" -> dayFormat.format(selectedMonthYear.time)
-        "Annually" -> yearFormat.format(selectedMonthYear.time)
-        else -> monthYearFormat.format(selectedMonthYear.time)
-    }
-
-    // Filter transactions associated with this account using strict account IDs
-    val accountTransactions = remember(transactions, latestAccount, curYear, curMonth, curDayOfYear, selectedPeriodTab) {
-        val txCal = Calendar.getInstance()
-        transactions.filter { tx ->
-            val isLinked = tx.fromAccountId == latestAccount.id || tx.toAccountId == latestAccount.id
-            if (!isLinked) return@filter false
-
-            txCal.timeInMillis = tx.dateMillis
-            when (selectedPeriodTab) {
-                "Daily" -> txCal.get(Calendar.YEAR) == curYear && txCal.get(Calendar.DAY_OF_YEAR) == curDayOfYear
-                "Monthly" -> txCal.get(Calendar.YEAR) == curYear && txCal.get(Calendar.MONTH) == curMonth
-                "Annually" -> txCal.get(Calendar.YEAR) == curYear
-                else -> true
-            }
-        }.sortedByDescending { it.dateMillis }
+    // Filter transactions associated with this account using shared analyticsPeriod (never switches periods when empty!)
+    val accountTransactions = remember(transactions, latestAccount, analyticsPeriod) {
+        analyticsPeriod.filterTransactions(
+            transactions = transactions,
+            overrideAccountId = latestAccount.id,
+            overrideTypeFilter = null
+        ).sortedByDescending { it.dateMillis }
     }
 
     // Metrics for statement (converted to latestAccount.currency)
@@ -154,18 +126,10 @@ fun AccountDetailScreen(
                             modifier = Modifier.weight(1f).padding(end = 6.dp)
                         )
 
-                        // Period switcher: < period > stepped by Daily/Monthly/Annually
+                        // Period switcher synced with shared analyticsPeriodState
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
-                                onClick = {
-                                    val c = selectedMonthYear.clone() as Calendar
-                                    when (selectedPeriodTab) {
-                                        "Daily" -> c.add(Calendar.DAY_OF_YEAR, -1)
-                                        "Annually" -> c.add(Calendar.YEAR, -1)
-                                        else -> c.add(Calendar.MONTH, -1)
-                                    }
-                                    selectedMonthYear = c
-                                },
+                                onClick = { viewModel.stepAnalyticsPeriod(-1) },
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(Icons.Default.ChevronLeft, contentDescription = "Previous Period", tint = Color.LightGray)
@@ -179,15 +143,7 @@ fun AccountDetailScreen(
                                 softWrap = false
                             )
                             IconButton(
-                                onClick = {
-                                    val c = selectedMonthYear.clone() as Calendar
-                                    when (selectedPeriodTab) {
-                                        "Daily" -> c.add(Calendar.DAY_OF_YEAR, 1)
-                                        "Annually" -> c.add(Calendar.YEAR, 1)
-                                        else -> c.add(Calendar.MONTH, 1)
-                                    }
-                                    selectedMonthYear = c
-                                },
+                                onClick = { viewModel.stepAnalyticsPeriod(1) },
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(Icons.Default.ChevronRight, contentDescription = "Next Period", tint = Color.LightGray)
@@ -227,36 +183,57 @@ fun AccountDetailScreen(
             contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Period Switcher: Daily | Monthly | Annually
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceAround
-                ) {
-                    listOf("Daily", "Monthly", "Annually").forEach { period ->
-                        val isSelected = selectedPeriodTab == period
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .clickable { selectedPeriodTab = period }
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = period,
-                                color = if (isSelected) Color.White else SlateGrey400,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                fontSize = 13.sp
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            if (isSelected) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(36.dp)
-                                        .height(2.5.dp)
-                                        .background(Color(0xFFEF5350), RoundedCornerShape(2.dp))
+            // Active Period Banner + Period Switcher synced with shared analyticsPeriodState
+            item(key = "account_detail_period_banner") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        color = Color(0xFF1F2A38),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("account_detail_period_banner")
+                    ) {
+                        Text(
+                            text = analyticsPeriod.detailBannerLabel(),
+                            color = MintAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceAround
+                    ) {
+                        listOf(
+                            com.example.domain.AnalyticsPeriodKind.DAY to "Day",
+                            com.example.domain.AnalyticsPeriodKind.WEEK to "Week",
+                            com.example.domain.AnalyticsPeriodKind.MONTH to "Month",
+                            com.example.domain.AnalyticsPeriodKind.LAST_3_MONTHS to "3M",
+                            com.example.domain.AnalyticsPeriodKind.YEAR to "Year"
+                        ).forEach { (kind, label) ->
+                            val isSelected = analyticsPeriod.kind == kind
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .clickable { viewModel.setAnalyticsPeriodKind(kind) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (isSelected) Color.White else SlateGrey400,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 12.5.sp
                                 )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                if (isSelected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(28.dp)
+                                            .height(2.5.dp)
+                                            .background(Color(0xFFEF5350), RoundedCornerShape(2.dp))
+                                    )
+                                }
                             }
                         }
                     }

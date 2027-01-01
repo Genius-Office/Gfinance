@@ -50,10 +50,16 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.AccountEntity
+import com.example.data.local.TransactionEntity
+import com.example.domain.AccountPickerContext
 import com.example.domain.CategoryRegistry
 import com.example.domain.DataEntryConfig
 import com.example.domain.OptionalEntryField
+import com.example.domain.PickerRankingEngine
+import com.example.domain.QuickEntryConfig
+import com.example.domain.QuickEntryFilterEngine
 import com.example.domain.WidgetConfig
+import com.example.domain.catalog.CatalogCategoryItem
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -102,7 +108,11 @@ fun QuickEntryContent(
     modifier: Modifier = Modifier,
     onHeaderDrag: ((Offset) -> Unit)? = null,
     initialDateMillis: Long? = null,
-    dataEntryConfig: DataEntryConfig = DataEntryConfig()
+    dataEntryConfig: DataEntryConfig = DataEntryConfig(),
+    expenseCategories: List<CatalogCategoryItem>? = null,
+    incomeCategories: List<CatalogCategoryItem>? = null,
+    transactions: List<TransactionEntity> = emptyList(),
+    quickEntryConfig: QuickEntryConfig = QuickEntryConfig()
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -135,74 +145,134 @@ fun QuickEntryContent(
     }
     var descriptionText by remember { mutableStateOf("") }
 
-    // Filter out hidden accounts from picker (fallback to all if every account was hidden)
-    val pickerAccounts = remember(accounts) {
-        accounts.filter { !it.isHidden }.ifEmpty { accounts }
+    // Filter out hidden accounts from picker (already Quick-Entry-filtered when passed from ViewModel/QuickEntryActivity)
+    val pickerAccounts = remember(accounts, quickEntryConfig) {
+        QuickEntryFilterEngine.resolveQuickEntryAccounts(accounts, quickEntryConfig)
+            .ifEmpty { accounts.filter { !it.isHidden }.ifEmpty { accounts } }
     }
 
-    // Accounts (prefer DataEntryConfig default/last-used -> WidgetConfig default -> first account)
-    var selectedAccount by remember(pickerAccounts, widgetConfig.defaultAccountId, dataEntryConfig.defaultAccountId, dataEntryConfig.lastUsedAccountId) {
-        val preferredId = when {
-            dataEntryConfig.defaultAccountId > 0L -> dataEntryConfig.defaultAccountId
-            dataEntryConfig.canSuggestAccounts() && dataEntryConfig.lastUsedAccountId > 0L -> dataEntryConfig.lastUsedAccountId
-            widgetConfig.defaultAccountId > 0L -> widgetConfig.defaultAccountId
-            else -> 0L
-        }
-        mutableStateOf(
-            pickerAccounts.find { it.id == preferredId }
-                ?: pickerAccounts.find { it.id == widgetConfig.defaultAccountId }
-                ?: pickerAccounts.firstOrNull()
-        )
-    }
-    var selectedToAccount by remember(pickerAccounts, selectedAccount) {
-        mutableStateOf(
-            pickerAccounts.firstOrNull { it.id != selectedAccount?.id }
-        )
-    }
+    // Track explicit user picks so suggestions NEVER overwrite a user's choice
+    var userPickedAccount by remember { mutableStateOf(false) }
+    var userPickedToAccount by remember { mutableStateOf(false) }
+    var userPickedCategory by remember { mutableStateOf(false) }
+
+    // Accounts (prefer QuickEntryConfig default -> DataEntryConfig default/last-used -> WidgetConfig default -> first account)
+    var selectedAccount by remember { mutableStateOf<AccountEntity?>(null) }
+    var selectedToAccount by remember { mutableStateOf<AccountEntity?>(null) }
     var accountError by remember { mutableStateOf(false) }
 
-    // Categories & Subcategories (respecting saved order & hidden flags)
-    val availableCategories = remember(selectedType, isTransferMode) {
-        val catalogStore = com.example.domain.catalog.CatalogPreferencesStore(context)
-        if (isTransferMode) {
-            listOf("Transfers & Movements")
-        } else if (selectedType == "EXPENSE") {
-            CategoryRegistry.getOrderedExpenseCategories(context).filter { name ->
-                !catalogStore.getCategoryMeta("EXPENSE", name).isHidden
-            }.ifEmpty { CategoryRegistry.getOrderedExpenseCategories(context) }
-        } else {
-            CategoryRegistry.getOrderedIncomeCategories(context).filter { name ->
-                !catalogStore.getCategoryMeta("INCOME", name).isHidden
-            }.ifEmpty { CategoryRegistry.getOrderedIncomeCategories(context) }
+    LaunchedEffect(pickerAccounts, quickEntryConfig.defaultAccountKey, widgetConfig.defaultAccountId, dataEntryConfig.defaultAccountId) {
+        if (pickerAccounts.isEmpty()) return@LaunchedEffect
+        val currentStillValid = selectedAccount != null && pickerAccounts.any { it.id == selectedAccount?.id }
+        if (!currentStillValid) {
+            val defaultByKey = if (quickEntryConfig.defaultAccountKey.isNotBlank()) {
+                pickerAccounts.find { QuickEntryConfig.accountStableKey(it) == quickEntryConfig.defaultAccountKey }
+            } else null
+            val preferredId = when {
+                dataEntryConfig.defaultAccountId > 0L -> dataEntryConfig.defaultAccountId
+                dataEntryConfig.canSuggestAccounts() && dataEntryConfig.lastUsedAccountId > 0L -> dataEntryConfig.lastUsedAccountId
+                widgetConfig.defaultAccountId > 0L -> widgetConfig.defaultAccountId
+                else -> 0L
+            }
+            selectedAccount = defaultByKey
+                ?: pickerAccounts.find { it.id == preferredId }
+                ?: pickerAccounts.find { it.id == widgetConfig.defaultAccountId }
+                ?: pickerAccounts.firstOrNull()
+        } else if (userPickedAccount) {
+            // Keep same account ID with refreshed live name/balance
+            selectedAccount = pickerAccounts.find { it.id == selectedAccount?.id }
+        }
+        val toValid = selectedToAccount != null && selectedToAccount?.id != selectedAccount?.id && pickerAccounts.any { it.id == selectedToAccount?.id }
+        if (!toValid) {
+            val defaultToByKey = if (quickEntryConfig.defaultToAccountKey.isNotBlank()) {
+                pickerAccounts.find { it.id != selectedAccount?.id && QuickEntryConfig.accountStableKey(it) == quickEntryConfig.defaultToAccountKey }
+            } else null
+            selectedToAccount = defaultToByKey ?: pickerAccounts.firstOrNull { it.id != selectedAccount?.id }
+        } else if (userPickedToAccount) {
+            selectedToAccount = pickerAccounts.find { it.id == selectedToAccount?.id }
         }
     }
 
-    var selectedCategory by remember(selectedType, isTransferMode, widgetConfig.defaultCategoryName) {
-        mutableStateOf(
-            if (isTransferMode) {
-                "Transfers & Movements"
-            } else if (availableCategories.contains(widgetConfig.defaultCategoryName)) {
-                widgetConfig.defaultCategoryName
-            } else {
-                availableCategories.firstOrNull() ?: "General"
-            }
-        )
-    }
-
-    val availableSubcategories = remember(selectedCategory, selectedType, isTransferMode) {
+    // Live Categories & Subcategories (same catalog data as normal form, filtered by Quick Entry settings)
+    val activeCatalogCategories = remember(selectedType, isTransferMode, expenseCategories, incomeCategories, quickEntryConfig) {
         if (isTransferMode) {
             emptyList()
-        } else {
-            val catalogStore = com.example.domain.catalog.CatalogPreferencesStore(context)
-            val typeKey = if (selectedType == "INCOME") "INCOME" else "EXPENSE"
-            CategoryRegistry.getOrderedSubcategories(selectedCategory, context, type = typeKey).filter { sub ->
-                !catalogStore.getSubcategoryMeta(typeKey, selectedCategory, sub).isHidden
+        } else if (selectedType == "INCOME") {
+            val raw = incomeCategories ?: CategoryRegistry.getOrderedIncomeCategories(context).map { name ->
+                CatalogCategoryItem(
+                    name = name, type = "INCOME", iconKey = "salary", colorHex = "#047857",
+                    isHidden = false, isCustom = false, isProtectedOthers = false, isProtectedFees = false, entryCount = 0,
+                    subcategories = CategoryRegistry.getOrderedSubcategories(name, context, "INCOME").map { s ->
+                        com.example.domain.catalog.CatalogSubcategoryItem(s, name, "INCOME", "salary", "#047857", false, 0)
+                    }
+                )
             }
+            QuickEntryFilterEngine.resolveQuickEntryCategories("INCOME", raw, quickEntryConfig)
+        } else {
+            val raw = expenseCategories ?: CategoryRegistry.getOrderedExpenseCategories(context).map { name ->
+                CatalogCategoryItem(
+                    name = name, type = "EXPENSE", iconKey = "food", colorHex = "#EA580C",
+                    isHidden = false, isCustom = false, isProtectedOthers = false, isProtectedFees = false, entryCount = 0,
+                    subcategories = CategoryRegistry.getOrderedSubcategories(name, context, "EXPENSE").map { s ->
+                        com.example.domain.catalog.CatalogSubcategoryItem(s, name, "EXPENSE", "food", "#EA580C", false, 0)
+                    }
+                )
+            }
+            QuickEntryFilterEngine.resolveQuickEntryCategories("EXPENSE", raw, quickEntryConfig)
         }
+    }
+
+    val availableCategories = remember(activeCatalogCategories, isTransferMode) {
+        if (isTransferMode) listOf("Transfers & Movements")
+        else activeCatalogCategories.map { it.name }
+    }
+
+    var selectedCategory by remember { mutableStateOf("") }
+    LaunchedEffect(selectedType, isTransferMode, availableCategories, quickEntryConfig.defaultExpenseCategory, quickEntryConfig.defaultIncomeCategory) {
+        if (isTransferMode) {
+            selectedCategory = "Transfers & Movements"
+        } else if (!userPickedCategory || availableCategories.none { it.equals(selectedCategory, ignoreCase = true) }) {
+            val qeDefault = if (selectedType == "INCOME") quickEntryConfig.defaultIncomeCategory else quickEntryConfig.defaultExpenseCategory
+            selectedCategory = availableCategories.firstOrNull { it.equals(qeDefault, ignoreCase = true) }
+                ?: availableCategories.firstOrNull { it.equals(widgetConfig.defaultCategoryName, ignoreCase = true) }
+                ?: availableCategories.firstOrNull()
+                ?: "Others"
+        }
+    }
+
+    val activeSelectedCategoryObj = remember(activeCatalogCategories, selectedCategory) {
+        activeCatalogCategories.firstOrNull { it.name.equals(selectedCategory, ignoreCase = true) }
+    }
+
+    val availableSubcategories = remember(activeSelectedCategoryObj, isTransferMode) {
+        if (isTransferMode) emptyList()
+        else activeSelectedCategoryObj?.subcategories?.map { it.name }.orEmpty()
     }
 
     var selectedSubcategory by remember(selectedCategory, availableSubcategories) {
         mutableStateOf(availableSubcategories.firstOrNull() ?: "")
+    }
+
+    // Smart Rankings restricted strictly to items allowed in Quick Entry!
+    val showQuickRanks = dataEntryConfig.suggestionsEnabled && dataEntryConfig.showPickerQuickSuggestions
+    val rankedFromAccounts = remember(pickerAccounts, transactions, selectedType, isTransferMode, dataEntryConfig.suggestionHistoryClearedAtMillis) {
+        val ctx = when {
+            isTransferMode -> AccountPickerContext.TRANSFER_SOURCE
+            selectedType == "INCOME" -> AccountPickerContext.INCOME
+            else -> AccountPickerContext.EXPENSE
+        }
+        PickerRankingEngine.rankAccounts(pickerAccounts, transactions, ctx, historyCutoffMillis = dataEntryConfig.suggestionHistoryClearedAtMillis)
+    }
+    val rankedToAccounts = remember(pickerAccounts, transactions, selectedAccount?.id, dataEntryConfig.suggestionHistoryClearedAtMillis) {
+        PickerRankingEngine.rankAccounts(
+            pickerAccounts, transactions, AccountPickerContext.TRANSFER_DESTINATION,
+            historyCutoffMillis = dataEntryConfig.suggestionHistoryClearedAtMillis,
+            excludeAccountId = selectedAccount?.id
+        )
+    }
+    val rankedCategories = remember(activeCatalogCategories, transactions, selectedType, isTransferMode, dataEntryConfig.suggestionHistoryClearedAtMillis) {
+        if (isTransferMode) com.example.domain.RankedPickerSections()
+        else PickerRankingEngine.rankCategories(activeCatalogCategories, transactions, selectedType, historyCutoffMillis = dataEntryConfig.suggestionHistoryClearedAtMillis)
     }
 
     // Date
@@ -745,6 +815,37 @@ fun QuickEntryContent(
                             expanded = showAccountDropdown,
                             onDismissRequest = { showAccountDropdown = false }
                         ) {
+                            if (showQuickRanks && (rankedFromAccounts.lastUsed != null || rankedFromAccounts.mostUsed.isNotEmpty())) {
+                                rankedFromAccounts.lastUsed?.let { acc ->
+                                    DropdownMenuItem(
+                                        text = { Text("Last used: ${acc.name}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = accentPrimary) },
+                                        onClick = {
+                                            selectedAccount = acc
+                                            userPickedAccount = true
+                                            accountError = false
+                                            showAccountDropdown = false
+                                            if (selectedToAccount?.id == acc.id) selectedToAccount = pickerAccounts.firstOrNull { it.id != acc.id }
+                                            showToAccountDropdown = true
+                                        },
+                                        leadingIcon = { Icon(Icons.Default.History, contentDescription = null, tint = accentPrimary) }
+                                    )
+                                }
+                                rankedFromAccounts.mostUsed.forEach { acc ->
+                                    DropdownMenuItem(
+                                        text = { Text("Most used: ${acc.name}", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = primaryText) },
+                                        onClick = {
+                                            selectedAccount = acc
+                                            userPickedAccount = true
+                                            accountError = false
+                                            showAccountDropdown = false
+                                            if (selectedToAccount?.id == acc.id) selectedToAccount = pickerAccounts.firstOrNull { it.id != acc.id }
+                                            showToAccountDropdown = true
+                                        },
+                                        leadingIcon = { Icon(Icons.Default.Star, contentDescription = null, tint = accentPrimary) }
+                                    )
+                                }
+                                HorizontalDivider()
+                            }
                             pickerAccounts.forEach { acc ->
                                 DropdownMenuItem(
                                     text = {
@@ -755,6 +856,7 @@ fun QuickEntryContent(
                                     },
                                     onClick = {
                                         selectedAccount = acc
+                                        userPickedAccount = true
                                         accountError = false
                                         showAccountDropdown = false
                                         if (selectedToAccount?.id == acc.id) {
@@ -829,6 +931,31 @@ fun QuickEntryContent(
                             expanded = showToAccountDropdown,
                             onDismissRequest = { showToAccountDropdown = false }
                         ) {
+                            if (showQuickRanks && (rankedToAccounts.lastUsed != null || rankedToAccounts.mostUsed.isNotEmpty())) {
+                                rankedToAccounts.lastUsed?.let { acc ->
+                                    DropdownMenuItem(
+                                        text = { Text("Last used: ${acc.name}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = accentPrimary) },
+                                        onClick = {
+                                            selectedToAccount = acc
+                                            userPickedToAccount = true
+                                            showToAccountDropdown = false
+                                        },
+                                        leadingIcon = { Icon(Icons.Default.History, contentDescription = null, tint = accentPrimary) }
+                                    )
+                                }
+                                rankedToAccounts.mostUsed.forEach { acc ->
+                                    DropdownMenuItem(
+                                        text = { Text("Most used: ${acc.name}", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = primaryText) },
+                                        onClick = {
+                                            selectedToAccount = acc
+                                            userPickedToAccount = true
+                                            showToAccountDropdown = false
+                                        },
+                                        leadingIcon = { Icon(Icons.Default.Star, contentDescription = null, tint = accentPrimary) }
+                                    )
+                                }
+                                HorizontalDivider()
+                            }
                             pickerAccounts.filter { it.id != selectedAccount?.id }.forEach { acc ->
                                 DropdownMenuItem(
                                     text = {
@@ -839,6 +966,7 @@ fun QuickEntryContent(
                                     },
                                     onClick = {
                                         selectedToAccount = acc
+                                        userPickedToAccount = true
                                         showToAccountDropdown = false
                                         if (dataEntryConfig.isFieldVisible(OptionalEntryField.NOTE)) {
                                             runCatching { focusRequesterNote.requestFocus() }
@@ -915,6 +1043,35 @@ fun QuickEntryContent(
                             expanded = showAccountDropdown,
                             onDismissRequest = { showAccountDropdown = false }
                         ) {
+                            if (showQuickRanks && (rankedFromAccounts.lastUsed != null || rankedFromAccounts.mostUsed.isNotEmpty())) {
+                                rankedFromAccounts.lastUsed?.let { acc ->
+                                    DropdownMenuItem(
+                                        text = { Text("Last used: ${acc.name}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = accentPrimary) },
+                                        onClick = {
+                                            selectedAccount = acc
+                                            userPickedAccount = true
+                                            accountError = false
+                                            showAccountDropdown = false
+                                            showCategoryDropdown = true
+                                        },
+                                        leadingIcon = { Icon(Icons.Default.History, contentDescription = null, tint = accentPrimary) }
+                                    )
+                                }
+                                rankedFromAccounts.mostUsed.forEach { acc ->
+                                    DropdownMenuItem(
+                                        text = { Text("Most used: ${acc.name}", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = primaryText) },
+                                        onClick = {
+                                            selectedAccount = acc
+                                            userPickedAccount = true
+                                            accountError = false
+                                            showAccountDropdown = false
+                                            showCategoryDropdown = true
+                                        },
+                                        leadingIcon = { Icon(Icons.Default.Star, contentDescription = null, tint = accentPrimary) }
+                                    )
+                                }
+                                HorizontalDivider()
+                            }
                             pickerAccounts.forEach { acc ->
                                 DropdownMenuItem(
                                     text = {
@@ -925,6 +1082,7 @@ fun QuickEntryContent(
                                     },
                                     onClick = {
                                         selectedAccount = acc
+                                        userPickedAccount = true
                                         accountError = false
                                         showAccountDropdown = false
                                         // Auto-advance to Category
@@ -996,24 +1154,44 @@ fun QuickEntryContent(
                             expanded = showCategoryDropdown,
                             onDismissRequest = { showCategoryDropdown = false }
                         ) {
+                            fun pickQuickCategory(catName: String) {
+                                selectedCategory = catName
+                                userPickedCategory = true
+                                showCategoryDropdown = false
+                                val subs = activeCatalogCategories
+                                    .firstOrNull { it.name.equals(catName, ignoreCase = true) }
+                                    ?.subcategories?.map { it.name }.orEmpty()
+                                if (subs.isNotEmpty()) {
+                                    selectedSubcategory = subs.first()
+                                    showSubcategoryDropdown = true
+                                } else {
+                                    selectedSubcategory = ""
+                                    if (dataEntryConfig.isFieldVisible(OptionalEntryField.NOTE)) {
+                                        runCatching { focusRequesterNote.requestFocus() }
+                                    }
+                                }
+                            }
+                            if (showQuickRanks && (rankedCategories.lastUsed != null || rankedCategories.mostUsed.isNotEmpty())) {
+                                rankedCategories.lastUsed?.let { cat ->
+                                    DropdownMenuItem(
+                                        text = { Text("Last used: ${cat.name}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = accentPrimary) },
+                                        onClick = { pickQuickCategory(cat.name) },
+                                        leadingIcon = { Icon(Icons.Default.History, contentDescription = null, tint = accentPrimary) }
+                                    )
+                                }
+                                rankedCategories.mostUsed.forEach { cat ->
+                                    DropdownMenuItem(
+                                        text = { Text("Most used: ${cat.name}", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = primaryText) },
+                                        onClick = { pickQuickCategory(cat.name) },
+                                        leadingIcon = { Icon(Icons.Default.Star, contentDescription = null, tint = accentPrimary) }
+                                    )
+                                }
+                                HorizontalDivider()
+                            }
                             availableCategories.forEach { cat ->
                                 DropdownMenuItem(
                                     text = { Text(cat, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = primaryText) },
-                                    onClick = {
-                                        selectedCategory = cat
-                                        showCategoryDropdown = false
-                                        // Auto-advance to Subcategory
-                                        val subs = CategoryRegistry.getOrderedSubcategories(cat, context)
-                                        if (subs.isNotEmpty()) {
-                                            selectedSubcategory = subs.first()
-                                            showSubcategoryDropdown = true
-                                        } else {
-                                            selectedSubcategory = ""
-                                            if (dataEntryConfig.isFieldVisible(OptionalEntryField.NOTE)) {
-                                                runCatching { focusRequesterNote.requestFocus() }
-                                            }
-                                        }
-                                    },
+                                    onClick = { pickQuickCategory(cat) },
                                     leadingIcon = {
                                         Icon(Icons.Default.Category, contentDescription = null, tint = accentPrimary)
                                     }
@@ -1551,7 +1729,11 @@ fun QuickEntryDialog(
     ) -> Unit,
     onDismiss: () -> Unit,
     initialDateMillis: Long? = null,
-    dataEntryConfig: DataEntryConfig = DataEntryConfig()
+    dataEntryConfig: DataEntryConfig = DataEntryConfig(),
+    expenseCategories: List<CatalogCategoryItem>? = null,
+    incomeCategories: List<CatalogCategoryItem>? = null,
+    transactions: List<TransactionEntity> = emptyList(),
+    quickEntryConfig: QuickEntryConfig = QuickEntryConfig()
 ) {
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
@@ -1604,6 +1786,10 @@ fun QuickEntryDialog(
                     onDismiss = onDismiss,
                     initialDateMillis = initialDateMillis,
                     dataEntryConfig = dataEntryConfig,
+                    expenseCategories = expenseCategories,
+                    incomeCategories = incomeCategories,
+                    transactions = transactions,
+                    quickEntryConfig = quickEntryConfig,
                     onHeaderDrag = { dragAmount ->
                         val newX = (QuickEntrySessionState.offsetX + dragAmount.x).coerceIn(-maxDragX, maxDragX)
                         val newY = (QuickEntrySessionState.offsetY + dragAmount.y).coerceIn(-maxDragY, maxDragY)

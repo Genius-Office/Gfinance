@@ -636,6 +636,26 @@ fun GoalsHabitsScreen(
                     }
                 }
 
+                // Sample Goals, Milestones & Habits (isolated, convertible via "Use this")
+                item(key = "starter_sample_goals_habits") {
+                    val starterSampleState by viewModel.starterSampleState.collectAsState()
+                    val currentLanguage by viewModel.currentLanguage.collectAsState()
+                    if (starterSampleState.visibleGoals().isNotEmpty() ||
+                        starterSampleState.visibleMilestones().isNotEmpty() ||
+                        starterSampleState.visibleHabits().isNotEmpty()
+                    ) {
+                        com.example.ui.components.SampleGoalsHabitsSection(
+                            sampleState = starterSampleState,
+                            language = currentLanguage,
+                            onUseSampleGoal = { g, target -> viewModel.useSampleGoal(g, target) },
+                            onUseSampleMilestone = { m, target -> viewModel.useSampleMilestone(m, target) },
+                            onUseSampleHabit = { h -> viewModel.useSampleHabit(h) },
+                            onRemoveAllSamples = { viewModel.removeAllStarterSamples() },
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                }
+
                 // #GRACED footer
                 item {
                     GracedFooter()

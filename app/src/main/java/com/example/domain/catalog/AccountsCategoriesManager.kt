@@ -9,12 +9,15 @@ import com.example.data.local.CustomCategoryEntity
 import com.example.data.local.GoalEntity
 import com.example.data.local.NextExpenseEntity
 import com.example.data.local.TransactionEntity
+import com.example.domain.AppLanguage
 import com.example.domain.CategoryRegistry
 import com.example.domain.CurrencyService
 import com.example.domain.DataEntryPreferences
+import com.example.domain.LanguageService
 import com.example.domain.SmsSensorPreferences
 import com.example.domain.TransactionFeeHelper
 import com.example.domain.WidgetPreferences
+import com.example.domain.starter.StarterCatalog
 import java.util.Locale
 
 /**
@@ -40,17 +43,18 @@ class AccountsCategoriesManager(
         fun normalize(raw: String): String = CatalogPreferencesStore.normalizeKey(raw)
         fun cleanName(raw: String): String = CatalogPreferencesStore.cleanDisplayName(raw)
 
-        fun isProtectedOthersName(name: String): Boolean = normalize(name) == "others"
+        fun isProtectedOthersName(name: String): Boolean =
+            StarterCatalog.isProtectedOthersName(name)
 
         fun isProtectedOthersAccount(account: AccountEntity): Boolean =
-            isProtectedOthersName(account.name)
+            account.sourceId == StarterCatalog.ID_ACC_OTHERS || isProtectedOthersName(account.name)
 
         fun isProtectedOthersCategory(name: String, type: String): Boolean =
             isProtectedOthersName(name)
 
         fun isProtectedTransactionFeesCategory(name: String, type: String): Boolean =
             type.equals("EXPENSE", ignoreCase = true) &&
-                normalize(name) == normalize(CategoryRegistry.TRANSACTION_FEE_CATEGORY)
+                StarterCatalog.isProtectedTransactionFeesName(name)
     }
 
     // =========================================================================
@@ -58,22 +62,66 @@ class AccountsCategoriesManager(
     // =========================================================================
 
     /**
-     * Orders accounts using saved IDs first, falling back to saved account names so
-     * ordering survives clean backup/restore even if Room reassigns primary keys.
+     * Orders accounts according to [sortMode] (defaults to persisted [AccountSortMode]):
+     * - MY_ORDER: uses saved manual IDs first, falling back to saved account names across backup/restore.
+     * - NAME_AZ: case-insensitive alphabetical order.
+     * - MOST_USED: descending count of real transactions involving the account.
+     * - LAST_USED: descending timestamp of most recent real transaction involving the account.
+     * - HIGHEST_BALANCE: descending balance converted to [baseCurrency].
+     *
+     * Switching sort modes NEVER modifies or deletes the user's saved manual order.
      */
     fun orderAccounts(
         rawAccounts: List<AccountEntity>,
         orderIds: List<Long> = prefsStore.loadState().accountOrderIds,
-        orderNames: List<String> = prefsStore.loadState().accountOrderNames
+        orderNames: List<String> = prefsStore.loadState().accountOrderNames,
+        sortMode: AccountSortMode = prefsStore.loadState().accountSortMode,
+        transactions: List<TransactionEntity> = emptyList(),
+        baseCurrency: String = "TZS"
     ): List<AccountEntity> {
-        if (orderIds.isEmpty() && orderNames.isEmpty()) return rawAccounts
         val idIndex = orderIds.withIndex().associate { it.value to it.index }
         val nameIndex = orderNames.withIndex().associate { normalize(it.value) to it.index }
-        return rawAccounts.sortedWith(Comparator { a, b ->
+
+        fun manualCompare(a: AccountEntity, b: AccountEntity): Int {
             val ia = idIndex[a.id] ?: nameIndex[normalize(a.name)] ?: Int.MAX_VALUE
             val ib = idIndex[b.id] ?: nameIndex[normalize(b.name)] ?: Int.MAX_VALUE
-            if (ia != ib) ia.compareTo(ib) else a.id.compareTo(b.id)
-        })
+            return if (ia != ib) ia.compareTo(ib) else a.id.compareTo(b.id)
+        }
+
+        return when (sortMode) {
+            AccountSortMode.MY_ORDER -> {
+                if (orderIds.isEmpty() && orderNames.isEmpty()) rawAccounts
+                else rawAccounts.sortedWith(Comparator { a, b -> manualCompare(a, b) })
+            }
+            AccountSortMode.NAME_AZ -> {
+                rawAccounts.sortedWith(
+                    compareBy<AccountEntity> { it.name.trim().lowercase(Locale.ROOT) }
+                        .thenComparator { a, b -> manualCompare(a, b) }
+                )
+            }
+            AccountSortMode.MOST_USED -> {
+                val (counts, latest) = com.example.domain.PickerRankingEngine.computeAccountUsageStats(transactions)
+                rawAccounts.sortedWith(
+                    compareByDescending<AccountEntity> { counts[it.id] ?: 0 }
+                        .thenByDescending { latest[it.id] ?: Long.MIN_VALUE }
+                        .thenComparator { a, b -> manualCompare(a, b) }
+                )
+            }
+            AccountSortMode.LAST_USED -> {
+                val (_, latest) = com.example.domain.PickerRankingEngine.computeAccountUsageStats(transactions)
+                rawAccounts.sortedWith(
+                    compareByDescending<AccountEntity> { latest[it.id] ?: Long.MIN_VALUE }
+                        .thenComparator { a, b -> manualCompare(a, b) }
+                )
+            }
+            AccountSortMode.HIGHEST_BALANCE -> {
+                rawAccounts.sortedWith(
+                    compareByDescending<AccountEntity> {
+                        CurrencyService.convert(it.currentBalance, it.currency, baseCurrency)
+                    }.thenComparator { a, b -> manualCompare(a, b) }
+                )
+            }
+        }
     }
 
     /**
@@ -85,7 +133,8 @@ class AccountsCategoriesManager(
         type: String,
         customCategories: List<CustomCategoryEntity>,
         transactions: List<TransactionEntity>,
-        includeHidden: Boolean = true
+        includeHidden: Boolean = true,
+        language: AppLanguage = LanguageService.currentLanguage.value
     ): List<CatalogCategoryItem> {
         val upperType = if (type.equals("INCOME", ignoreCase = true)) "INCOME" else "EXPENSE"
         val state = prefsStore.loadState()
@@ -196,9 +245,21 @@ class AccountsCategoriesManager(
                 val subMetaKey = CatalogPreferencesStore.subcategoryKey(upperType, mc.displayName, subName)
                 val subMeta = state.subcategoryMeta[subMetaKey] ?: CatalogVisualMetadata()
                 if (!includeHidden && subMeta.isHidden) return@mapNotNull null
+                val localizedSubName = StarterCatalog.displaySubcategoryName(
+                    parentName = mc.displayName,
+                    type = upperType,
+                    rawSubName = subName,
+                    language = language,
+                    userRenamedIds = state.userRenamedStarterIds
+                )
                 CatalogSubcategoryItem(
-                    name = subName,
-                    parentCategory = mc.displayName,
+                    name = localizedSubName,
+                    parentCategory = StarterCatalog.displayCategoryName(
+                        rawName = mc.displayName,
+                        type = upperType,
+                        language = language,
+                        userRenamedIds = state.userRenamedStarterIds
+                    ),
                     type = upperType,
                     iconKey = subMeta.iconKey.ifBlank { iconKey },
                     colorHex = subMeta.colorHex.ifBlank { colorHex },
@@ -207,9 +268,15 @@ class AccountsCategoriesManager(
                 )
             }
 
+            val localizedCatName = StarterCatalog.displayCategoryName(
+                rawName = mc.displayName,
+                type = upperType,
+                language = language,
+                userRenamedIds = state.userRenamedStarterIds
+            )
             result.add(
                 CatalogCategoryItem(
-                    name = mc.displayName,
+                    name = localizedCatName,
                     type = upperType,
                     iconKey = iconKey,
                     colorHex = colorHex,
@@ -414,7 +481,9 @@ class AccountsCategoriesManager(
             }
         }
 
-        // Update CatalogPreferencesStore (accountOrderNames + fee subcategory metadata/order)
+        // Update CatalogPreferencesStore (accountOrderNames + fee subcategory metadata/order + userRenamedStarterIds)
+        val starterSpec = StarterCatalog.findAccountSpec(existing)
+        val fixedStarterId = existing.sourceId ?: starterSpec?.id
         prefsStore.updateState {
             val updatedOrderNames = accountOrderNames.map { n ->
                 if (normalize(n) == normalize(oldName)) cleaned else n
@@ -436,10 +505,16 @@ class AccountsCategoriesManager(
                     nextSubMeta = (nextSubMeta - oldSubMetaKey) + (newSubMetaKey to oldMeta)
                 }
             }
+            val nextRenamedIds = if (nameChanged && !fixedStarterId.isNullOrBlank()) {
+                userRenamedStarterIds + fixedStarterId
+            } else {
+                userRenamedStarterIds
+            }
             copy(
                 accountOrderNames = updatedOrderNames,
                 subcategoryOrders = nextSubOrders,
-                subcategoryMeta = nextSubMeta
+                subcategoryMeta = nextSubMeta,
+                userRenamedStarterIds = nextRenamedIds
             )
         }
 
@@ -657,13 +732,21 @@ class AccountsCategoriesManager(
                 nextSubMeta = updatedSubMetaMap
             }
 
+            val catSpec = StarterCatalog.findCategorySpec(cleanedOld, upperType)
+            val nextRenamedIds = if (nameChanged && catSpec != null) {
+                userRenamedStarterIds + catSpec.id
+            } else {
+                userRenamedStarterIds
+            }
+
             copy(
                 categoryMeta = nextCatMeta,
                 subcategoryOrders = nextSubOrders,
                 subcategoryMeta = nextSubMeta,
                 deletedStandardCategories = nextDeletedCats,
                 expenseCategoryOrder = nextExpOrder,
-                incomeCategoryOrder = nextIncOrder
+                incomeCategoryOrder = nextIncOrder,
+                userRenamedStarterIds = nextRenamedIds
             )
         }
 

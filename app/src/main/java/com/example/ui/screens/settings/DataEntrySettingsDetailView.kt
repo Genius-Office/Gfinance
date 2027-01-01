@@ -52,6 +52,15 @@ fun DataEntrySettingsDetailView(
     var showAddPresetDialog by remember { mutableStateOf(false) }
     var editingPresetIndex by remember { mutableStateOf<Int?>(null) }
     var presetInputStr by remember { mutableStateOf("") }
+    var showQuickEntrySettings by remember { mutableStateOf(false) }
+
+    if (showQuickEntrySettings) {
+        QuickEntrySettingsScreen(
+            viewModel = viewModel,
+            onBack = { showQuickEntrySettings = false }
+        )
+        return
+    }
 
     val availableCategories = remember(config.defaultEntryType) {
         val isExpense = config.defaultEntryType != "INCOME"
@@ -82,6 +91,27 @@ fun DataEntrySettingsDetailView(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 0. Quick Entry Settings (Settings -> Data Entry Settings -> Quick Entry)
+        item {
+            SettingsCardSection(
+                title = "Quick Entry",
+                icon = Icons.Default.FlashOn,
+                subtitle = "Choose which accounts, categories & sub-categories appear in Quick Entry and the home screen widget"
+            ) {
+                OutlinedButton(
+                    onClick = { showQuickEntrySettings = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("open_quick_entry_settings_button")
+                ) {
+                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Configure Quick Entry Items, Order & Defaults", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+
         // 1. Group Recording
         item {
             SettingsCardSection(
@@ -150,14 +180,14 @@ fun DataEntrySettingsDetailView(
             }
         }
 
-        // 2. Entry Section Layout
+        // 2. Entry sections (Settings -> Data Entry Settings -> Entry sections)
         item {
             SettingsCardSection(
-                title = "Entry Section Layout",
+                title = "Entry sections",
                 icon = Icons.Default.ViewAgenda,
                 subtitle = if (appMode == AppMode.LEARNER)
-                    "Show, hide, and reorder optional fields. Amount, Account, and Category always stay visible."
-                else "Reorder or hide optional fields"
+                    "Receipt and Note start hidden. Show, hide, or reorder optional sections here — changes apply to your next entry without deleting saved data."
+                else "Show, hide, or reorder optional entry sections"
             ) {
                 // Locked required fields notice
                 FlowRow(
@@ -474,6 +504,14 @@ fun DataEntrySettingsDetailView(
                     }
                 )
                 HorizontalDivider()
+                SuggestionToggleRow(
+                    title = "Show Last used & Most used in pickers",
+                    subtitle = "Show quick ranking sections above the full account and category lists",
+                    checked = config.showPickerQuickSuggestions,
+                    enabled = config.suggestionsEnabled,
+                    testTag = "suggestions_picker_quick_switch",
+                    onCheckedChange = { viewModel.updateDataEntryConfig { copy(showPickerQuickSuggestions = it) } }
+                )
                 SuggestionToggleRow(
                     title = "Suggest Descriptions",
                     subtitle = "Show past titles and saved phrases while typing",

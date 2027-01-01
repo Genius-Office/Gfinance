@@ -956,6 +956,21 @@ fun JournalRemindersScreen(
                             }
                         }
 
+                        // Sample Reminders & Bills (isolated, sends zero notifications until "Use this")
+                        item(key = "starter_sample_reminders") {
+                            val starterSampleState by viewModel.starterSampleState.collectAsState()
+                            val currentLanguage by viewModel.currentLanguage.collectAsState()
+                            if (starterSampleState.visibleReminders().isNotEmpty()) {
+                                com.example.ui.components.SampleRemindersSection(
+                                    sampleState = starterSampleState,
+                                    language = currentLanguage,
+                                    onUseSampleReminder = { rem, amt -> viewModel.useSampleReminder(rem, amt) },
+                                    onRemoveAllSamples = { viewModel.removeAllStarterSamples() },
+                                    modifier = Modifier.padding(top = 8.dp)
+                                )
+                            }
+                        }
+
                         // #GRACED footer
                         item {
                             GracedFooter()

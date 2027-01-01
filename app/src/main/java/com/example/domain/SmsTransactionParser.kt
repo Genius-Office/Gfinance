@@ -1109,7 +1109,9 @@ object SmsTransactionParser {
     private fun accountMatchesSenderOrProvider(account: SmsOwnAccount, senderOrProvider: String): Boolean {
         val target = senderOrProvider.trim().lowercase(Locale.ROOT)
         if (target.isBlank()) return false
-        if (account.senderIds.any {
+        val fixedStarterAliases = com.example.domain.starter.StarterCatalog.aliasesForAccountSourceId(account.sourceId)
+        val combinedSenderTokens = (account.senderIds + fixedStarterAliases).distinct()
+        if (combinedSenderTokens.any {
                 val s = it.trim().lowercase(Locale.ROOT)
                 s.isNotBlank() && (target.contains(s) || s.contains(target))
             }
@@ -1162,10 +1164,15 @@ object SmsTransactionParser {
 
     private fun findCashAccount(ownAccounts: List<SmsOwnAccount>): SmsOwnAccount? {
         return ownAccounts.firstOrNull {
-            it.type.equals("CASH", ignoreCase = true) ||
+            it.sourceId == com.example.domain.starter.StarterCatalog.ID_ACC_CASH ||
+                it.type.equals("CASH", ignoreCase = true) ||
                 it.group.equals("Cash", ignoreCase = true) ||
-                it.name.equals("Cash", ignoreCase = true)
-        } ?: ownAccounts.firstOrNull { it.name.contains("cash", ignoreCase = true) }
+                it.group.equals("Taslimu", ignoreCase = true) ||
+                it.name.equals("Cash", ignoreCase = true) ||
+                it.name.equals("Fedha Mkononi", ignoreCase = true)
+        } ?: ownAccounts.firstOrNull {
+            it.name.contains("cash", ignoreCase = true) || it.name.contains("mkononi", ignoreCase = true)
+        }
     }
 
     /**

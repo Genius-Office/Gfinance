@@ -135,6 +135,8 @@ fun TransactionsScreen(
     val accountMap = remember(accounts) { accounts.associateBy { it.id } }
     val baseCurrency by viewModel.baseCurrency.collectAsState()
     val appearanceLayoutConfig by viewModel.appearanceLayoutConfig.collectAsState()
+    val starterSampleState by viewModel.starterSampleState.collectAsState()
+    val currentLanguage by viewModel.currentLanguage.collectAsState()
     val currencySymbol = CurrencyService.getSymbol(baseCurrency)
 
     // Snackbar state & coroutine scope for Swipe-to-Delete Undo & IO offloading
@@ -1539,6 +1541,17 @@ fun TransactionsScreen(
                                 }
                             }
 
+                            if (starterSampleState.visibleRecords().isNotEmpty()) {
+                                item(key = "sample_records_preview_today") {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    com.example.ui.components.SampleRecordsPreviewSection(
+                                        sampleState = starterSampleState,
+                                        language = currentLanguage,
+                                        onRemoveAllSamples = { viewModel.removeAllStarterSamples() }
+                                    )
+                                }
+                            }
+
                             item {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 GracedFooter()
@@ -1814,6 +1827,17 @@ fun TransactionsScreen(
                                             }
                                         }
                                     }
+                                }
+                            }
+
+                            if (starterSampleState.visibleRecords().isNotEmpty()) {
+                                item(key = "sample_records_preview_today") {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    com.example.ui.components.SampleRecordsPreviewSection(
+                                        sampleState = starterSampleState,
+                                        language = currentLanguage,
+                                        onRemoveAllSamples = { viewModel.removeAllStarterSamples() }
+                                    )
                                 }
                             }
 
@@ -2324,12 +2348,39 @@ fun TransactionsScreen(
                                 Icon(Icons.Default.CalendarToday, contentDescription = "Pick date", modifier = Modifier.size(18.dp))
                             }
                         }
-                        OutlinedTextField(
-                            value = editNotes,
-                            onValueChange = { editNotes = it },
-                            label = { Text("Note") },
-                            modifier = Modifier.fillMaxWidth().testTag("edit_tx_notes_input")
-                        )
+                        // Note: show when enabled in Settings -> Entry sections OR when editing a record that already has a note
+                        val showEditNote = dataEntryConfig.isFieldVisible(com.example.domain.OptionalEntryField.NOTE) ||
+                            editingItem.notes.isNotBlank()
+                        if (showEditNote) {
+                            OutlinedTextField(
+                                value = editNotes,
+                                onValueChange = { editNotes = it },
+                                label = { Text("Note") },
+                                modifier = Modifier.fillMaxWidth().testTag("edit_tx_notes_input")
+                            )
+                        }
+                        // Receipt: show when enabled in Settings -> Entry sections OR when editing a record that already has a receipt
+                        val showEditReceipt = dataEntryConfig.isFieldVisible(com.example.domain.OptionalEntryField.RECEIPT) ||
+                            !editingItem.receiptPath.isNullOrBlank()
+                        if (showEditReceipt && !editingItem.receiptPath.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                                modifier = Modifier.fillMaxWidth().testTag("edit_tx_receipt_indicator")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Default.Receipt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = "Saved receipt attached (preserved automatically)",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
                     }
                 },
                 confirmButton = {
@@ -2523,13 +2574,21 @@ fun TransactionsScreen(
         )
     }
 
-    // Quick Entry Dialog from date header / calendar click
+    // Quick Entry Dialog from date header / calendar click (synced live with Quick Entry settings & catalog)
     if (showQuickEntryDialog) {
+        val qeAccounts by viewModel.quickEntryAccounts.collectAsState()
+        val qeExpCats by viewModel.quickEntryExpenseCategories.collectAsState()
+        val qeIncCats by viewModel.quickEntryIncomeCategories.collectAsState()
+        val qeConfig by viewModel.quickEntryConfig.collectAsState()
         QuickEntryDialog(
             widgetConfig = widgetConfig,
-            accounts = accounts,
+            accounts = qeAccounts,
             baseCurrency = baseCurrency,
             dataEntryConfig = dataEntryConfig,
+            expenseCategories = qeExpCats,
+            incomeCategories = qeIncCats,
+            transactions = transactions,
+            quickEntryConfig = qeConfig,
             onSave = { amount, type, title, category, subcategory, fromAccountId, toAccountId, note, description, dateMillis ->
                 val combinedNotes = when {
                     note.isNotBlank() && description.isNotBlank() -> "$note • $description"

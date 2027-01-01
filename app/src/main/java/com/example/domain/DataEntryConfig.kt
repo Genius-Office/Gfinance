@@ -56,7 +56,7 @@ enum class OptionalEntryField(
  */
 data class DataEntryConfig(
     val fieldOrder: List<OptionalEntryField> = OptionalEntryField.defaultOrder,
-    val visibleFields: Set<OptionalEntryField> = OptionalEntryField.entries.toSet(),
+    val visibleFields: Set<OptionalEntryField> = DEFAULT_VISIBLE_FIELDS,
     val defaultAccountId: Long = 0L,
     val defaultCategory: String = "",
     val defaultEntryType: String = "EXPENSE", // "EXPENSE", "INCOME", "TRANSFER"
@@ -65,6 +65,7 @@ data class DataEntryConfig(
     val suggestCategories: Boolean = true,
     val suggestAccounts: Boolean = true,
     val suggestAmounts: Boolean = true,
+    val showPickerQuickSuggestions: Boolean = true, // Last used & Most used sections in pickers
     val quickAmounts: List<Long> = DEFAULT_QUICK_AMOUNTS,
     val groupRecordingEnabled: Boolean = false, // OFF by default
     val lastUsedAccountId: Long = 0L,
@@ -116,6 +117,7 @@ data class DataEntryConfig(
             put("suggestCategories", suggestCategories)
             put("suggestAccounts", suggestAccounts)
             put("suggestAmounts", suggestAmounts)
+            put("showPickerQuickSuggestions", showPickerQuickSuggestions)
             put("quickAmounts", JSONArray(quickAmounts.filter { it > 0L }))
             put("groupRecordingEnabled", groupRecordingEnabled)
             put("lastUsedAccountId", lastUsedAccountId)
@@ -128,6 +130,11 @@ data class DataEntryConfig(
 
     companion object {
         val DEFAULT_QUICK_AMOUNTS: List<Long> = listOf(1000L, 5000L, 10000L, 20000L, 50000L)
+        // Receipt and Note start hidden on the normal entry form; shown only via Settings -> Data Entry Settings -> Entry sections
+        val DEFAULT_VISIBLE_FIELDS: Set<OptionalEntryField> = setOf(
+            OptionalEntryField.DESCRIPTION,
+            OptionalEntryField.RECURRENCE
+        )
 
         fun fromJson(obj: JSONObject?): DataEntryConfig {
             if (obj == null) return DataEntryConfig()
@@ -152,7 +159,7 @@ data class DataEntryConfig(
                     }
                 }
             } else {
-                visible.addAll(OptionalEntryField.entries)
+                visible.addAll(DEFAULT_VISIBLE_FIELDS)
             }
 
             val amounts = mutableListOf<Long>()
@@ -186,6 +193,7 @@ data class DataEntryConfig(
                 suggestCategories = obj.optBoolean("suggestCategories", true),
                 suggestAccounts = obj.optBoolean("suggestAccounts", true),
                 suggestAmounts = obj.optBoolean("suggestAmounts", true),
+                showPickerQuickSuggestions = obj.optBoolean("showPickerQuickSuggestions", true),
                 quickAmounts = safeAmounts,
                 groupRecordingEnabled = obj.optBoolean("groupRecordingEnabled", false),
                 lastUsedAccountId = obj.optLong("lastUsedAccountId", 0L).coerceAtLeast(0L),

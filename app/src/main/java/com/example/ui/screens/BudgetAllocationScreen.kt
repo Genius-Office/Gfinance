@@ -83,12 +83,11 @@ fun BudgetAllocationScreen(
     val allocationGroupsWithSubdivisions by viewModel.allocationGroupsWithSubdivisions.collectAsState()
     val allocationGroups by viewModel.allocationGroups.collectAsState()
     val appMode by viewModel.appMode.collectAsState()
+    val analyticsPeriod by viewModel.analyticsPeriodState.collectAsState()
 
-    val initialCalendar = remember(transactions) {
-        val latestMillis = transactions.maxOfOrNull { it.dateMillis } ?: System.currentTimeMillis()
-        Calendar.getInstance().apply { timeInMillis = latestMillis }
+    val selectedCalendar = remember(analyticsPeriod.anchorMillis) {
+        Calendar.getInstance().apply { timeInMillis = analyticsPeriod.anchorMillis }
     }
-    var selectedCalendar by remember { mutableStateOf(initialCalendar.clone() as Calendar) }
 
     var selectedBudgetForHistory by remember { mutableStateOf<BudgetEntity?>(null) }
     var selectedCategoryForDetail by remember { mutableStateOf<String?>(null) }
@@ -111,34 +110,12 @@ fun BudgetAllocationScreen(
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var showFrameworkInfoTooltip by remember { mutableStateOf(false) }
 
-    // Evaluator visual analytics states
-    var evaluationPeriod by remember { mutableStateOf("This Month") }
+    // Evaluator visual analytics states (driven by shared viewModel.analyticsPeriodState)
+    val evaluationPeriod = analyticsPeriod.kind.label
     var periodDropdownExpanded by remember { mutableStateOf(false) }
 
-    val monthlyFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.US) }
-    val shortMonthFormat = remember { SimpleDateFormat("MMM yyyy", Locale.US) }
-    val annualFormat = remember { SimpleDateFormat("yyyy", Locale.US) }
-    val customRangeDateFormat = remember { SimpleDateFormat("d MMM yyyy", Locale.US) }
-
-    var customStartDateMillis by remember {
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        mutableLongStateOf(cal.timeInMillis)
-    }
-    var customEndDateMillis by remember {
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 23)
-            set(Calendar.MINUTE, 59)
-            set(Calendar.SECOND, 59)
-            set(Calendar.MILLISECOND, 999)
-        }
-        mutableLongStateOf(cal.timeInMillis)
-    }
+    val customStartDateMillis = analyticsPeriod.customStartMillis
+    val customEndDateMillis = analyticsPeriod.customEndMillis
 
     var showCustomDateDialog by remember { mutableStateOf(false) }
     var evaluationChartMode by remember { mutableStateOf("Expense Types") } // "Expense Types", "Income Types", "Income vs Expenses", "Framework Allocation"
@@ -219,86 +196,12 @@ fun BudgetAllocationScreen(
     }
     val currencySymbol = CurrencyService.getSymbol(baseCurrency)
 
-    val periodDisplayString = remember(selectedCalendar, evaluationPeriod, customStartDateMillis, customEndDateMillis) {
-        when (evaluationPeriod) {
-            "This Month" -> monthlyFormat.format(selectedCalendar.time)
-            "Last 3 Month" -> {
-                val startCal = (selectedCalendar.clone() as Calendar).apply { add(Calendar.MONTH, -2) }
-                "${shortMonthFormat.format(startCal.time)} - ${monthlyFormat.format(selectedCalendar.time)}"
-            }
-            "This Year" -> annualFormat.format(selectedCalendar.time)
-            "Custom" -> {
-                val s = customRangeDateFormat.format(Date(minOf(customStartDateMillis, customEndDateMillis)))
-                val e = customRangeDateFormat.format(Date(maxOf(customStartDateMillis, customEndDateMillis)))
-                "$s - $e"
-            }
-            else -> monthlyFormat.format(selectedCalendar.time)
-        }
+    val periodDisplayString = remember(analyticsPeriod) {
+        analyticsPeriod.compactLabel()
     }
 
-    val evaluatedTransactions = remember(transactions, evaluationPeriod, selectedCalendar, customStartDateMillis, customEndDateMillis) {
-        val targetCal = selectedCalendar
-        val targetYear = targetCal.get(Calendar.YEAR)
-        val targetMonth = targetCal.get(Calendar.MONTH)
-        val txCal = Calendar.getInstance()
-
-        when (evaluationPeriod) {
-            "This Month" -> {
-                transactions.filter { tx ->
-                    txCal.timeInMillis = tx.dateMillis
-                    txCal.get(Calendar.YEAR) == targetYear && txCal.get(Calendar.MONTH) == targetMonth
-                }
-            }
-            "Last 3 Month" -> {
-                val startCal = (targetCal.clone() as Calendar).apply {
-                    add(Calendar.MONTH, -2) // Selected month + 2 previous months = 3 months
-                    set(Calendar.DAY_OF_MONTH, 1)
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                val endCal = (targetCal.clone() as Calendar).apply {
-                    set(Calendar.DAY_OF_MONTH, targetCal.getActualMaximum(Calendar.DAY_OF_MONTH))
-                    set(Calendar.HOUR_OF_DAY, 23)
-                    set(Calendar.MINUTE, 59)
-                    set(Calendar.SECOND, 59)
-                    set(Calendar.MILLISECOND, 999)
-                }
-                transactions.filter { it.dateMillis in startCal.timeInMillis..endCal.timeInMillis }
-            }
-            "This Year" -> {
-                transactions.filter { tx ->
-                    txCal.timeInMillis = tx.dateMillis
-                    txCal.get(Calendar.YEAR) == targetYear
-                }
-            }
-            "Custom" -> {
-                val startMillis = minOf(customStartDateMillis, customEndDateMillis)
-                val endMillis = maxOf(customStartDateMillis, customEndDateMillis)
-                val startCal = Calendar.getInstance().apply {
-                    timeInMillis = startMillis
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                val endCal = Calendar.getInstance().apply {
-                    timeInMillis = endMillis
-                    set(Calendar.HOUR_OF_DAY, 23)
-                    set(Calendar.MINUTE, 59)
-                    set(Calendar.SECOND, 59)
-                    set(Calendar.MILLISECOND, 999)
-                }
-                transactions.filter { it.dateMillis in startCal.timeInMillis..endCal.timeInMillis }
-            }
-            else -> {
-                transactions.filter { tx ->
-                    txCal.timeInMillis = tx.dateMillis
-                    txCal.get(Calendar.YEAR) == targetYear && txCal.get(Calendar.MONTH) == targetMonth
-                }
-            }
-        }
+    val evaluatedTransactions = remember(transactions, analyticsPeriod) {
+        analyticsPeriod.filterTransactions(transactions, overrideTypeFilter = null)
     }
 
     val accumulatedIncome = remember(evaluatedTransactions, baseCurrency) {
@@ -740,13 +643,7 @@ fun BudgetAllocationScreen(
                                 ) {
                                     IconButton(
                                         onClick = {
-                                            val c = selectedCalendar.clone() as Calendar
-                                            when (evaluationPeriod) {
-                                                "This Year" -> c.add(Calendar.YEAR, -1)
-                                                "Last 3 Month" -> c.add(Calendar.MONTH, -3)
-                                                else -> c.add(Calendar.MONTH, -1)
-                                            }
-                                            selectedCalendar = c
+                                            viewModel.stepAnalyticsPeriod(-1)
                                             selectedSliceCategory = null
                                         },
                                         modifier = Modifier.size(32.dp)
@@ -802,17 +699,12 @@ fun BudgetAllocationScreen(
                                             expanded = periodDropdownExpanded,
                                             onDismissRequest = { periodDropdownExpanded = false }
                                         ) {
-                                            listOf(
-                                                "This Month" to "This Month (${monthlyFormat.format(selectedCalendar.time)})",
-                                                "Last 3 Month" to "Last 3 Months",
-                                                "This Year" to "This Year (${annualFormat.format(selectedCalendar.time)})",
-                                                "Custom" to "Custom Date Range..."
-                                            ).forEach { (key, label) ->
-                                                val isSelected = evaluationPeriod == key
+                                            com.example.domain.AnalyticsPeriodKind.entries.forEach { kind ->
+                                                val isSelected = analyticsPeriod.kind == kind
                                                 DropdownMenuItem(
                                                     text = {
                                                         Text(
-                                                            text = label,
+                                                            text = if (kind == com.example.domain.AnalyticsPeriodKind.CUSTOM) "Custom Date Range..." else kind.label,
                                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                                             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                                         )
@@ -830,14 +722,16 @@ fun BudgetAllocationScreen(
                                                         }
                                                     },
                                                     onClick = {
-                                                        evaluationPeriod = key
                                                         periodDropdownExpanded = false
                                                         selectedSliceCategory = null
-                                                        if (key == "Custom") {
+                                                        if (kind == com.example.domain.AnalyticsPeriodKind.CUSTOM) {
+                                                            viewModel.updateAnalyticsPeriodState { copy(kind = com.example.domain.AnalyticsPeriodKind.CUSTOM) }
                                                             showCustomDateDialog = true
+                                                        } else {
+                                                            viewModel.setAnalyticsPeriodKind(kind)
                                                         }
                                                     },
-                                                    modifier = Modifier.testTag("evaluator_period_${key.lowercase().replace(" ", "_")}")
+                                                    modifier = Modifier.testTag("evaluator_period_${kind.name.lowercase(Locale.ROOT)}")
                                                 )
                                             }
                                         }
@@ -845,13 +739,7 @@ fun BudgetAllocationScreen(
 
                                     IconButton(
                                         onClick = {
-                                            val c = selectedCalendar.clone() as Calendar
-                                            when (evaluationPeriod) {
-                                                "This Year" -> c.add(Calendar.YEAR, 1)
-                                                "Last 3 Month" -> c.add(Calendar.MONTH, 3)
-                                                else -> c.add(Calendar.MONTH, 1)
-                                            }
-                                            selectedCalendar = c
+                                            viewModel.stepAnalyticsPeriod(1)
                                             selectedSliceCategory = null
                                         },
                                         modifier = Modifier.size(34.dp)
@@ -948,7 +836,7 @@ fun BudgetAllocationScreen(
                                                                     set(Calendar.SECOND, 0)
                                                                     set(Calendar.MILLISECOND, 0)
                                                                 }
-                                                                customStartDateMillis = newC.timeInMillis
+                                                                viewModel.setAnalyticsCustomRange(newC.timeInMillis, analyticsPeriod.customEndMillis)
                                                             },
                                                             c.get(Calendar.YEAR),
                                                             c.get(Calendar.MONTH),
@@ -993,7 +881,7 @@ fun BudgetAllocationScreen(
                                                                     set(Calendar.SECOND, 59)
                                                                     set(Calendar.MILLISECOND, 999)
                                                                 }
-                                                                customEndDateMillis = newC.timeInMillis
+                                                                viewModel.setAnalyticsCustomRange(analyticsPeriod.customStartMillis, newC.timeInMillis)
                                                             },
                                                             c.get(Calendar.YEAR),
                                                             c.get(Calendar.MONTH),
@@ -1806,6 +1694,21 @@ fun BudgetAllocationScreen(
                     }
                 }
 
+                // Sample Monthly Budgets (TZS 800,000 Starter Plan — isolated, convertible via "Use this")
+                item(key = "starter_sample_budgets") {
+                    val starterSampleState by viewModel.starterSampleState.collectAsState()
+                    val currentLanguage by viewModel.currentLanguage.collectAsState()
+                    if (starterSampleState.visibleBudgets().isNotEmpty()) {
+                        com.example.ui.components.SampleBudgetsSection(
+                            sampleState = starterSampleState,
+                            language = currentLanguage,
+                            onUseSampleBudget = { sample, amt -> viewModel.useSampleBudget(sample, amt) },
+                            onRemoveAllSamples = { viewModel.removeAllStarterSamples() },
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                }
+
                 // #GRACED footer
                 item {
                     GracedFooter(isDarkBackground = true)
@@ -2225,9 +2128,7 @@ fun BudgetAllocationScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        customStartDateMillis = minOf(tempStartMillis, tempEndMillis)
-                        customEndDateMillis = maxOf(tempStartMillis, tempEndMillis)
-                        evaluationPeriod = "Custom"
+                        viewModel.setAnalyticsCustomRange(tempStartMillis, tempEndMillis)
                         showCustomDateDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(

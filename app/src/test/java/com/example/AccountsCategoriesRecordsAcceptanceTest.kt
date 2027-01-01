@@ -78,12 +78,12 @@ class AccountsCategoriesRecordsAcceptanceTest {
         CategoryRegistry.saveCategoryOrder(
             context,
             isExpense = true,
-            order = listOf("Transportation", "Food & Beverages", "Home Utilities")
+            order = listOf("Transport", "Food & Beverages", "Home & Utilities")
         )
         CategoryRegistry.saveSubcategoryOrder(
             context,
             category = "Food & Beverages",
-            order = listOf("Coffee & Snacks", "Groceries", "Restaurants & Dining"),
+            order = listOf("Drinks", "Groceries", "Eating Out"),
             type = "EXPENSE"
         )
 
@@ -94,11 +94,11 @@ class AccountsCategoriesRecordsAcceptanceTest {
         assertEquals(listOf("Cash Wallet", "M-Pesa", "CRDB Bank"), orderedAfterRestart.map { it.name })
 
         val catsAfterRestart = restartedManager.buildCategoriesList("EXPENSE", emptyList(), emptyList())
-        assertEquals("Transportation", catsAfterRestart[0].name)
+        assertEquals("Transport", catsAfterRestart[0].name)
         assertEquals("Food & Beverages", catsAfterRestart[1].name)
-        assertEquals("Home Utilities", catsAfterRestart[2].name)
+        assertEquals("Home & Utilities", catsAfterRestart[2].name)
         val foodSubsAfterRestart = catsAfterRestart[1].subcategories.map { it.name }
-        assertEquals("Coffee & Snacks", foodSubsAfterRestart[0])
+        assertEquals("Drinks", foodSubsAfterRestart[0])
         assertEquals("Groceries", foodSubsAfterRestart[1])
 
         // 2. Simulate full backup export -> wipe device -> restore onto new Room IDs
@@ -119,9 +119,9 @@ class AccountsCategoriesRecordsAcceptanceTest {
         assertEquals(listOf("Cash Wallet", "M-Pesa", "CRDB Bank"), orderedAfterRestore.map { it.name })
 
         val catsAfterRestore = restartedManager.buildCategoriesList("EXPENSE", emptyList(), emptyList())
-        assertEquals("Transportation", catsAfterRestore[0].name)
+        assertEquals("Transport", catsAfterRestore[0].name)
         assertEquals("Food & Beverages", catsAfterRestore[1].name)
-        assertEquals("Coffee & Snacks", catsAfterRestore[1].subcategories.first().name)
+        assertEquals("Drinks", catsAfterRestore[1].subcategories.first().name)
     }
 
     // =========================================================================
@@ -207,7 +207,7 @@ class AccountsCategoriesRecordsAcceptanceTest {
         assertFalse(feeCat.subcategoriesCsv.contains("Vodacom Fees"))
 
         // Rename category "Food & Beverages" -> "Meals & Groceries" and verify old entry updates
-        val catDup = manager.editCategory("Food & Beverages", "EXPENSE", "  home   utilities ", "food", "#EA580C")
+        val catDup = manager.editCategory("Food & Beverages", "EXPENSE", "  home &   utilities ", "food", "#EA580C")
         assertFalse(catDup.success)
         val renameCat = manager.editCategory("Food & Beverages", "EXPENSE", "Meals & Groceries", "food", "#EA580C")
         assertTrue(renameCat.success)
@@ -493,14 +493,14 @@ class AccountsCategoriesRecordsAcceptanceTest {
     // =========================================================================
     @Test
     fun bonus_moveSubcategoryAndMergeAccountsPreserveAllDataAndSupportUndo() = runBlocking {
-        // Move sub-category "Coffee & Snacks" from "Food & Beverages" to "Entertainment & Leisure"
+        // Move sub-category "Drinks" from "Food & Beverages" to "Personal"
         val txId = db.transactionDao().insertTransaction(
-            TransactionEntity(title = "Latte", amount = 6_000.0, currency = "TZS", type = "EXPENSE", category = "Food & Beverages", subcategory = "Coffee & Snacks")
+            TransactionEntity(title = "Latte", amount = 6_000.0, currency = "TZS", type = "EXPENSE", category = "Food & Beverages", subcategory = "Drinks")
         )
-        val moveRes = manager.moveSubcategoryToCategory("Food & Beverages", "Entertainment & Leisure", "EXPENSE", "Coffee & Snacks")
+        val moveRes = manager.moveSubcategoryToCategory("Food & Beverages", "Personal", "EXPENSE", "Drinks")
         assertTrue(moveRes.success)
-        assertEquals("Entertainment & Leisure", db.transactionDao().getTransactionById(txId)!!.category)
-        assertEquals("Coffee & Snacks", db.transactionDao().getTransactionById(txId)!!.subcategory)
+        assertEquals("Personal", db.transactionDao().getTransactionById(txId)!!.category)
+        assertEquals("Drinks", db.transactionDao().getTransactionById(txId)!!.subcategory)
 
         // Merge two duplicate accounts -> total balance stays unchanged, Undo restores both!
         val a1 = db.accountDao().insertAccount(AccountEntity(name = "M-Pesa Old", currency = "TZS", initialBalance = 30_000.0, currentBalance = 30_000.0))

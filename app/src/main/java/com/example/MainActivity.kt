@@ -56,6 +56,7 @@ import com.example.domain.security.AppLockManager
 import com.example.ui.FinanceViewModel
 import com.example.ui.components.AutoParseDialog
 import com.example.ui.components.ComprehensiveEntryDialog
+import com.example.ui.components.FirstTimeTourOverlay
 import com.example.ui.components.JournalSortCustomizationDialog
 import com.example.ui.components.SyncAnimationOverlay
 import com.example.ui.screens.*
@@ -153,12 +154,22 @@ class MainActivity : FragmentActivity() {
                 ) {
                     val isAppLocked by AppLockManager.isAppLocked.collectAsState()
                     val deepLink by pendingDeepLink.collectAsState()
+                    val starterSampleState by viewModel.starterSampleState.collectAsState()
+                    val forceShowTour by viewModel.forceShowTour.collectAsState()
+                    val showFirstTimeTour = (!starterSampleState.tourCompleted && starterSampleState.samplesActive) || forceShowTour
                     Box(modifier = Modifier.fillMaxSize()) {
                         MainAppScaffold(
                             viewModel = viewModel,
                             pendingDeepLink = deepLink,
                             onConsumeDeepLink = { _pendingDeepLink.value = null }
                         )
+                        if (showFirstTimeTour && !isAppLocked) {
+                            FirstTimeTourOverlay(
+                                currentLanguage = currentLanguage,
+                                onSelectLanguage = { viewModel.setAppLanguage(it) },
+                                onFinish = { viewModel.completeFirstTimeTour() }
+                            )
+                        }
                         if (isAppLocked) {
                             BackHandler(enabled = true) {
                                 moveTaskToBack(true)
@@ -435,7 +446,13 @@ fun MainAppScaffold(
             label = "help_portal_transition"
         ) { showingHelp ->
             if (showingHelp) {
-                HelpGuideScreen(onBack = { showHelpPortal = false })
+                HelpGuideScreen(
+                onBack = { showHelpPortal = false },
+                onReplayTour = {
+                    showHelpPortal = false
+                    viewModel.replayFirstTimeTour()
+                }
+            )
             } else {
                 val hideFab = currentScreen == Screen.Journal ||
                         currentScreen == Screen.Settings ||
@@ -809,7 +826,7 @@ fun MainAppScaffold(
                             val bottomOffset = if (!hideFab) 84.dp else 16.dp
 
                             FloatingActionButton(
-                                onClick = { showQuickEntryFromWidget = true },
+                                onClick = { showComprehensiveEntryDialog = true },
                                 containerColor = themeColor.copy(alpha = widgetConfig.alphaFloat.coerceAtLeast(0.45f)),
                                 contentColor = themeColor.contrastingInk(),
                                 shape = CircleShape,
@@ -822,7 +839,7 @@ fun MainAppScaffold(
                             ) {
                                 Icon(
                                     imageVector = iconItem.icon,
-                                    contentDescription = "Quick Entry Widget Shortcut",
+                                    contentDescription = "New Entry",
                                     modifier = Modifier.size((widgetConfig.buttonSize.sizeDp * 0.45).dp)
                                 )
                             }
@@ -863,24 +880,32 @@ fun MainAppScaffold(
         )
     }
 
-    // Scoped collection: only collect accounts & baseCurrency when QuickEntryDialog is open
+    // Scoped collection: only collect when QuickEntryDialog is open
     if (showQuickEntryFromWidget) {
-        val accounts by viewModel.accounts.collectAsState()
+        val qeAccounts by viewModel.quickEntryAccounts.collectAsState()
+        val qeExpCats by viewModel.quickEntryExpenseCategories.collectAsState()
+        val qeIncCats by viewModel.quickEntryIncomeCategories.collectAsState()
+        val allTxs by viewModel.transactions.collectAsState()
         val baseCurrency by viewModel.baseCurrency.collectAsState()
         val dataEntryConfig by viewModel.dataEntryConfig.collectAsState()
+        val qeConfig by viewModel.quickEntryConfig.collectAsState()
         QuickEntryDialog(
             widgetConfig = widgetConfig,
-            accounts = accounts,
+            accounts = qeAccounts,
             baseCurrency = baseCurrency,
             dataEntryConfig = dataEntryConfig,
+            expenseCategories = qeExpCats,
+            incomeCategories = qeIncCats,
+            transactions = allTxs,
+            quickEntryConfig = qeConfig,
             onSave = { amount, type, title, category, subcategory, fromAccountId, toAccountId, note, description, dateMillis ->
                 val combinedNotes = when {
                     note.isNotBlank() && description.isNotBlank() -> "$note • $description"
                     note.isNotBlank() -> note
                     else -> description
                 }
-                val fromAcc = accounts.find { it.id == fromAccountId } ?: accounts.firstOrNull()
-                val toAcc = accounts.find { it.id == toAccountId }
+                val fromAcc = qeAccounts.find { it.id == fromAccountId } ?: qeAccounts.firstOrNull()
+                val toAcc = qeAccounts.find { it.id == toAccountId }
                 val finalTitle = title.ifBlank {
                     if (type == "TRANSFER" && fromAcc != null && toAcc != null) {
                         "Transfer: ${fromAcc.name} → ${toAcc.name}"
@@ -900,6 +925,7 @@ fun MainAppScaffold(
                     fromAccountId = if (type == "EXPENSE" || type == "TRANSFER") fromAccountId else null,
                     toAccountId = if (type == "INCOME") fromAccountId else if (type == "TRANSFER") toAccountId else null
                 )
+                viewModel.saveLastUsedEntryDefaults(fromAccountId, category, subcategory)
                 showQuickEntryFromWidget = false
             },
             onDismiss = { showQuickEntryFromWidget = false }

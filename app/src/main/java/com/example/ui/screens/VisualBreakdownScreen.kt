@@ -185,11 +185,24 @@ fun VisualBreakdownScreen(
     }
 
     val allTransactions by viewModel.transactions.collectAsState()
+    val allAccounts by viewModel.accounts.collectAsState()
+    val analyticsPeriod by viewModel.analyticsPeriodState.collectAsState()
     val transactions = customTransactions ?: allTransactions
     val baseCurrency by viewModel.baseCurrency.collectAsState()
 
     // View toggle: Income on left, Expense in center, Visual Evaluator denoted by an icon on the side of expenses
     var selectedViewType by remember(initialViewType) { mutableStateOf(initialViewType ?: BreakdownViewType.EXPENSES) }
+
+    // Keep analyticsPeriod.typeFilter in sync with Income / Expense view toggle
+    LaunchedEffect(selectedViewType) {
+        val targetType = when (selectedViewType) {
+            BreakdownViewType.INCOME -> "INCOME"
+            BreakdownViewType.EXPENSES, BreakdownViewType.VISUAL_EVALUATOR -> "EXPENSE"
+        }
+        if (analyticsPeriod.typeFilter != targetType) {
+            viewModel.updateAnalyticsPeriodState { copy(typeFilter = targetType) }
+        }
+    }
 
     val expenseGroups by viewModel.expenseGroups.collectAsState()
     val categoryGroupMap by viewModel.expenseCategoryGroupMap.collectAsState()
@@ -206,32 +219,9 @@ fun VisualBreakdownScreen(
         }
     }
 
-    // Period state: default to current calendar month ("This Month")
-    var selectedCalendar by remember { mutableStateOf(Calendar.getInstance()) }
+    // Shared Period state from FinanceViewModel (stays active when opening Category, Sub-category, or Account details!)
     var periodDropdownExpanded by remember { mutableStateOf(false) }
-    var selectedPeriodType by remember {
-        mutableStateOf("This Month")
-    }
-
-    var customStartDateMillis by remember {
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        mutableLongStateOf(cal.timeInMillis)
-    }
-    var customEndDateMillis by remember {
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 23)
-            set(Calendar.MINUTE, 59)
-            set(Calendar.SECOND, 59)
-            set(Calendar.MILLISECOND, 999)
-        }
-        mutableLongStateOf(cal.timeInMillis)
-    }
+    var useFilteredRecordsOverride by remember { mutableStateOf(false) }
     var showCustomDateDialog by remember { mutableStateOf(false) }
 
     // Currently exploding/selected category slice
@@ -241,104 +231,17 @@ fun VisualBreakdownScreen(
     var popupOffsetX by remember { mutableFloatStateOf(0f) }
     var popupOffsetY by remember { mutableFloatStateOf(0f) }
 
-    // Formatters
-    val monthlyFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.US) }
-    val shortMonthFormat = remember { SimpleDateFormat("MMM yyyy", Locale.US) }
-    val annualFormat = remember { SimpleDateFormat("yyyy", Locale.US) }
-    val customRangeFormat = remember { SimpleDateFormat("d MMM yyyy", Locale.US) }
-
-    // Header date display string based on period - defaults to "This Month"
-    val periodDisplayString = remember(selectedCalendar, selectedPeriodType, customStartDateMillis, customEndDateMillis) {
-        when (selectedPeriodType) {
-            "Filtered Records" -> "Filtered Records"
-            "This Month" -> {
-                val now = Calendar.getInstance()
-                val isCurrentMonth = now.get(Calendar.YEAR) == selectedCalendar.get(Calendar.YEAR) &&
-                        now.get(Calendar.MONTH) == selectedCalendar.get(Calendar.MONTH)
-                if (isCurrentMonth) "This Month" else monthlyFormat.format(selectedCalendar.time)
-            }
-            "Last 3 Month" -> {
-                val startCal = (selectedCalendar.clone() as Calendar).apply {
-                    add(Calendar.MONTH, -2)
-                }
-                "${shortMonthFormat.format(startCal.time)} - ${monthlyFormat.format(selectedCalendar.time)}"
-            }
-            "This Year" -> annualFormat.format(selectedCalendar.time)
-            "Custom" -> {
-                val s = customRangeFormat.format(Date(minOf(customStartDateMillis, customEndDateMillis)))
-                val e = customRangeFormat.format(Date(maxOf(customStartDateMillis, customEndDateMillis)))
-                "$s - $e"
-            }
-            else -> "This Month"
-        }
+    // Header date display string derived directly from shared analyticsPeriod
+    val periodDisplayString = remember(analyticsPeriod, useFilteredRecordsOverride) {
+        if (useFilteredRecordsOverride) "Filtered Records" else analyticsPeriod.compactLabel()
     }
 
-    // Filter transactions according to selected period:
-    // Timeframe periods ("This Month", "Last 3 Month", "This Year", "Custom") ALWAYS filter allTransactions;
-    // "Filtered Records" uses customTransactions when provided.
-    val periodTransactions = remember(customTransactions, allTransactions, selectedPeriodType, selectedCalendar, customStartDateMillis, customEndDateMillis) {
-        val targetCal = selectedCalendar
-        val targetYear = targetCal.get(Calendar.YEAR)
-        val targetMonth = targetCal.get(Calendar.MONTH)
-        val txCal = Calendar.getInstance()
-
-        when (selectedPeriodType) {
-            "Filtered Records" -> customTransactions ?: allTransactions
-            "This Month" -> {
-                allTransactions.filter { tx ->
-                    txCal.timeInMillis = tx.dateMillis
-                    txCal.get(Calendar.YEAR) == targetYear && txCal.get(Calendar.MONTH) == targetMonth
-                }
-            }
-            "Last 3 Month" -> {
-                val startCal = (selectedCalendar.clone() as Calendar).apply {
-                    add(Calendar.MONTH, -2)
-                    set(Calendar.DAY_OF_MONTH, 1)
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                val endCal = (selectedCalendar.clone() as Calendar).apply {
-                    set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
-                    set(Calendar.HOUR_OF_DAY, 23)
-                    set(Calendar.MINUTE, 59)
-                    set(Calendar.SECOND, 59)
-                    set(Calendar.MILLISECOND, 999)
-                }
-                allTransactions.filter { it.dateMillis in startCal.timeInMillis..endCal.timeInMillis }
-            }
-            "This Year" -> {
-                allTransactions.filter { tx ->
-                    txCal.timeInMillis = tx.dateMillis
-                    txCal.get(Calendar.YEAR) == targetYear
-                }
-            }
-            "Custom" -> {
-                val startMillis = minOf(customStartDateMillis, customEndDateMillis)
-                val endMillis = maxOf(customStartDateMillis, customEndDateMillis)
-                val startCal = Calendar.getInstance().apply {
-                    timeInMillis = startMillis
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                val endCal = Calendar.getInstance().apply {
-                    timeInMillis = endMillis
-                    set(Calendar.HOUR_OF_DAY, 23)
-                    set(Calendar.MINUTE, 59)
-                    set(Calendar.SECOND, 59)
-                    set(Calendar.MILLISECOND, 999)
-                }
-                allTransactions.filter { it.dateMillis in startCal.timeInMillis..endCal.timeInMillis }
-            }
-            else -> {
-                allTransactions.filter { tx ->
-                    txCal.timeInMillis = tx.dateMillis
-                    txCal.get(Calendar.YEAR) == targetYear && txCal.get(Calendar.MONTH) == targetMonth
-                }
-            }
+    // Filter transactions strictly according to shared analyticsPeriod (exact bounds + active account filter)
+    val periodTransactions = remember(customTransactions, allTransactions, analyticsPeriod, useFilteredRecordsOverride) {
+        if (useFilteredRecordsOverride && customTransactions != null) {
+            customTransactions
+        } else {
+            analyticsPeriod.filterTransactions(allTransactions, overrideTypeFilter = null)
         }
     }
 
@@ -502,18 +405,9 @@ fun VisualBreakdownScreen(
                     ) {
                         IconButton(
                             onClick = {
-                                if (selectedPeriodType == "Custom") {
-                                    showCustomDateDialog = true
-                                } else {
-                                    val c = selectedCalendar.clone() as Calendar
-                                    when (selectedPeriodType) {
-                                        "This Year" -> c.add(Calendar.YEAR, -1)
-                                        "Last 3 Month" -> c.add(Calendar.MONTH, -3)
-                                        else -> c.add(Calendar.MONTH, -1)
-                                    }
-                                    selectedCalendar = c
-                                    selectedCategory = null
-                                }
+                                useFilteredRecordsOverride = false
+                                viewModel.stepAnalyticsPeriod(-1)
+                                selectedCategory = null
                             },
                             modifier = Modifier.size(32.dp)
                         ) {
@@ -563,24 +457,12 @@ fun VisualBreakdownScreen(
                                 expanded = periodDropdownExpanded,
                                 onDismissRequest = { periodDropdownExpanded = false }
                             ) {
-                                val periodOptions = remember(customTransactions, selectedCalendar) {
-                                    val list = mutableListOf(
-                                        "This Month" to "This Month",
-                                        "Last 3 Month" to "Last 3 Months",
-                                        "This Year" to "This Year (${annualFormat.format(selectedCalendar.time)})",
-                                        "Custom" to "Custom Date Range..."
-                                    )
-                                    if (customTransactions != null) {
-                                        list.add("Filtered Records" to "Filtered Records")
-                                    }
-                                    list
-                                }
-                                periodOptions.forEach { (periodKey, periodLabel) ->
-                                    val isSelected = periodKey == selectedPeriodType
+                                com.example.domain.AnalyticsPeriodKind.entries.forEach { kind ->
+                                    val isSelected = !useFilteredRecordsOverride && analyticsPeriod.kind == kind
                                     DropdownMenuItem(
                                         text = {
                                             Text(
-                                                text = periodLabel,
+                                                text = if (kind == com.example.domain.AnalyticsPeriodKind.CUSTOM) "Custom Date Range..." else kind.label,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                                 color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Unspecified
                                             )
@@ -593,16 +475,33 @@ fun VisualBreakdownScreen(
                                             }
                                         },
                                         onClick = {
-                                            selectedPeriodType = periodKey
+                                            useFilteredRecordsOverride = false
                                             periodDropdownExpanded = false
                                             selectedCategory = null
-                                            if (periodKey == "This Month") {
-                                                selectedCalendar = Calendar.getInstance()
-                                            } else if (periodKey == "Custom") {
+                                            if (kind == com.example.domain.AnalyticsPeriodKind.CUSTOM) {
+                                                viewModel.updateAnalyticsPeriodState { copy(kind = com.example.domain.AnalyticsPeriodKind.CUSTOM) }
                                                 showCustomDateDialog = true
+                                            } else {
+                                                viewModel.setAnalyticsPeriodKind(kind)
                                             }
                                         },
-                                        modifier = Modifier.testTag("breakdown_period_${periodKey.lowercase().replace(" ", "_")}")
+                                        modifier = Modifier.testTag("breakdown_period_${kind.name.lowercase(Locale.ROOT)}")
+                                    )
+                                }
+                                if (customTransactions != null) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = "Filtered Records",
+                                                fontWeight = if (useFilteredRecordsOverride) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (useFilteredRecordsOverride) MaterialTheme.colorScheme.primary else Color.Unspecified
+                                            )
+                                        },
+                                        onClick = {
+                                            useFilteredRecordsOverride = true
+                                            periodDropdownExpanded = false
+                                            selectedCategory = null
+                                        }
                                     )
                                 }
                             }
@@ -610,18 +509,9 @@ fun VisualBreakdownScreen(
 
                         IconButton(
                             onClick = {
-                                if (selectedPeriodType == "Custom") {
-                                    showCustomDateDialog = true
-                                } else {
-                                    val c = selectedCalendar.clone() as Calendar
-                                    when (selectedPeriodType) {
-                                        "This Year" -> c.add(Calendar.YEAR, 1)
-                                        "Last 3 Month" -> c.add(Calendar.MONTH, 3)
-                                        else -> c.add(Calendar.MONTH, 1)
-                                    }
-                                    selectedCalendar = c
-                                    selectedCategory = null
-                                }
+                                useFilteredRecordsOverride = false
+                                viewModel.stepAnalyticsPeriod(1)
+                                selectedCategory = null
                             },
                             modifier = Modifier.size(32.dp)
                         ) {
@@ -664,12 +554,55 @@ fun VisualBreakdownScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Active Period & Account Filter Banner (stays consistent into every detail screen!)
+            item(key = "breakdown_period_and_account_banner") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        color = Color(0xFF252836),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MintAccent.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth().testTag("breakdown_active_period_banner")
+                    ) {
+                        Text(
+                            text = if (useFilteredRecordsOverride) "Filtered Records" else analyticsPeriod.detailBannerLabel(),
+                            color = MintAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
+                    if (allAccounts.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterChip(
+                                selected = analyticsPeriod.accountFilterId == null,
+                                onClick = { viewModel.updateAnalyticsPeriodState { copy(accountFilterId = null) } },
+                                label = { Text("All Accounts", fontSize = 11.sp, maxLines = 1) }
+                            )
+                            allAccounts.filter { !it.isHidden }.forEach { acc ->
+                                FilterChip(
+                                    selected = analyticsPeriod.accountFilterId == acc.id,
+                                    onClick = {
+                                        viewModel.updateAnalyticsPeriodState {
+                                            copy(accountFilterId = if (accountFilterId == acc.id) null else acc.id)
+                                        }
+                                    },
+                                    label = { Text(acc.name, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Interactive Custom Date Range Bar (When Custom is selected)
-            if (selectedPeriodType == "Custom") {
+            if (!useFilteredRecordsOverride && analyticsPeriod.kind == com.example.domain.AnalyticsPeriodKind.CUSTOM) {
                 item {
                     val dateFormat = remember { SimpleDateFormat("d MMM yyyy", Locale.US) }
-                    val startStr = dateFormat.format(Date(customStartDateMillis))
-                    val endStr = dateFormat.format(Date(customEndDateMillis))
+                    val startStr = dateFormat.format(Date(analyticsPeriod.customStartMillis))
+                    val endStr = dateFormat.format(Date(analyticsPeriod.customEndMillis))
 
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -718,7 +651,7 @@ fun VisualBreakdownScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clickable {
-                                            val c = Calendar.getInstance().apply { timeInMillis = customStartDateMillis }
+                                            val c = Calendar.getInstance().apply { timeInMillis = analyticsPeriod.customStartMillis }
                                             android.app.DatePickerDialog(
                                                 context,
                                                 { _, y, m, d ->
@@ -731,7 +664,7 @@ fun VisualBreakdownScreen(
                                                         set(Calendar.SECOND, 0)
                                                         set(Calendar.MILLISECOND, 0)
                                                     }
-                                                    customStartDateMillis = newC.timeInMillis
+                                                    viewModel.setAnalyticsCustomRange(newC.timeInMillis, analyticsPeriod.customEndMillis)
                                                 },
                                                 c.get(Calendar.YEAR),
                                                 c.get(Calendar.MONTH),
@@ -763,7 +696,7 @@ fun VisualBreakdownScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clickable {
-                                            val c = Calendar.getInstance().apply { timeInMillis = customEndDateMillis }
+                                            val c = Calendar.getInstance().apply { timeInMillis = analyticsPeriod.customEndMillis }
                                             android.app.DatePickerDialog(
                                                 context,
                                                 { _, y, m, d ->
@@ -776,7 +709,7 @@ fun VisualBreakdownScreen(
                                                         set(Calendar.SECOND, 59)
                                                         set(Calendar.MILLISECOND, 999)
                                                     }
-                                                    customEndDateMillis = newC.timeInMillis
+                                                    viewModel.setAnalyticsCustomRange(analyticsPeriod.customStartMillis, newC.timeInMillis)
                                                 },
                                                 c.get(Calendar.YEAR),
                                                 c.get(Calendar.MONTH),
@@ -1770,8 +1703,8 @@ fun VisualBreakdownScreen(
         // Custom Date Range Picker Dialog
         if (showCustomDateDialog) {
             val dateFormat = remember { SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US) }
-            var tempStartMillis by remember { mutableLongStateOf(customStartDateMillis) }
-            var tempEndMillis by remember { mutableLongStateOf(customEndDateMillis) }
+            var tempStartMillis by remember { mutableLongStateOf(analyticsPeriod.customStartMillis) }
+            var tempEndMillis by remember { mutableLongStateOf(analyticsPeriod.customEndMillis) }
 
             AlertDialog(
                 onDismissRequest = { showCustomDateDialog = false },
@@ -1884,9 +1817,8 @@ fun VisualBreakdownScreen(
                 confirmButton = {
                     Button(
                         onClick = {
-                            customStartDateMillis = minOf(tempStartMillis, tempEndMillis)
-                            customEndDateMillis = maxOf(tempStartMillis, tempEndMillis)
-                            selectedPeriodType = "Custom"
+                            useFilteredRecordsOverride = false
+                            viewModel.setAnalyticsCustomRange(tempStartMillis, tempEndMillis)
                             showCustomDateDialog = false
                         },
                         colors = ButtonDefaults.buttonColors(

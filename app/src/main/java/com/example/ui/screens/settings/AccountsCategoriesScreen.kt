@@ -74,6 +74,7 @@ fun AccountsCategoriesScreen(
     val scope = rememberCoroutineScope()
 
     val accounts by viewModel.accounts.collectAsState()
+    val accountSortMode by viewModel.accountSortMode.collectAsState()
     val transactions by viewModel.transactions.collectAsState()
     val baseCurrency by viewModel.baseCurrency.collectAsState()
     val expenseCategories by viewModel.expenseCatalogCategories.collectAsState()
@@ -129,7 +130,8 @@ fun AccountsCategoriesScreen(
     }
 
     val queryLower = searchQuery.trim().lowercase(Locale.ROOT)
-    val isDragEnabled = queryLower.isBlank() && !isMultiSelectMode
+    val isDragEnabled = queryLower.isBlank() && !isMultiSelectMode &&
+        (selectedTab != 0 || accountSortMode == com.example.domain.catalog.AccountSortMode.MY_ORDER)
 
     val displayedAccounts = remember(accounts, queryLower) {
         if (queryLower.isBlank()) accounts
@@ -369,6 +371,49 @@ fun AccountsCategoriesScreen(
                                 Text("Delete", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
+                    }
+                }
+            }
+
+            // Account Sorting selector (My order, Name A to Z, Most used, Last used, Highest balance)
+            if (selectedTab == 0 && !isMultiSelectMode) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Sort accounts by",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .testTag("account_sort_mode_row"),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        com.example.domain.catalog.AccountSortMode.entries.forEach { mode ->
+                            val isSelected = accountSortMode == mode
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { viewModel.setAccountSortMode(mode) },
+                                label = {
+                                    Text(
+                                        text = mode.label,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                modifier = Modifier.testTag("account_sort_chip_${mode.id.lowercase(Locale.ROOT)}")
+                            )
+                        }
+                    }
+                    if (accountSortMode != com.example.domain.catalog.AccountSortMode.MY_ORDER) {
+                        Text(
+                            text = "Applied to every account list (including Quick Entry unless it has its own order). Your saved manual order is preserved.",
+                            fontSize = 10.5.sp,
+                            color = colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

@@ -86,13 +86,22 @@ fun WidgetSettingsDetailView(
 
     val dataEntryConfig by viewModel.dataEntryConfig.collectAsState()
 
-    // Quick Entry Dialog test simulation
+    // Quick Entry Dialog test simulation (synced live with Quick Entry settings & catalog)
     if (showTestQuickEntryDialog) {
+        val qeAccounts by viewModel.quickEntryAccounts.collectAsState()
+        val qeExpCats by viewModel.quickEntryExpenseCategories.collectAsState()
+        val qeIncCats by viewModel.quickEntryIncomeCategories.collectAsState()
+        val allTxs by viewModel.transactions.collectAsState()
+        val qeConfig by viewModel.quickEntryConfig.collectAsState()
         QuickEntryDialog(
             widgetConfig = widgetConfig,
-            accounts = accounts,
+            accounts = qeAccounts,
             baseCurrency = baseCurrency,
             dataEntryConfig = dataEntryConfig,
+            expenseCategories = qeExpCats,
+            incomeCategories = qeIncCats,
+            transactions = allTxs,
+            quickEntryConfig = qeConfig,
             onSave = { amount, type, title, category, subcategory, fromAccountId, toAccountId, note, description, dateMillis ->
                 val combinedNotes = when {
                     note.isNotBlank() && description.isNotBlank() -> "$note • $description"

@@ -119,7 +119,12 @@ fun ComprehensiveEntryDialog(
     var showFeeDialog by remember { mutableStateOf(false) }
     var activeTransferAccountTarget by remember { mutableStateOf("FROM") } // "FROM" or "TO"
     var isSaving by remember { mutableStateOf(false) }
+    var userExplicitlyPickedAccount by remember { mutableStateOf(initialAccountId != null) }
+    var userExplicitlyPickedToAccount by remember { mutableStateOf(false) }
     var userExplicitlyPickedCategory by remember { mutableStateOf(false) }
+    // Inline Settings -> Accounts & Categories overlay triggered by the picker pencil shortcut (preserves full unsaved draft!)
+    var inlineSettingsTab by remember { mutableStateOf<Int?>(null) }
+    var deletedOrHiddenNotice by remember { mutableStateOf<String?>(null) }
 
     // Group Recording mode state (expenses only, shown only when enabled in Data Entry Settings)
     var isGroupMode by remember { mutableStateOf(false) }
@@ -223,6 +228,8 @@ fun ComprehensiveEntryDialog(
     // Open with Amount focused and keypad ready for faster entry
     var isSelectionAreaVisible by remember { mutableStateOf(false) }
     var showKeypad by remember { mutableStateOf(true) }
+    // Active bottom picker mode: ACCOUNTS, CATEGORIES, or NOTES
+    var activePickerMode by remember { mutableStateOf(PickerMode.ACCOUNTS) }
 
     // Date
     val calendar = remember { Calendar.getInstance() }
@@ -232,11 +239,23 @@ fun ComprehensiveEntryDialog(
     // Account Selection — NEVER key remember on `accounts` (live balance updates would wipe user selection!)
     var selectedAccountId by remember(initialAccountId) { mutableStateOf<Long?>(initialAccountId) }
     var toAccountId by remember(initialAccountId) { mutableStateOf<Long?>(null) }
+    var hadAccountSelectionBeforeSettings by remember { mutableStateOf(false) }
+    var hadToAccountSelectionBeforeSettings by remember { mutableStateOf(false) }
+    var hadCategorySelectionBeforeSettings by remember { mutableStateOf(false) }
 
-    LaunchedEffect(accounts, initialAccountId) {
+    LaunchedEffect(accounts, initialAccountId, inlineSettingsTab) {
         if (accounts.isEmpty()) return@LaunchedEffect
         val currentValid = selectedAccountId != null && accounts.any { it.id == selectedAccountId }
-        if (!currentValid) {
+        if (selectedAccountId != null && !currentValid && (userExplicitlyPickedAccount || hadAccountSelectionBeforeSettings)) {
+            // Selected account was deleted or hidden while in Settings -> clear it and prompt for a new choice
+            selectedAccountId = null
+            hadAccountSelectionBeforeSettings = false
+            deletedOrHiddenNotice = "Your selected account was hidden or deleted. Please pick a new account before saving."
+            activePickerMode = PickerMode.ACCOUNTS
+            activeTransferAccountTarget = "FROM"
+            isSelectionAreaVisible = true
+            showKeypad = false
+        } else if (!currentValid && !userExplicitlyPickedAccount && deletedOrHiddenNotice == null) {
             val preferred = if (initialAccountId != null) {
                 accounts.find { it.id == initialAccountId }
             } else {
@@ -245,24 +264,21 @@ fun ComprehensiveEntryDialog(
                 } else 0L
                 if (configAccId > 0L) accounts.find { it.id == configAccId } else null
             }
-            val physicalCash = preferred ?: accounts.find {
-                it.name.contains("Physical Cash", ignoreCase = true) ||
-                it.name.contains("Cash Wallet", ignoreCase = true)
-            } ?: accounts.find { it.group.contains("Cash", ignoreCase = true) || it.type.contains("Cash", ignoreCase = true) }
-            ?: accounts.firstOrNull()
-            selectedAccountId = physicalCash?.id ?: initialAccountId
+            selectedAccountId = (preferred ?: accounts.firstOrNull())?.id ?: initialAccountId
         }
         val destValid = toAccountId != null && toAccountId != selectedAccountId && accounts.any { it.id == toAccountId }
-        if (!destValid) {
-            val dest = accounts.find {
-                it.id != selectedAccountId && (
-                    it.name.contains("M-Pesa", ignoreCase = true) ||
-                    it.name.contains("Airtel", ignoreCase = true) ||
-                    it.group.contains("Network", ignoreCase = true) ||
-                    it.group.contains("Savings", ignoreCase = true) ||
-                    it.group.contains("Banks", ignoreCase = true)
-                )
-            } ?: accounts.firstOrNull { it.id != selectedAccountId }
+        if (toAccountId != null && !destValid && (userExplicitlyPickedToAccount || hadToAccountSelectionBeforeSettings)) {
+            toAccountId = null
+            hadToAccountSelectionBeforeSettings = false
+            if (selectedType == "TRANSFER") {
+                deletedOrHiddenNotice = "Your selected destination account was hidden or deleted. Please pick a new account."
+                activePickerMode = PickerMode.ACCOUNTS
+                activeTransferAccountTarget = "TO"
+                isSelectionAreaVisible = true
+                showKeypad = false
+            }
+        } else if (!destValid && !userExplicitlyPickedToAccount) {
+            val dest = accounts.firstOrNull { it.id != selectedAccountId }
             toAccountId = dest?.id
         }
     }
@@ -284,28 +300,25 @@ fun ComprehensiveEntryDialog(
     var newCategoryNameInput by remember { mutableStateOf("") }
     var newCategorySubsInput by remember { mutableStateOf("") }
 
-    // Active bottom picker mode: ACCOUNTS, CATEGORIES, or NOTES
-    var activePickerMode by remember { mutableStateOf(PickerMode.ACCOUNTS) }
-
-    // Selected parent groups on the left side of the picker
-    var selectedAccountGroup by remember { mutableStateOf("In hand") }
+    // Selected parent groups on the left side of the picker ("All" shows full Settings-sorted account order first)
+    var selectedAccountGroup by remember { mutableStateOf("All") }
     var selectedCategoryGroup by remember { mutableStateOf("") }
     var selectedNoteTimeGroup by remember { mutableStateOf("Today") }
 
-    // Map account groups
+    // Map account groups ("All" first so AccountSortMode is immediately reflected in the picker)
     val canonicalAccountGroups = remember {
-        listOf("In hand", "Network 💰", "Banks", "Savings Acc.", "Investments")
+        listOf("All", "In hand", "Network 💰", "Banks", "Savings Acc.", "Investments")
     }
 
-    // Group available accounts into canonical categories
+    // Group available accounts into canonical categories while preserving Settings sort order
     fun mapAccountToCanonicalGroup(acc: AccountEntity): String {
         val grp = acc.group.lowercase().trim()
         val name = acc.name.lowercase().trim()
         return when {
-            grp.contains("mobile") || grp.contains("network") || name.contains("pesa") || name.contains("airtel") || name.contains("lipa") -> "Network 💰"
-            grp.contains("cash") || grp.contains("wallet") || name.contains("cash") || name.contains("wallet") || grp.contains("hand") -> "In hand"
-            grp.contains("saving") || name.contains("saving") || name.contains("vault") -> "Savings Acc."
-            grp.contains("invest") || name.contains("invest") || name.contains("portfolio") || name.contains("stock") -> "Investments"
+            grp.contains("mobile") || grp.contains("network") || grp.contains("simu") || name.contains("pesa") || name.contains("airtel") || name.contains("mixx") || name.contains("yas") || name.contains("lipa") -> "Network 💰"
+            grp.contains("cash") || grp.contains("taslimu") || grp.contains("wallet") || name.contains("cash") || name.contains("mkononi") || grp.contains("hand") -> "In hand"
+            grp.contains("saving") || grp.contains("akiba") || name.contains("saving") || name.contains("akiba") || name.contains("kibubu") || name.contains("vault") -> "Savings Acc."
+            grp.contains("invest") || grp.contains("uwekezaji") || name.contains("utt") || name.contains("dse") || name.contains("mgodi") || name.contains("invest") || name.contains("stock") -> "Investments"
             else -> "Banks"
         }
     }
@@ -314,6 +327,7 @@ fun ComprehensiveEntryDialog(
     val groupedAccountsMap = remember(accounts) {
         val map = mutableMapOf<String, MutableList<AccountEntity>>()
         canonicalAccountGroups.forEach { map[it] = mutableListOf() }
+        map["All"] = accounts.toMutableList()
         accounts.forEach { acc ->
             val mapped = mapAccountToCanonicalGroup(acc)
             map.getOrPut(mapped) { mutableListOf() }.add(acc)
@@ -322,10 +336,7 @@ fun ComprehensiveEntryDialog(
     }
 
     val selectedAccount = accounts.find { it.id == selectedAccountId }
-        ?: accounts.firstOrNull()
-
     val destinationAccount = accounts.find { it.id == toAccountId }
-        ?: accounts.firstOrNull { it.id != selectedAccount?.id }
 
     // Canonical Category structure with subcategories matching Image 1
     val incomeCategoryGroups = remember {
@@ -386,10 +397,72 @@ fun ComprehensiveEntryDialog(
         map
     }
 
-    // Set initial category group
-    LaunchedEffect(selectedType, currentCategoryGroups) {
+    // Set initial category group AND detect if selected category/sub-category was hidden/deleted while in Settings
+    LaunchedEffect(selectedType, currentCategoryGroups, inlineSettingsTab) {
+        if (selectedCategory.isNotBlank() && selectedType != "TRANSFER") {
+            val catStillExists = currentCategoryGroups.keys.any { it.equals(selectedCategory, ignoreCase = true) }
+            if (!catStillExists && (userExplicitlyPickedCategory || hadCategorySelectionBeforeSettings)) {
+                selectedCategory = ""
+                selectedSubcategory = ""
+                hadCategorySelectionBeforeSettings = false
+                deletedOrHiddenNotice = "Your selected category was hidden or deleted. Please pick a new category before saving."
+                activePickerMode = PickerMode.CATEGORIES
+                isSelectionAreaVisible = true
+                showKeypad = false
+            } else if (catStillExists && selectedSubcategory.isNotBlank()) {
+                val matchingKey = currentCategoryGroups.keys.first { it.equals(selectedCategory, ignoreCase = true) }
+                val validSubs = currentCategoryGroups[matchingKey].orEmpty()
+                if (validSubs.none { it.equals(selectedSubcategory, ignoreCase = true) }) {
+                    selectedSubcategory = ""
+                }
+            }
+        }
         if (selectedCategoryGroup.isBlank() || !currentCategoryGroups.containsKey(selectedCategoryGroup)) {
             selectedCategoryGroup = currentCategoryGroups.keys.firstOrNull() ?: ""
+        }
+    }
+
+    // Smart Picker Rankings: Last used + Most used (90 days, max 5, never repeating last used)
+    val activeAccountPickerContext = remember(selectedType, activeTransferAccountTarget) {
+        when {
+            selectedType == "INCOME" -> com.example.domain.AccountPickerContext.INCOME
+            selectedType == "TRANSFER" && activeTransferAccountTarget == "TO" -> com.example.domain.AccountPickerContext.TRANSFER_DESTINATION
+            selectedType == "TRANSFER" -> com.example.domain.AccountPickerContext.TRANSFER_SOURCE
+            else -> com.example.domain.AccountPickerContext.EXPENSE
+        }
+    }
+    val rankedAccounts = remember(accounts, transactions, activeAccountPickerContext, selectedType, activeTransferAccountTarget, selectedAccountId, dataEntryConfig.suggestionHistoryClearedAtMillis) {
+        com.example.domain.PickerRankingEngine.rankAccounts(
+            allowedAccounts = accounts,
+            transactions = transactions,
+            context = activeAccountPickerContext,
+            historyCutoffMillis = dataEntryConfig.suggestionHistoryClearedAtMillis,
+            excludeAccountId = if (selectedType == "TRANSFER" && activeTransferAccountTarget == "TO") selectedAccountId else null
+        )
+    }
+    val activeCatalogCatsForPicker = remember(selectedType, visibleExpenseCats, visibleIncomeCats) {
+        if (selectedType == "INCOME") visibleIncomeCats else visibleExpenseCats
+    }
+    val rankedCategories = remember(activeCatalogCatsForPicker, transactions, selectedType, dataEntryConfig.suggestionHistoryClearedAtMillis) {
+        if (selectedType == "TRANSFER") com.example.domain.RankedPickerSections()
+        else com.example.domain.PickerRankingEngine.rankCategories(
+            allowedCategories = activeCatalogCatsForPicker,
+            transactions = transactions,
+            type = selectedType,
+            historyCutoffMillis = dataEntryConfig.suggestionHistoryClearedAtMillis
+        )
+    }
+    val rankedSubcategories = remember(selectedCategoryGroup, activeCatalogCatsForPicker, transactions, selectedType, dataEntryConfig.suggestionHistoryClearedAtMillis) {
+        if (selectedType == "TRANSFER" || selectedCategoryGroup.isBlank()) com.example.domain.RankedPickerSections()
+        else {
+            val parentCat = activeCatalogCatsForPicker.firstOrNull { it.name.equals(selectedCategoryGroup, ignoreCase = true) }
+            com.example.domain.PickerRankingEngine.rankSubcategories(
+                parentCategory = selectedCategoryGroup,
+                allowedSubcategories = parentCat?.subcategories.orEmpty(),
+                transactions = transactions,
+                type = selectedType,
+                historyCutoffMillis = dataEntryConfig.suggestionHistoryClearedAtMillis
+            )
         }
     }
 
@@ -696,18 +769,39 @@ fun ComprehensiveEntryDialog(
             }
         }
 
-        val effectiveAccount = selectedAccount?.id ?: accounts.firstOrNull()?.id
-        val targetDestination = destinationAccount?.id ?: toAccountId
+        val effectiveAccount = selectedAccount?.id
+        val targetDestination = destinationAccount?.id
+
+        if (effectiveAccount == null) {
+            deletedOrHiddenNotice = "Please choose an account before saving."
+            activePickerMode = PickerMode.ACCOUNTS
+            activeTransferAccountTarget = "FROM"
+            isSelectionAreaVisible = true
+            showKeypad = false
+            viewModel.showMessage("Please select an account before saving.")
+            return
+        }
 
         if (selectedType == "TRANSFER") {
-            if (effectiveAccount == null || targetDestination == null || effectiveAccount == targetDestination) {
+            if (targetDestination == null || effectiveAccount == targetDestination) {
+                deletedOrHiddenNotice = "Please select two different accounts for the transfer."
+                activePickerMode = PickerMode.ACCOUNTS
+                activeTransferAccountTarget = "TO"
+                isSelectionAreaVisible = true
+                showKeypad = false
                 viewModel.showMessage("Please select two different accounts for the transfer.")
                 return
             }
+        } else if (selectedCategory.isBlank() && deletedOrHiddenNotice != null) {
+            activePickerMode = PickerMode.CATEGORIES
+            isSelectionAreaVisible = true
+            showKeypad = false
+            viewModel.showMessage("Please select a category before saving.")
+            return
         }
 
         val resolvedCategory = selectedCategory.ifBlank {
-            if (selectedType == "INCOME") "Primary Salary" else "Food & Beverages"
+            if (selectedType == "INCOME") "Primary Income" else "Food & Beverages"
         }
 
         isSaving = true
@@ -872,7 +966,8 @@ fun ComprehensiveEntryDialog(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // ================= INTERACTIVE SEGMENT STEPPER =================
-                // Accounts -> Categories -> Amount -> Notes
+                // Accounts -> Categories -> Amount (-> Note ONLY if Note section is visible in Settings)
+                val showNoteStep = dataEntryConfig.isFieldVisible(OptionalEntryField.NOTE)
                 val currentStepIndex = remember(activePickerMode, showKeypad, isSelectionAreaVisible, selectedType) {
                     when {
                         showKeypad -> 2
@@ -890,19 +985,18 @@ fun ComprehensiveEntryDialog(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val segmentsList = if (selectedType == "TRANSFER") {
-                        listOf(
-                            Triple("Accounts", 0, selectedAccount != null && destinationAccount != null),
-                            Triple("Amount", 2, parsedAmount > 0),
-                            Triple("Note", 3, notes.isNotBlank())
-                        )
-                    } else {
-                        listOf(
-                            Triple("Accounts", 0, selectedAccount != null),
-                            Triple("Categories", 1, selectedCategory.isNotBlank() || selectedSubcategory.isNotBlank()),
-                            Triple("Amount", 2, parsedAmount > 0),
-                            Triple("Note", 3, notes.isNotBlank())
-                        )
+                    val segmentsList = buildList {
+                        if (selectedType == "TRANSFER") {
+                            add(Triple("Accounts", 0, selectedAccount != null && destinationAccount != null))
+                            add(Triple("Amount", 2, parsedAmount > 0))
+                        } else {
+                            add(Triple("Accounts", 0, selectedAccount != null))
+                            add(Triple("Categories", 1, selectedCategory.isNotBlank() || selectedSubcategory.isNotBlank()))
+                            add(Triple("Amount", 2, parsedAmount > 0))
+                        }
+                        if (showNoteStep) {
+                            add(Triple("Note", 3, notes.isNotBlank()))
+                        }
                     }
 
                     segmentsList.forEachIndexed { index, (label, stepId, isCompleted) ->
@@ -999,6 +1093,33 @@ fun ComprehensiveEntryDialog(
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
+
+                // Notice banner if a selected item was hidden or deleted while editing in Settings
+                AnimatedVisibility(visible = deletedOrHiddenNotice != null) {
+                    Surface(
+                        color = Color(0xFF451A03),
+                        border = BorderStroke(1.dp, WarningAmber),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag("entry_deleted_hidden_notice")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.WarningAmber, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = deletedOrHiddenNotice.orEmpty(),
+                                color = Color(0xFFFEF3C7),
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
 
                 // ================= FORM FIELDS =================
                 Column(
@@ -1878,8 +1999,12 @@ fun ComprehensiveEntryDialog(
                         },
                         onDone = {
                             showKeypad = false
-                            activePickerMode = PickerMode.NOTES
-                            isSelectionAreaVisible = true
+                            if (dataEntryConfig.isFieldVisible(OptionalEntryField.NOTE)) {
+                                activePickerMode = PickerMode.NOTES
+                                isSelectionAreaVisible = true
+                            } else {
+                                isSelectionAreaVisible = false
+                            }
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1911,10 +2036,11 @@ fun ComprehensiveEntryDialog(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .clickable {
-                                        // Cycle through Accounts -> Categories -> Notes -> Accounts
+                                        // Cycle through Accounts -> Categories (-> Notes only if enabled in Settings)
+                                        val noteEnabled = dataEntryConfig.isFieldVisible(OptionalEntryField.NOTE)
                                         activePickerMode = when (activePickerMode) {
                                             PickerMode.ACCOUNTS -> PickerMode.CATEGORIES
-                                            PickerMode.CATEGORIES -> PickerMode.NOTES
+                                            PickerMode.CATEGORIES -> if (noteEnabled) PickerMode.NOTES else PickerMode.ACCOUNTS
                                             PickerMode.NOTES -> PickerMode.ACCOUNTS
                                         }
                                     }
@@ -1938,19 +2064,38 @@ fun ComprehensiveEntryDialog(
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                IconButton(
-                                    onClick = {
-                                        onDismiss()
-                                        onOpenSettings?.invoke(if (activePickerMode == PickerMode.ACCOUNTS) "accounts" else "categories")
-                                    },
-                                    modifier = Modifier.size(24.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = "Edit in Settings",
-                                        tint = Color(0xFF94A3B8),
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                // Pencil shortcut: opens Settings -> Accounts & Categories on the matching tab
+                                // while preserving the entire unsaved entry draft underneath!
+                                if (activePickerMode == PickerMode.ACCOUNTS || activePickerMode == PickerMode.CATEGORIES) {
+                                    IconButton(
+                                        onClick = {
+                                            hadAccountSelectionBeforeSettings = selectedAccountId != null
+                                            hadToAccountSelectionBeforeSettings = toAccountId != null
+                                            hadCategorySelectionBeforeSettings = selectedCategory.isNotBlank()
+                                            inlineSettingsTab = when {
+                                                activePickerMode == PickerMode.ACCOUNTS -> 0
+                                                selectedType == "INCOME" -> 2
+                                                else -> 1
+                                            }
+                                            onOpenSettings?.invoke(
+                                                when (inlineSettingsTab) {
+                                                    0 -> "accounts"
+                                                    2 -> "income"
+                                                    else -> "expense"
+                                                }
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .testTag("picker_pencil_settings_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit in Settings",
+                                            tint = Color(0xFF93C5FD),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                                 // Highlighted "X" Button from Image 1: minimizes the selection area beneath!
                                 IconButton(
@@ -1968,6 +2113,201 @@ fun ComprehensiveEntryDialog(
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
+                            }
+                        }
+
+                        // Smart Quick Sections: Last used first, then Most used (90 days, max 5, never repeating last used)
+                        val showQuickPickerBar = dataEntryConfig.suggestionsEnabled &&
+                            dataEntryConfig.showPickerQuickSuggestions &&
+                            (activePickerMode == PickerMode.ACCOUNTS || (activePickerMode == PickerMode.CATEGORIES && selectedType != "TRANSFER"))
+                        if (showQuickPickerBar) {
+                            when (activePickerMode) {
+                                PickerMode.ACCOUNTS -> {
+                                    if (rankedAccounts.lastUsed != null || rankedAccounts.mostUsed.isNotEmpty()) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(Color(0xFF19202C))
+                                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                .testTag("picker_accounts_quick_sections"),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                rankedAccounts.lastUsed?.let { lu ->
+                                                    Surface(
+                                                        shape = RoundedCornerShape(14.dp),
+                                                        color = Color(0xFF1E3A8A),
+                                                        border = BorderStroke(1.dp, Color(0xFF60A5FA)),
+                                                        modifier = Modifier
+                                                            .clickable {
+                                                                deletedOrHiddenNotice = null
+                                                                if (selectedType == "TRANSFER" && activeTransferAccountTarget == "TO") {
+                                                                    toAccountId = lu.id
+                                                                    userExplicitlyPickedToAccount = true
+                                                                    showKeypad = true
+                                                                    isSelectionAreaVisible = false
+                                                                } else {
+                                                                    selectedAccountId = lu.id
+                                                                    userExplicitlyPickedAccount = true
+                                                                    if (selectedType == "TRANSFER") {
+                                                                        activeTransferAccountTarget = "TO"
+                                                                    } else {
+                                                                        activePickerMode = PickerMode.CATEGORIES
+                                                                    }
+                                                                }
+                                                            }
+                                                            .testTag("picker_last_used_account_${lu.id}")
+                                                    ) {
+                                                        Text(
+                                                            text = "Last used: ${lu.name}",
+                                                            color = PureWhite,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                        )
+                                                    }
+                                                }
+                                                if (rankedAccounts.mostUsed.isNotEmpty()) {
+                                                    Text(
+                                                        text = "Most used:",
+                                                        color = Color(0xFF94A3B8),
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    rankedAccounts.mostUsed.forEach { mu ->
+                                                        Surface(
+                                                            shape = RoundedCornerShape(14.dp),
+                                                            color = Color(0xFF252C3B),
+                                                            border = BorderStroke(1.dp, Color(0xFF334155)),
+                                                            modifier = Modifier
+                                                                .clickable {
+                                                                    deletedOrHiddenNotice = null
+                                                                    if (selectedType == "TRANSFER" && activeTransferAccountTarget == "TO") {
+                                                                        toAccountId = mu.id
+                                                                        userExplicitlyPickedToAccount = true
+                                                                        showKeypad = true
+                                                                        isSelectionAreaVisible = false
+                                                                    } else {
+                                                                        selectedAccountId = mu.id
+                                                                        userExplicitlyPickedAccount = true
+                                                                        if (selectedType == "TRANSFER") {
+                                                                            activeTransferAccountTarget = "TO"
+                                                                        } else {
+                                                                            activePickerMode = PickerMode.CATEGORIES
+                                                                        }
+                                                                    }
+                                                                }
+                                                                .testTag("picker_most_used_account_${mu.id}")
+                                                        ) {
+                                                            Text(
+                                                                text = mu.name,
+                                                                color = Color(0xFFE2E8F0),
+                                                                fontSize = 11.sp,
+                                                                maxLines = 1,
+                                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        HorizontalDivider(color = Color(0xFF2D3748), thickness = 0.8.dp)
+                                    }
+                                }
+                                PickerMode.CATEGORIES -> {
+                                    if (rankedCategories.lastUsed != null || rankedCategories.mostUsed.isNotEmpty()) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(Color(0xFF19202C))
+                                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                .testTag("picker_categories_quick_sections"),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                rankedCategories.lastUsed?.let { lu ->
+                                                    Surface(
+                                                        shape = RoundedCornerShape(14.dp),
+                                                        color = Color(0xFF1E3A8A),
+                                                        border = BorderStroke(1.dp, Color(0xFF60A5FA)),
+                                                        modifier = Modifier
+                                                            .clickable {
+                                                                deletedOrHiddenNotice = null
+                                                                selectedCategoryGroup = lu.name
+                                                                selectedCategory = lu.name
+                                                                userExplicitlyPickedCategory = true
+                                                                if (lu.subcategories.isEmpty()) {
+                                                                    selectedSubcategory = ""
+                                                                    showKeypad = true
+                                                                    isSelectionAreaVisible = false
+                                                                }
+                                                            }
+                                                            .testTag("picker_last_used_category")
+                                                    ) {
+                                                        Text(
+                                                            text = "Last used: ${lu.name}",
+                                                            color = PureWhite,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                        )
+                                                    }
+                                                }
+                                                if (rankedCategories.mostUsed.isNotEmpty()) {
+                                                    Text(
+                                                        text = "Most used:",
+                                                        color = Color(0xFF94A3B8),
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    rankedCategories.mostUsed.forEach { mu ->
+                                                        Surface(
+                                                            shape = RoundedCornerShape(14.dp),
+                                                            color = Color(0xFF252C3B),
+                                                            border = BorderStroke(1.dp, Color(0xFF334155)),
+                                                            modifier = Modifier
+                                                                .clickable {
+                                                                    deletedOrHiddenNotice = null
+                                                                    selectedCategoryGroup = mu.name
+                                                                    selectedCategory = mu.name
+                                                                    userExplicitlyPickedCategory = true
+                                                                    if (mu.subcategories.isEmpty()) {
+                                                                        selectedSubcategory = ""
+                                                                        showKeypad = true
+                                                                        isSelectionAreaVisible = false
+                                                                    }
+                                                                }
+                                                        ) {
+                                                            Text(
+                                                                text = mu.name,
+                                                                color = Color(0xFFE2E8F0),
+                                                                fontSize = 11.sp,
+                                                                maxLines = 1,
+                                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        HorizontalDivider(color = Color(0xFF2D3748), thickness = 0.8.dp)
+                                    }
+                                }
+                                else -> {}
                             }
                         }
 
@@ -2158,17 +2498,21 @@ fun ComprehensiveEntryDialog(
                                                         .fillMaxWidth()
                                                         .background(if (isAccSelected) Color(0xFF1E3A8A).copy(alpha = 0.4f) else Color.Transparent)
                                                         .clickable {
+                                                            deletedOrHiddenNotice = null
                                                             if (selectedType == "TRANSFER") {
                                                                 if (activeTransferAccountTarget == "FROM") {
                                                                     selectedAccountId = acc.id
+                                                                    userExplicitlyPickedAccount = true
                                                                     activeTransferAccountTarget = "TO"
                                                                 } else {
                                                                     toAccountId = acc.id
+                                                                    userExplicitlyPickedToAccount = true
                                                                     showKeypad = true
                                                                     isSelectionAreaVisible = false
                                                                 }
                                                             } else {
                                                                 selectedAccountId = acc.id
+                                                                userExplicitlyPickedAccount = true
                                                                 activePickerMode = PickerMode.CATEGORIES
                                                                 isSelectionAreaVisible = true
                                                                 showKeypad = false
@@ -2205,6 +2549,68 @@ fun ComprehensiveEntryDialog(
                                     }
                                     PickerMode.CATEGORIES -> {
                                         val subcategories = currentCategoryGroups[selectedCategoryGroup] ?: emptyList()
+                                        if (dataEntryConfig.suggestionsEnabled && dataEntryConfig.showPickerQuickSuggestions &&
+                                            (rankedSubcategories.lastUsed != null || rankedSubcategories.mostUsed.isNotEmpty())
+                                        ) {
+                                            item(key = "subcat_quick_ranks") {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .background(Color(0xFF19202C))
+                                                        .horizontalScroll(rememberScrollState())
+                                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    rankedSubcategories.lastUsed?.let { luSub ->
+                                                        Surface(
+                                                            shape = RoundedCornerShape(12.dp),
+                                                            color = Color(0xFF1E3A8A),
+                                                            border = BorderStroke(1.dp, Color(0xFF60A5FA)),
+                                                            modifier = Modifier.clickable {
+                                                                deletedOrHiddenNotice = null
+                                                                selectedCategory = selectedCategoryGroup
+                                                                userExplicitlyPickedCategory = true
+                                                                selectedSubcategory = luSub.name
+                                                                showKeypad = true
+                                                                isSelectionAreaVisible = false
+                                                            }
+                                                        ) {
+                                                            Text(
+                                                                text = "Last: ${luSub.name}",
+                                                                color = PureWhite,
+                                                                fontSize = 10.5.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                    rankedSubcategories.mostUsed.forEach { muSub ->
+                                                        Surface(
+                                                            shape = RoundedCornerShape(12.dp),
+                                                            color = Color(0xFF252C3B),
+                                                            border = BorderStroke(1.dp, Color(0xFF334155)),
+                                                            modifier = Modifier.clickable {
+                                                                deletedOrHiddenNotice = null
+                                                                selectedCategory = selectedCategoryGroup
+                                                                userExplicitlyPickedCategory = true
+                                                                selectedSubcategory = muSub.name
+                                                                showKeypad = true
+                                                                isSelectionAreaVisible = false
+                                                            }
+                                                        ) {
+                                                            Text(
+                                                                text = muSub.name,
+                                                                color = Color(0xFFE2E8F0),
+                                                                fontSize = 10.5.sp,
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                HorizontalDivider(color = Color(0xFF242C3C), thickness = 0.5.dp)
+                                            }
+                                        }
                                         if (subcategories.isEmpty()) {
                                             item {
                                                 Box(
@@ -3050,6 +3456,54 @@ fun ComprehensiveEntryDialog(
             onDismiss = { showCustomizeDescriptionWordsDialog = false },
             onWordUpdated = { wordCustomizationRefreshTrigger++ }
         )
+    }
+
+    // ================= INLINE ACCOUNTS & CATEGORIES SETTINGS OVERLAY (PENCIL SHORTCUT) =================
+    // Preserves the entire unsaved entry draft while the user adds/renames/hides/sorts items!
+    inlineSettingsTab?.let { targetTab ->
+        Dialog(
+            onDismissRequest = { inlineSettingsTab = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("inline_accounts_categories_settings_overlay"),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .navigationBarsPadding()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = { inlineSettingsTab = null },
+                            modifier = Modifier.testTag("inline_settings_back_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Return to entry")
+                        }
+                        Text(
+                            text = "Accounts & Categories",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    com.example.ui.screens.settings.AccountsCategoriesScreen(
+                        viewModel = viewModel,
+                        initialTab = targetTab,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
     }
 
     // ================= DISCARD UNSAVED GROUP ROWS WARNING =================

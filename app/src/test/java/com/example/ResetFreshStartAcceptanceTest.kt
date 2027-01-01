@@ -18,6 +18,7 @@ import com.example.domain.importer.ImportFormat
 import com.example.domain.importer.ImportMappingProfile
 import com.example.domain.importer.ImportPreferencesStore
 import com.example.domain.reset.*
+import com.example.domain.starter.StarterCatalog
 import com.example.domain.storage.ReceiptStorageManager
 import com.example.ui.screens.settings.SettingsSection
 import kotlinx.coroutines.runBlocking
@@ -101,12 +102,13 @@ class ResetFreshStartAcceptanceTest {
     fun ac7_9_13_selectiveTransactionResetRecalculatesBalancesAndPreservesOtherDepartments() = runBlocking {
         val accId = db.accountDao().insertAccount(
             AccountEntity(
-                name = "CRDB Main Checking",
-                type = "CHECKING",
+                name = "CRDB",
+                type = "BANK",
                 group = "Banks",
                 currency = "TZS",
                 initialBalance = 500_000.0,
-                currentBalance = 420_000.0
+                currentBalance = 420_000.0,
+                sourceId = StarterCatalog.ID_ACC_CRDB
             )
         )
 
@@ -433,7 +435,7 @@ class ResetFreshStartAcceptanceTest {
         assertTrue(advisoryStore.loadSettings().rememberedPreferences.isEmpty())
         assertTrue(smsPrefs.loadConfig().merchantMemory.isEmpty())
 
-        // Default accounts restored cleanly (exactly 5, zero duplicates, all at 0.0 balance)
+        // Default accounts restored cleanly (all 13 Tanzanian starter defaults, zero duplicates, all at 0.0 balance)
         val finalAccounts = db.accountDao().getAllAccountsList()
         assertEquals(DefaultWorkspaceCatalog.defaultAccountSpecs.size, finalAccounts.size)
         assertTrue(finalAccounts.all { DefaultWorkspaceCatalog.isDefaultAccount(it) })
@@ -448,7 +450,7 @@ class ResetFreshStartAcceptanceTest {
         assertEquals(AppLanguage.SWAHILI, LanguageService.currentLanguage.value)
 
         // Post-reset normal app operation works seamlessly!
-        val cashAccount = finalAccounts.first { it.name == "Physical Cash Wallet" }
+        val cashAccount = finalAccounts.first { it.sourceId == StarterCatalog.ID_ACC_CASH }
         val newEntry = repo.recordTransactionWithFeeAtomically(
             TransactionEntity(
                 title = "Fresh Start Income",
