@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -30,33 +29,33 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.local.AccountEntity
-import com.example.data.local.GoalEntity
+import com.example.R
 import com.example.data.local.GoalSubTaskEntity
 import com.example.data.local.GoalTrendEntity
 import com.example.domain.CurrencyService
 import com.example.domain.DateCountdownUtil
+import com.example.domain.LanguageService
 import com.example.ui.FinanceViewModel
 import com.example.ui.components.CelebrationOverlay
 import com.example.ui.components.ChangeGoalDeadlineDialog
 import com.example.ui.theme.*
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,7 +79,9 @@ fun GoalTrackerScreen(
     val goal = allGoals.find { it.id == goalId }
     val accounts by viewModel.accounts.collectAsState()
     val baseCurrency by viewModel.baseCurrency.collectAsState()
+    val currentLanguage by viewModel.currentLanguage.collectAsState()
     val currencySymbol = CurrencyService.getSymbol(baseCurrency)
+    val context = LocalContext.current
 
     val subtasksFlow = remember(goalId) { viewModel.getSubTasksForGoal(goalId) }
     val trendsFlow = remember(goalId) { viewModel.getTrendsForGoal(goalId) }
@@ -108,7 +109,7 @@ fun GoalTrackerScreen(
         // Goal was deleted or invalid
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Goal not found or was removed", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.tracker_not_found), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.height(12.dp))
                 Button(
                     onClick = onBack,
@@ -117,7 +118,7 @@ fun GoalTrackerScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Return to Goals")
+                    Text(stringResource(R.string.tracker_return_goals))
                 }
             }
         }
@@ -133,12 +134,28 @@ fun GoalTrackerScreen(
     )
     val remaining = (goal.targetAmount - goal.currentAmount).coerceAtLeast(0.0)
 
-    val dateFormat = remember { SimpleDateFormat("MMMM d, yyyy", Locale.US) }
-    val timeFormat = remember { SimpleDateFormat("MMM d, yyyy • h:mm a", Locale.US) }
-
     val now = System.currentTimeMillis()
     val daysSinceEstablished = TimeUnit.MILLISECONDS.toDays(now - goal.createdAtMillis).coerceAtLeast(0)
     val daysRemaining = TimeUnit.MILLISECONDS.toDays(goal.targetDateMillis - now)
+    val targetDaysLeft = DateCountdownUtil.calculateDaysRemaining(goal.targetDateMillis)
+    val targetCountdownText = when {
+        targetDaysLeft == null -> stringResource(R.string.next_exp_not_set)
+        targetDaysLeft > 1 -> stringResource(R.string.next_exp_days_remaining_full, targetDaysLeft)
+        targetDaysLeft == 1 -> stringResource(R.string.next_exp_tomorrow_full)
+        targetDaysLeft == 0 -> stringResource(R.string.goal_card_due_today)
+        else -> stringResource(R.string.next_exp_overdue_days, abs(targetDaysLeft))
+    }
+    val localizedGoalType = when (goal.type.uppercase(Locale.US)) {
+        "SAVINGS" -> stringResource(R.string.entry_group_savings)
+        "INVESTMENT" -> stringResource(R.string.entry_group_investments)
+        "LIFE_GOAL" -> stringResource(R.string.nav_milestones)
+        else -> goal.type.replace('_', ' ')
+    }
+    val localizedGoalPeriod = when (goal.period.uppercase(Locale.US)) {
+        "MONTHLY" -> stringResource(R.string.label_monthly)
+        "YEARLY" -> stringResource(R.string.label_year)
+        else -> goal.period.replace('_', ' ')
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
     Scaffold(
@@ -150,7 +167,7 @@ fun GoalTrackerScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Goal Tracker",
+                            text = stringResource(R.string.tracker_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -171,7 +188,7 @@ fun GoalTrackerScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back to Milestones",
+                            contentDescription = stringResource(R.string.tracker_back_cd),
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -184,7 +201,7 @@ fun GoalTrackerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Sync,
-                                contentDescription = "Sync with linked account balance",
+                                contentDescription = stringResource(R.string.tracker_sync_cd),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -195,20 +212,27 @@ fun GoalTrackerScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,
-                            contentDescription = "Edit Goal",
+                            contentDescription = stringResource(R.string.tracker_edit_cd),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Box {
                         IconButton(onClick = { showMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "More Options", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.goal_card_more_cd), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         DropdownMenu(
                             expanded = showMenu,
                             onDismissRequest = { showMenu = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text(if (goal.isAchieved) "Mark as In Progress" else "Mark as Achieved 🏆") },
+                                text = {
+                                    Text(
+                                        stringResource(
+                                            if (goal.isAchieved) R.string.goal_card_mark_in_progress
+                                            else R.string.goal_card_mark_achieved
+                                        )
+                                    )
+                                },
                                 leadingIcon = { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 onClick = {
                                     showMenu = false
@@ -216,7 +240,7 @@ fun GoalTrackerScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Change Deadline") },
+                                text = { Text(stringResource(R.string.goal_card_change_deadline)) },
                                 leadingIcon = { Icon(Icons.Default.EditCalendar, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 onClick = {
                                     showMenu = false
@@ -225,7 +249,7 @@ fun GoalTrackerScreen(
                             )
                             HorizontalDivider()
                             DropdownMenuItem(
-                                text = { Text("Delete Goal", color = financeColors.expense) },
+                                text = { Text(stringResource(R.string.goal_card_delete), color = financeColors.expense) },
                                 leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = financeColors.expense) },
                                 onClick = {
                                     showMenu = false
@@ -300,10 +324,12 @@ fun GoalTrackerScreen(
                                         text = goal.title,
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${goal.type} • ${goal.period} PLAN",
+                                        text = "${localizedGoalType.uppercase()} • ${localizedGoalPeriod.uppercase()}",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -322,9 +348,9 @@ fun GoalTrackerScreen(
                             ) {
                                 Text(
                                     text = when {
-                                        goal.isAchieved || pct >= 100 -> "ACHIEVED 🏆"
-                                        daysRemaining < 0 -> "OVERDUE ⚠️"
-                                        else -> "ACTIVE"
+                                        goal.isAchieved || pct >= 100 -> stringResource(R.string.tracker_achieved_badge)
+                                        daysRemaining < 0 -> stringResource(R.string.tracker_overdue_badge)
+                                        else -> stringResource(R.string.lang_active_badge)
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -349,7 +375,7 @@ fun GoalTrackerScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "DATE ESTABLISHED",
+                                    text = stringResource(R.string.tracker_date_established),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -357,13 +383,13 @@ fun GoalTrackerScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = dateFormat.format(Date(goal.createdAtMillis)),
+                                    text = LanguageService.formatLocalizedDate(goal.createdAtMillis, "MMMM d, yyyy", currentLanguage),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = if (daysSinceEstablished == 0L) "Established today" else "$daysSinceEstablished days active",
+                                    text = if (daysSinceEstablished == 0L) stringResource(R.string.tracker_established_today) else stringResource(R.string.tracker_days_active, daysSinceEstablished.toInt()),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = financeColors.positive,
                                     fontWeight = FontWeight.Medium
@@ -382,13 +408,13 @@ fun GoalTrackerScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         Icons.Default.EditCalendar,
-                                        contentDescription = "Change Deadline",
+                                        contentDescription = stringResource(R.string.goal_card_change_deadline),
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Spacer(modifier = Modifier.width(3.dp))
                                     Text(
-                                        text = "TARGET DEADLINE",
+                                        text = stringResource(R.string.tracker_target_deadline),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.primary,
@@ -397,15 +423,15 @@ fun GoalTrackerScreen(
                                 }
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = DateCountdownUtil.formatDeadline(goal.targetDateMillis),
+                                    text = LanguageService.formatLocalizedDate(goal.targetDateMillis, "MMM dd, yyyy", currentLanguage),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = DateCountdownUtil.formatCountdownLabel(goal.targetDateMillis),
+                                    text = targetCountdownText,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if ((DateCountdownUtil.calculateDaysRemaining(goal.targetDateMillis) ?: 0) >= 0) MaterialTheme.colorScheme.onSurfaceVariant else financeColors.expense,
+                                    color = if ((targetDaysLeft ?: 0) >= 0) MaterialTheme.colorScheme.onSurfaceVariant else financeColors.expense,
                                     fontWeight = FontWeight.Medium
                                 )
                             }
@@ -460,7 +486,7 @@ fun GoalTrackerScreen(
                                                     shape = RoundedCornerShape(4.dp)
                                                 ) {
                                                     Text(
-                                                        text = "LINKED",
+                                                        text = stringResource(R.string.tracker_linked_badge),
                                                         fontSize = 9.sp,
                                                         fontWeight = FontWeight.ExtraBold,
                                                         color = financeColors.positive,
@@ -469,7 +495,10 @@ fun GoalTrackerScreen(
                                                 }
                                             }
                                             Text(
-                                                text = "Current balance: ${CurrencyService.formatDisplayAmount(linkedAccount.currentBalance, linkedAccount.currency)}",
+                                                text = stringResource(
+                                                    R.string.tracker_current_bal_val,
+                                                    CurrencyService.formatDisplayAmount(linkedAccount.currentBalance, linkedAccount.currency)
+                                                ),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -480,7 +509,7 @@ fun GoalTrackerScreen(
                                         onClick = { showEditGoalDialog = true },
                                         contentPadding = PaddingValues(horizontal = 8.dp)
                                     ) {
-                                        Text("Change", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.tracker_change), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -508,13 +537,13 @@ fun GoalTrackerScreen(
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column {
                                             Text(
-                                                text = "Link Account for Auto-Trends",
+                                                text = stringResource(R.string.tracker_link_auto_title),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                                             )
                                             Text(
-                                                text = "Connect a savings account to auto-record deposit trends",
+                                                text = stringResource(R.string.tracker_link_auto_sub),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -527,7 +556,7 @@ fun GoalTrackerScreen(
                                         modifier = Modifier.height(32.dp),
                                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.secondary)
                                     ) {
-                                        Text("Link Now", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.tracker_link_now), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -536,7 +565,7 @@ fun GoalTrackerScreen(
                         if (goal.notes.isNotBlank()) {
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "Strategy Notes: ${goal.notes}",
+                                text = stringResource(R.string.tracker_strategy_notes_val, goal.notes),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -562,10 +591,13 @@ fun GoalTrackerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Progress Towards Milestone",
+                                text = stringResource(R.string.tracker_progress_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
 
                             Surface(
@@ -618,7 +650,7 @@ fun GoalTrackerScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = "CURRENT ACCUMULATED",
+                                    text = stringResource(R.string.tracker_current_acc_upper),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -634,7 +666,7 @@ fun GoalTrackerScreen(
 
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    text = "TARGET AMOUNT",
+                                    text = stringResource(R.string.tracker_target_amt_upper),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -666,7 +698,14 @@ fun GoalTrackerScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (pct >= 100) "Goal fully achieved! 🏆" else "Remaining to save: $currencySymbol${String.format(Locale.US, "%,.2f", remaining)}",
+                                        text = if (pct >= 100) {
+                                            stringResource(R.string.tracker_fully_achieved)
+                                        } else {
+                                            stringResource(
+                                                R.string.tracker_remaining_save,
+                                                "$currencySymbol${String.format(Locale.US, "%,.2f", remaining)}"
+                                            )
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.Bold,
                                         color = if (pct >= 100) financeColors.positive else MaterialTheme.colorScheme.onSurface
@@ -675,7 +714,10 @@ fun GoalTrackerScreen(
                                         val monthsRemaining = (daysRemaining / 30.0).coerceAtLeast(1.0)
                                         val monthlyTarget = remaining / monthsRemaining
                                         Text(
-                                            text = "Suggested pace: ~$currencySymbol${String.format(Locale.US, "%,.0f", monthlyTarget)}/month to hit target",
+                                            text = stringResource(
+                                                R.string.tracker_suggested_pace,
+                                                "$currencySymbol${String.format(Locale.US, "%,.0f", monthlyTarget)}"
+                                            ),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -714,7 +756,7 @@ fun GoalTrackerScreen(
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Add Funds", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.goal_card_add_funds), fontWeight = FontWeight.Bold)
                             }
 
                             OutlinedButton(
@@ -729,7 +771,7 @@ fun GoalTrackerScreen(
                             ) {
                                 Icon(Icons.Default.Remove, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Withdraw", fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.tracker_withdraw), fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -755,10 +797,13 @@ fun GoalTrackerScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "Sub-Tasks & Milestones",
+                                        text = stringResource(R.string.tracker_subtasks_title),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     if (subtasks.isNotEmpty()) {
                                         val completedCount = subtasks.count { it.isCompleted }
@@ -768,7 +813,7 @@ fun GoalTrackerScreen(
                                             shape = RoundedCornerShape(6.dp)
                                         ) {
                                             Text(
-                                                text = "$completedCount/${subtasks.size} DONE",
+                                                text = stringResource(R.string.tracker_subtasks_done, completedCount, subtasks.size),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -779,7 +824,7 @@ fun GoalTrackerScreen(
                                     }
                                 }
                                 Text(
-                                    text = "Break down this goal into actionable mini-tasks",
+                                    text = stringResource(R.string.tracker_subtasks_sub),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -796,7 +841,7 @@ fun GoalTrackerScreen(
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Add Task", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.tracker_add_task), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -823,14 +868,14 @@ fun GoalTrackerScreen(
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Text(
-                                        text = "No sub-tasks added yet",
+                                        text = stringResource(R.string.tracker_no_subtasks),
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         style = MaterialTheme.typography.bodyMedium
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Add steps like 'Open account', 'First 50k deposit', or 'Monthly review'",
+                                        text = stringResource(R.string.tracker_no_subtasks_sub),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         style = MaterialTheme.typography.bodySmall,
                                         fontSize = 12.sp
@@ -877,7 +922,10 @@ fun GoalTrackerScreen(
                                                     )
                                                     if (subtask.targetAmount > 0) {
                                                         Text(
-                                                            text = "Milestone: $currencySymbol${String.format(Locale.US, "%,.2f", subtask.targetAmount)}",
+                                                            text = stringResource(
+                                                                R.string.tracker_milestone_val,
+                                                                "$currencySymbol${String.format(Locale.US, "%,.2f", subtask.targetAmount)}"
+                                                            ),
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = financeColors.positive,
                                                             fontWeight = FontWeight.Medium
@@ -892,7 +940,7 @@ fun GoalTrackerScreen(
                                             ) {
                                                 Icon(
                                                     Icons.Default.DeleteOutline,
-                                                    contentDescription = "Delete Sub-task",
+                                                    contentDescription = stringResource(R.string.tracker_delete_subtask_cd),
                                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.size(18.dp)
                                                 )
@@ -924,13 +972,13 @@ fun GoalTrackerScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Goal Trend & History",
+                                    text = stringResource(R.string.tracker_trend_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Tracks deposits, withdrawals & account movements",
+                                    text = stringResource(R.string.tracker_trend_sub),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -941,7 +989,7 @@ fun GoalTrackerScreen(
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
-                                    text = "${trends.size} EVENTS",
+                                    text = stringResource(R.string.tracker_events_count, trends.size),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -964,7 +1012,7 @@ fun GoalTrackerScreen(
                             )
                         } else {
                             Text(
-                                text = "No trend events recorded yet. Any deposit or withdrawal in the linked account will automatically be logged here.",
+                                text = stringResource(R.string.tracker_no_trends),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1014,11 +1062,11 @@ fun GoalTrackerScreen(
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = timeFormat.format(Date(trend.timestampMillis)),
+                                        text = LanguageService.formatLocalizedDate(trend.timestampMillis, "MMM d, yyyy • h:mm a", currentLanguage),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1033,7 +1081,10 @@ fun GoalTrackerScreen(
                                     color = if (isPositive) financeColors.positive else financeColors.expense
                                 )
                                 Text(
-                                    text = "Bal: $currencySymbol${String.format(Locale.US, "%,.0f", trend.resultingAmount)}",
+                                    text = stringResource(
+                                        R.string.tracker_bal_short,
+                                        "$currencySymbol${String.format(Locale.US, "%,.0f", trend.resultingAmount)}"
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1054,10 +1105,10 @@ fun GoalTrackerScreen(
     if (showDeleteGoalConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteGoalConfirm = false },
-            title = { Text("Delete Goal?", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
+            title = { Text(stringResource(R.string.tracker_delete_goal_title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 Text(
-                    "Are you sure you want to delete '${goal.title}' and all of its sub-tasks and trend history?",
+                    stringResource(R.string.tracker_delete_goal_body, goal.title),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
@@ -1073,12 +1124,12 @@ fun GoalTrackerScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Delete", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_delete), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteGoalConfirm = false }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -1088,10 +1139,10 @@ fun GoalTrackerScreen(
     subtaskToDelete?.let { targetSub ->
         AlertDialog(
             onDismissRequest = { subtaskToDelete = null },
-            title = { Text("Delete Sub-Task?", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
+            title = { Text(stringResource(R.string.tracker_delete_subtask_title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 Text(
-                    "Remove '${targetSub.title}' from this goal's sub-tasks?",
+                    stringResource(R.string.planner_delete_confirm_body, targetSub.title),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
@@ -1106,12 +1157,12 @@ fun GoalTrackerScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Delete", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_delete), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { subtaskToDelete = null }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -1125,20 +1176,20 @@ fun GoalTrackerScreen(
         AlertDialog(
             onDismissRequest = { showAddSubTaskDialog = false },
             title = {
-                Text("Add Sub-Task to Milestone", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(R.string.tracker_add_subtask_title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Define a concrete task or target to accomplish this goal.",
+                        stringResource(R.string.tracker_add_subtask_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = subTaskTitle,
                         onValueChange = { subTaskTitle = it },
-                        label = { Text("Task Description") },
-                        placeholder = { Text("e.g. Save first 50,000 TZS") },
+                        label = { Text(stringResource(R.string.tracker_task_desc_label)) },
+                        placeholder = { Text(stringResource(R.string.tracker_task_desc_hint)) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("subtask_title_input")
@@ -1146,7 +1197,7 @@ fun GoalTrackerScreen(
                     OutlinedTextField(
                         value = milestoneAmountText,
                         onValueChange = { milestoneAmountText = it },
-                        label = { Text("Milestone Amount ($currencySymbol - Optional)") },
+                        label = { Text(stringResource(R.string.tracker_milestone_amt_opt, currencySymbol)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1167,12 +1218,12 @@ fun GoalTrackerScreen(
                     ),
                     modifier = Modifier.testTag("save_subtask_button")
                 ) {
-                    Text("Add Task", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.tracker_add_task), color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showAddSubTaskDialog = false }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -1187,19 +1238,19 @@ fun GoalTrackerScreen(
         AlertDialog(
             onDismissRequest = { showContributeDialog = false },
             title = {
-                Text("Add Funds to Goal", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(R.string.tracker_add_funds_title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Record a contribution towards '${goal.title}'.",
+                        stringResource(R.string.tracker_add_funds_desc, goal.title),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = contributeAmountText,
                         onValueChange = { contributeAmountText = it },
-                        label = { Text("Amount ($currencySymbol)") },
+                        label = { Text(stringResource(R.string.records_amount_currency, currencySymbol)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1208,8 +1259,8 @@ fun GoalTrackerScreen(
                     OutlinedTextField(
                         value = contributeNote,
                         onValueChange = { contributeNote = it },
-                        label = { Text("Note / Description") },
-                        placeholder = { Text("e.g. Monthly salary savings deposit") },
+                        label = { Text(stringResource(R.string.tracker_note_desc_label)) },
+                        placeholder = { Text(stringResource(R.string.tracker_deposit_hint)) },
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -1228,7 +1279,7 @@ fun GoalTrackerScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                "Also credit to linked account (${linkedAccount.name})",
+                                stringResource(R.string.tracker_also_credit, linkedAccount.name),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -1246,12 +1297,18 @@ fun GoalTrackerScreen(
                             viewModel.contributeToGoal(
                                 goal = goal,
                                 amount = amount,
-                                note = contributeNote.ifBlank { "Contribution added" },
+                                note = contributeNote.ifBlank {
+                                    LanguageService.getLocalizedString(context, R.string.tracker_contribution_added)
+                                },
                                 syncWithAccount = syncAccount
                             )
                             if (wasUnderTarget && willReachTarget) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                celebrationMessage = "🏆 100% Milestone Achieved: ${goal.title}!"
+                                celebrationMessage = LanguageService.getLocalizedString(
+                                    context,
+                                    R.string.tracker_achieved_toast,
+                                    goal.title
+                                )
                                 showCelebration = true
                             }
                             showContributeDialog = false
@@ -1263,12 +1320,12 @@ fun GoalTrackerScreen(
                     ),
                     modifier = Modifier.testTag("confirm_contribute_button")
                 ) {
-                    Text("Add Funds", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.goal_card_add_funds), color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showContributeDialog = false }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -1283,19 +1340,19 @@ fun GoalTrackerScreen(
         AlertDialog(
             onDismissRequest = { showWithdrawDialog = false },
             title = {
-                Text("Record Goal Withdrawal", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(R.string.tracker_withdraw_title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Deduct funds if you used part of this savings goal.",
+                        stringResource(R.string.tracker_withdraw_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = withdrawAmountText,
                         onValueChange = { withdrawAmountText = it },
-                        label = { Text("Amount ($currencySymbol)") },
+                        label = { Text(stringResource(R.string.records_amount_currency, currencySymbol)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1304,8 +1361,8 @@ fun GoalTrackerScreen(
                     OutlinedTextField(
                         value = withdrawNote,
                         onValueChange = { withdrawNote = it },
-                        label = { Text("Reason / Note") },
-                        placeholder = { Text("e.g. Emergency home repair") },
+                        label = { Text(stringResource(R.string.tracker_reason_label)) },
+                        placeholder = { Text(stringResource(R.string.tracker_reason_hint)) },
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -1324,7 +1381,7 @@ fun GoalTrackerScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                "Also debit from linked account (${linkedAccount.name})",
+                                "${stringResource(R.string.tracker_withdraw)}: ${linkedAccount.name}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -1340,7 +1397,9 @@ fun GoalTrackerScreen(
                             viewModel.withdrawFromGoal(
                                 goal = goal,
                                 amount = amount,
-                                note = withdrawNote.ifBlank { "Withdrawal" },
+                                note = withdrawNote.ifBlank {
+                                    LanguageService.getLocalizedString(context, R.string.tracker_withdraw)
+                                },
                                 syncWithAccount = syncAccountWithdraw
                             )
                             showWithdrawDialog = false
@@ -1352,12 +1411,12 @@ fun GoalTrackerScreen(
                     ),
                     modifier = Modifier.testTag("confirm_withdraw_button")
                 ) {
-                    Text("Confirm Withdrawal", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.tracker_confirm_withdraw), color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showWithdrawDialog = false }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -1375,10 +1434,19 @@ fun GoalTrackerScreen(
         var selectedAccountId by remember { mutableStateOf(goal.linkedAccountId) }
         var showDatePickerInEdit by remember { mutableStateOf(false) }
 
+        val editDaysLeft = DateCountdownUtil.calculateDaysRemaining(targetDeadlineMillis)
+        val editCountdownText = when {
+            editDaysLeft == null -> stringResource(R.string.next_exp_not_set)
+            editDaysLeft > 1 -> stringResource(R.string.next_exp_days_remaining_full, editDaysLeft)
+            editDaysLeft == 1 -> stringResource(R.string.next_exp_tomorrow_full)
+            editDaysLeft == 0 -> stringResource(R.string.goal_card_due_today)
+            else -> stringResource(R.string.next_exp_overdue_days, abs(editDaysLeft))
+        }
+
         AlertDialog(
             onDismissRequest = { showEditGoalDialog = false },
             title = {
-                Text("Edit Milestone & Account Link", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(R.string.tracker_edit_dialog_title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             },
             text = {
                 LazyColumn(
@@ -1389,7 +1457,7 @@ fun GoalTrackerScreen(
                         OutlinedTextField(
                             value = title,
                             onValueChange = { title = it },
-                            label = { Text("Goal Title") },
+                            label = { Text(stringResource(R.string.tracker_goal_title_label)) },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -1398,7 +1466,7 @@ fun GoalTrackerScreen(
                         OutlinedTextField(
                             value = targetAmountStr,
                             onValueChange = { targetAmountStr = it },
-                            label = { Text("Target Amount ($currencySymbol)") },
+                            label = { Text("${stringResource(R.string.goals_target_amount)} ($currencySymbol)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1408,7 +1476,7 @@ fun GoalTrackerScreen(
                         OutlinedTextField(
                             value = currentAmountStr,
                             onValueChange = { currentAmountStr = it },
-                            label = { Text("Current Accumulated Amount ($currencySymbol)") },
+                            label = { Text("${stringResource(R.string.goals_current_accumulated)} ($currencySymbol)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1432,26 +1500,26 @@ fun GoalTrackerScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column {
-                                    Text("Target Deadline (Tap to change)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(stringResource(R.string.tracker_deadline_tap), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(
-                                        DateCountdownUtil.formatDeadline(targetDeadlineMillis),
+                                        LanguageService.formatLocalizedDate(targetDeadlineMillis, "MMM dd, yyyy", currentLanguage),
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary,
                                         fontSize = 13.sp
                                     )
                                     Text(
-                                        DateCountdownUtil.formatCountdownLabel(targetDeadlineMillis),
+                                        editCountdownText,
                                         fontSize = 10.5.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Icon(Icons.Default.EditCalendar, contentDescription = "Change Deadline", tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Default.EditCalendar, contentDescription = stringResource(R.string.goal_card_change_deadline), tint = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
 
                     item {
-                        Text("Category / Type:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.tracker_cat_type_label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
@@ -1459,10 +1527,16 @@ fun GoalTrackerScreen(
                                 .horizontalScroll(rememberScrollState())
                         ) {
                             listOf("SAVINGS", "INVESTMENT", "LIFE_GOAL").forEach { t ->
+                                val chipLabel = when (t) {
+                                    "SAVINGS" -> stringResource(R.string.entry_group_savings)
+                                    "INVESTMENT" -> stringResource(R.string.entry_group_investments)
+                                    "LIFE_GOAL" -> stringResource(R.string.nav_milestones)
+                                    else -> t.replace("_", " ")
+                                }
                                 FilterChip(
                                     selected = type == t,
                                     onClick = { type = t },
-                                    label = { Text(t.replace("_", " "), fontSize = 11.sp) },
+                                    label = { Text(chipLabel, fontSize = 11.sp) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = ForestGreenPrimary,
                                         selectedLabelColor = PureWhite
@@ -1476,13 +1550,13 @@ fun GoalTrackerScreen(
                     item {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            "Link to Account (e.g. Savings Vault):",
+                            stringResource(R.string.tracker_link_vault_label),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            "Whenever money is deposited or withdrawn in this account, the trend is recorded.",
+                            stringResource(R.string.tracker_link_vault_hint),
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1509,7 +1583,7 @@ fun GoalTrackerScreen(
                                     colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("No linked account (Manual tracking)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                Text(stringResource(R.string.tracker_no_linked_manual), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
                             }
                         }
                     }
@@ -1557,7 +1631,7 @@ fun GoalTrackerScreen(
                         OutlinedTextField(
                             value = notes,
                             onValueChange = { notes = it },
-                            label = { Text("Strategy Notes (Optional)") },
+                            label = { Text(stringResource(R.string.tracker_strategy_opt)) },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -1591,12 +1665,12 @@ fun GoalTrackerScreen(
                     ),
                     modifier = Modifier.testTag("save_edited_goal_button")
                 ) {
-                    Text("Save Changes", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_save_changes), color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showEditGoalDialog = false }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -1657,8 +1731,13 @@ private fun GoalTrendChart(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("ACCUMULATION TREND", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Target: $currencySymbol${String.format(Locale.US, "%,.0f", targetAmount)}", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = chartLineColor)
+                Text(stringResource(R.string.tracker_acc_trend_header), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(R.string.tracker_target_val, "$currencySymbol${String.format(Locale.US, "%,.0f", targetAmount)}"),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = chartLineColor
+                )
             }
 
             Spacer(modifier = Modifier.height(4.dp))

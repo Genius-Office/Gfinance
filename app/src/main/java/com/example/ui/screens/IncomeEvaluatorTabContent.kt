@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -37,9 +38,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.AllocationGroupEntity
 import com.example.domain.AllocationStrategyFramework
 import com.example.domain.AppMode
+import com.example.domain.LanguageService
 import com.example.ui.AllocationGroupWithSubdivisions
 import com.example.ui.FinanceViewModel
 import com.example.ui.IncomeAllocationPlan
@@ -69,6 +72,7 @@ fun IncomeEvaluatorTabContent(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val currentLanguage by viewModel.currentLanguage.collectAsState()
     val financeColors = LocalFinanceColors.current
     val animationsEnabled = LocalAnimationsEnabled.current
 
@@ -110,11 +114,17 @@ fun IncomeEvaluatorTabContent(
                         )
 
                         Column(modifier = Modifier.weight(1f)) {
+                            val headerTitle = stringResource(R.string.home_income_allocation_title)
+                            val titleWords = headerTitle.split(" ")
                             Text(
                                 text = buildAnnotatedString {
-                                    withStyle(SpanStyle(color = Color.White)) { append("Income ") }
-                                    withStyle(SpanStyle(color = Color(0xFF00E599))) { append("Allocation ") }
-                                    withStyle(SpanStyle(color = Color.White)) { append("Evaluator") }
+                                    if (titleWords.size >= 3) {
+                                        withStyle(SpanStyle(color = Color.White)) { append("${titleWords[0]} ") }
+                                        withStyle(SpanStyle(color = Color(0xFF00E599))) { append("${titleWords[1]} ") }
+                                        withStyle(SpanStyle(color = Color.White)) { append(titleWords.drop(2).joinToString(" ")) }
+                                    } else {
+                                        withStyle(SpanStyle(color = Color.White)) { append(headerTitle) }
+                                    }
                                 },
                                 fontSize = 20.sp,
                                 lineHeight = 24.sp,
@@ -124,11 +134,11 @@ fun IncomeEvaluatorTabContent(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Allocate your income wisely",
+                                text = stringResource(R.string.inc_eval_subtitle),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Normal,
                                 color = Color(0xFF8DA4B8),
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -165,16 +175,17 @@ fun IncomeEvaluatorTabContent(
                                     tint = Color(0xFF00E599),
                                     modifier = Modifier.size(14.dp)
                                 )
+                                val trackedAmtStr = "$currencySymbol${String.format(Locale.US, "%,.0f", accumulatedIncome)}"
                                 Text(
                                     text = if (useManualAmountOverride) {
-                                        "Manual Override • Tap for Tracked ($currencySymbol${String.format(Locale.US, "%,.0f", accumulatedIncome)})"
+                                        stringResource(R.string.inc_eval_manual_override, trackedAmtStr)
                                     } else {
-                                        "Using Tracked Income ($currencySymbol${String.format(Locale.US, "%,.0f", accumulatedIncome)})"
+                                        stringResource(R.string.inc_eval_using_tracked, trackedAmtStr)
                                     },
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color.White,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -208,7 +219,7 @@ fun IncomeEvaluatorTabContent(
                             Box(modifier = Modifier.weight(1f)) {
                                 if (manualIncomeInput.isEmpty()) {
                                     Text(
-                                        text = "Enter custom revenue amount",
+                                        text = stringResource(R.string.inc_eval_enter_custom),
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = Color(0xFF64748B)
@@ -253,7 +264,7 @@ fun IncomeEvaluatorTabContent(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
-                                        contentDescription = "Clear",
+                                        contentDescription = stringResource(R.string.action_clear),
                                         tint = Color(0xFF64748B),
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -389,15 +400,19 @@ fun IncomeEvaluatorTabContent(
 
                             Column {
                                 Text(
-                                    text = "Allocation Strategy Framework",
+                                    text = stringResource(R.string.inc_eval_fw_title),
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Your personalized investment allocation plan",
+                                    text = stringResource(R.string.inc_eval_fw_sub),
                                     fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -408,7 +423,7 @@ fun IncomeEvaluatorTabContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Info,
-                                contentDescription = "Framework Tooltip & Info",
+                                contentDescription = stringResource(R.string.inc_eval_fw_info_cd),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -524,7 +539,7 @@ fun IncomeEvaluatorTabContent(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Edit,
-                                        contentDescription = "Edit ${fw.name}",
+                                        contentDescription = "${stringResource(R.string.action_edit)} ${fw.name}",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(19.dp)
                                     )
@@ -537,7 +552,7 @@ fun IncomeEvaluatorTabContent(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.DeleteOutline,
-                                            contentDescription = "Delete ${fw.name}",
+                                            contentDescription = "${stringResource(R.string.action_delete)} ${fw.name}",
                                             tint = financeColors.expense,
                                             modifier = Modifier.size(19.dp)
                                         )
@@ -601,16 +616,16 @@ fun IncomeEvaluatorTabContent(
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Budget Groups Settings",
+                                        text = stringResource(R.string.inc_eval_groups_settings),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 15.sp,
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "${allocationGroups.size} Groups • $totalSubs Subdivisions",
+                                        text = stringResource(R.string.inc_eval_groups_summary, allocationGroups.size, totalSubs),
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -645,7 +660,7 @@ fun IncomeEvaluatorTabContent(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "New Custom",
+                                text = stringResource(R.string.inc_eval_new_custom),
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = PureWhite
@@ -656,14 +671,18 @@ fun IncomeEvaluatorTabContent(
                             onClick = {
                                 val fw = allocationPlan.selectedFramework
                                 val templateText = buildString {
-                                    appendLine("${fw.name} (${fw.formulaString}) Template:")
+                                    appendLine("${fw.name} (${fw.formulaString}):")
                                     fw.segments.forEach { seg ->
                                         appendLine("• ${seg.name}: ${seg.percentage}% (${seg.description})")
                                     }
                                 }
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 clipboard.setPrimaryClip(ClipData.newPlainText("Framework Template", templateText))
-                                Toast.makeText(context, "Framework template copied to clipboard!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    LanguageService.getLocalizedString(context, R.string.inc_eval_template_copied, language = currentLanguage),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             },
                             shape = RoundedCornerShape(22.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -682,7 +701,7 @@ fun IncomeEvaluatorTabContent(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Copy Template",
+                                text = stringResource(R.string.inc_eval_copy_template),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -701,7 +720,7 @@ fun IncomeEvaluatorTabContent(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Reset",
+                                text = stringResource(R.string.action_reset),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -732,7 +751,7 @@ fun IncomeEvaluatorTabContent(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "ARRANGED FINANCIAL PLAN",
+                                text = stringResource(R.string.inc_eval_arranged_plan),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MintAccent,
                                 letterSpacing = 1.sp,
@@ -851,10 +870,10 @@ fun IncomeEvaluatorTabContent(
                                                         )
                                                         Spacer(modifier = Modifier.width(4.dp))
                                                         Text(
-                                                            text = "${sub.name} (${sub.percentageOfGroup.toInt()}% of group)",
+                                                            text = stringResource(R.string.inc_eval_pct_of_group, sub.name, sub.percentageOfGroup.toInt()),
                                                             style = MaterialTheme.typography.bodySmall,
                                                             color = PureWhite.copy(alpha = 0.9f),
-                                                            maxLines = 1,
+                                                            maxLines = 2,
                                                             overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
@@ -942,13 +961,18 @@ fun IncomeEvaluatorTabContent(
                     // Action: Share arranged financial plan portal
                     Button(
                         onClick = {
+                            val planHeader = LanguageService.getLocalizedString(context, R.string.inc_eval_arranged_plan, language = currentLanguage)
+                            val incomeLbl = LanguageService.getLocalizedString(context, R.string.budget_evaluated_income, language = currentLanguage)
+                            val fwLbl = LanguageService.getLocalizedString(context, R.string.budget_chip_framework, language = currentLanguage)
+                            val descLbl = LanguageService.getLocalizedString(context, R.string.label_description, language = currentLanguage)
+                            val shareTitle = LanguageService.getLocalizedString(context, R.string.inc_eval_share_plan, language = currentLanguage)
                             val planSummary = buildString {
-                                appendLine("GFINANCE - NEW FINANCIAL ALLOCATION PLAN")
+                                appendLine("GFINANCE - $planHeader")
                                 appendLine("--------------------------------------------------")
-                                appendLine("Evaluated Revenue: $currencySymbol${String.format(Locale.US, "%,.2f", allocationPlan.totalIncome)}")
-                                appendLine("Framework: ${allocationPlan.ruleName} (${allocationPlan.selectedFramework.formulaString})")
+                                appendLine("$incomeLbl: $currencySymbol${String.format(Locale.US, "%,.2f", allocationPlan.totalIncome)}")
+                                appendLine("$fwLbl: ${allocationPlan.ruleName} (${allocationPlan.selectedFramework.formulaString})")
                                 if (allocationPlan.selectedFramework.description.isNotBlank()) {
-                                    appendLine("Summary: ${allocationPlan.selectedFramework.description}")
+                                    appendLine("$descLbl: ${allocationPlan.selectedFramework.description}")
                                 }
                                 appendLine()
                                 if (isCustomSettingsGroups) {
@@ -957,7 +981,14 @@ fun IncomeEvaluatorTabContent(
                                         appendLine("• ${grpItem.group.name} (${grpItem.group.targetPercentage.toInt()}%): $currencySymbol${String.format(Locale.US, "%,.2f", grpAmt)}")
                                         grpItem.subdivisions.forEach { s ->
                                             val sAmt = grpAmt * (s.percentageOfGroup / 100.0)
-                                            appendLine("   - ${s.name} (${s.percentageOfGroup.toInt()}% of group): $currencySymbol${String.format(Locale.US, "%,.2f", sAmt)}")
+                                            val subLabel = LanguageService.getLocalizedString(
+                                                context,
+                                                R.string.inc_eval_pct_of_group,
+                                                s.name,
+                                                s.percentageOfGroup.toInt(),
+                                                language = currentLanguage
+                                            )
+                                            appendLine("   - $subLabel: $currencySymbol${String.format(Locale.US, "%,.2f", sAmt)}")
                                         }
                                     }
                                 } else {
@@ -966,22 +997,21 @@ fun IncomeEvaluatorTabContent(
                                         val pctStr = if (seg.percentage % 1.0 == 0.0) "${seg.percentage.toInt()}" else String.format(Locale.US, "%.1f", seg.percentage)
                                         appendLine("${idx + 1}. ${seg.name} ($pctStr%): $currencySymbol${String.format(Locale.US, "%,.2f", segAmt)}")
                                         if (seg.description.isNotBlank()) {
-                                            appendLine("   Description: ${seg.description}")
+                                            appendLine("   $descLbl: ${seg.description}")
                                         }
                                     }
                                 }
                                 appendLine()
-                                appendLine("Organized for long-term compounding growth.")
                                 appendLine("#GRACED")
                             }
 
                             val shareIntent = Intent().apply {
                                 action = Intent.ACTION_SEND
                                 putExtra(Intent.EXTRA_TEXT, planSummary)
-                                putExtra(Intent.EXTRA_TITLE, "My Arranged Financial Plan")
+                                putExtra(Intent.EXTRA_TITLE, shareTitle)
                                 type = "text/plain"
                             }
-                            context.startActivity(Intent.createChooser(shareIntent, "Share Arranged Plan"))
+                            context.startActivity(Intent.createChooser(shareIntent, shareTitle))
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ForestGreenPrimary,
@@ -993,7 +1023,7 @@ fun IncomeEvaluatorTabContent(
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Share Arranged Financial Plan Portal")
+                        Text(stringResource(R.string.inc_eval_share_plan), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
 
                     // Quick Sync to Budget Groups
@@ -1004,7 +1034,12 @@ fun IncomeEvaluatorTabContent(
                                 viewModel.syncFrameworkToAllocationGroups(allocationPlan.selectedFramework)
                                 Toast.makeText(
                                     context,
-                                    "Synced '${allocationPlan.selectedFramework.name}' to Budget Allocation Groups",
+                                    LanguageService.getLocalizedString(
+                                        context,
+                                        R.string.inc_eval_synced_groups,
+                                        allocationPlan.selectedFramework.name,
+                                        language = currentLanguage
+                                    ),
                                     Toast.LENGTH_SHORT
                                 ).show()
                             },
@@ -1013,7 +1048,7 @@ fun IncomeEvaluatorTabContent(
                         ) {
                             Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Sync Strategy into Budget Allocation Groups")
+                            Text(stringResource(R.string.inc_eval_sync_strategy), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

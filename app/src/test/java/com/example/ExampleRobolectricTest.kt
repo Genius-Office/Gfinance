@@ -66,11 +66,11 @@ class ExampleRobolectricTest {
     com.example.domain.LanguageService.setLanguage(context, com.example.domain.AppLanguage.SWAHILI)
     assertEquals(com.example.domain.AppLanguage.SWAHILI, com.example.domain.LanguageService.currentLanguage.value)
 
-    // Verify Swahili translations
+    // Verify Swahili translations (Page 2 Word List)
     val navSettingsSwahili = com.example.domain.LanguageService.getString("nav_settings", com.example.domain.AppLanguage.SWAHILI)
     assertEquals("Mipangilio", navSettingsSwahili)
     val navDashboardSwahili = com.example.domain.LanguageService.getString("nav_dashboard", com.example.domain.AppLanguage.SWAHILI)
-    assertEquals("Dashibodi", navDashboardSwahili)
+    assertEquals("Nyumbani", navDashboardSwahili)
 
     // Reset back to English
     com.example.domain.LanguageService.setLanguage(context, com.example.domain.AppLanguage.ENGLISH)

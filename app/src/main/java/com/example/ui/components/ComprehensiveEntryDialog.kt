@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -43,6 +42,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -53,10 +53,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.data.local.AccountEntity
 import com.example.domain.CategoryRegistry
 import com.example.domain.DataEntryConfig
 import com.example.domain.DescriptionWordService
+import com.example.domain.LanguageService
 import com.example.domain.OptionalEntryField
 import com.example.domain.PastEntryRecord
 import com.example.domain.TransferCategory
@@ -70,9 +72,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
 private enum class PickerMode {
@@ -90,6 +90,7 @@ fun ComprehensiveEntryDialog(
     onOpenSettings: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val currentLanguage by LanguageService.currentLanguage.collectAsState()
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
@@ -225,7 +226,7 @@ fun ComprehensiveEntryDialog(
                         }
                     }
                 } else {
-                    viewModel.showMessage("Could not save receipt image")
+                    viewModel.showMessage(LanguageService.getLocalizedString(context, R.string.entry_err_receipt_save))
                 }
             }
         }
@@ -257,7 +258,6 @@ fun ComprehensiveEntryDialog(
     // Date
     val calendar = remember { Calendar.getInstance() }
     var selectedDateMillis by remember { mutableLongStateOf(calendar.timeInMillis) }
-    val displayDateFormat = remember { SimpleDateFormat("dd/MM/yyyy (EEE)", Locale.US) }
 
     // Account Selection — NEVER key remember on `accounts` (live balance updates would wipe user selection!)
     var selectedAccountId by remember(initialAccountId) { mutableStateOf<Long?>(initialAccountId) }
@@ -273,7 +273,7 @@ fun ComprehensiveEntryDialog(
             // Selected account was deleted or hidden while in Settings -> clear it and prompt for a new choice
             selectedAccountId = null
             hadAccountSelectionBeforeSettings = false
-            deletedOrHiddenNotice = "Your selected account was hidden or deleted. Please pick a new account before saving."
+            deletedOrHiddenNotice = LanguageService.getLocalizedString(context, R.string.entry_err_account_hidden)
             activePickerMode = PickerMode.ACCOUNTS
             activeTransferAccountTarget = "FROM"
             isSelectionAreaVisible = true
@@ -294,7 +294,7 @@ fun ComprehensiveEntryDialog(
             toAccountId = null
             hadToAccountSelectionBeforeSettings = false
             if (selectedType == "TRANSFER") {
-                deletedOrHiddenNotice = "Your selected destination account was hidden or deleted. Please pick a new account."
+                deletedOrHiddenNotice = LanguageService.getLocalizedString(context, R.string.entry_err_dest_account_hidden)
                 activePickerMode = PickerMode.ACCOUNTS
                 activeTransferAccountTarget = "TO"
                 isSelectionAreaVisible = true
@@ -428,7 +428,7 @@ fun ComprehensiveEntryDialog(
                 selectedCategory = ""
                 selectedSubcategory = ""
                 hadCategorySelectionBeforeSettings = false
-                deletedOrHiddenNotice = "Your selected category was hidden or deleted. Please pick a new category before saving."
+                deletedOrHiddenNotice = LanguageService.getLocalizedString(context, R.string.entry_err_category_hidden)
                 activePickerMode = PickerMode.CATEGORIES
                 isSelectionAreaVisible = true
                 showKeypad = false
@@ -681,7 +681,7 @@ fun ComprehensiveEntryDialog(
             return@LaunchedEffect
         }
         if (feeManuallyEdited) {
-            feeStatusMessage = "Manual fee kept"
+            feeStatusMessage = LanguageService.getLocalizedString(context, R.string.entry_manual_fee_kept)
             feeHasNoTariffMatch = false
             return@LaunchedEffect
         }
@@ -709,11 +709,11 @@ fun ComprehensiveEntryDialog(
         )
         if (match != null) {
             transferFeeStr = formatTariffFeeInput(match.totalFee)
-            feeStatusMessage = "Tariff: ${match.schedule.rail.shortTitle}"
+            feeStatusMessage = LanguageService.getLocalizedString(context, R.string.entry_tariff_label, match.schedule.rail.shortTitle)
             feeHasNoTariffMatch = false
         } else {
             transferFeeStr = ""
-            feeStatusMessage = "No matching tariff found"
+            feeStatusMessage = LanguageService.getLocalizedString(context, R.string.entry_no_tariff_found)
             feeHasNoTariffMatch = true
         }
     }
@@ -734,11 +734,11 @@ fun ComprehensiveEntryDialog(
             val (markedRows, validItems) = validateGroupRows(groupRows)
             groupRows = markedRows
             if (validItems == null) {
-                viewModel.showMessage("Please enter a valid amount for each named item.")
+                viewModel.showMessage(LanguageService.getLocalizedString(context, R.string.entry_err_group_item_amount))
                 return
             }
             if (validItems.isEmpty()) {
-                viewModel.showMessage("Add at least one item with a valid amount.")
+                viewModel.showMessage(LanguageService.getLocalizedString(context, R.string.entry_err_group_need_item))
                 return
             }
             val effectiveAccount = selectedAccount?.id ?: accounts.firstOrNull()?.id
@@ -787,8 +787,14 @@ fun ComprehensiveEntryDialog(
                 notes.isNotBlank() -> notes
                 selectedSubcategory.isNotBlank() -> selectedSubcategory
                 selectedCategory.isNotBlank() -> selectedCategory
-                selectedType == "TRANSFER" -> "Account Transfer"
-                else -> "${selectedType.lowercase().replaceFirstChar { it.uppercase() }} Record"
+                selectedType == "TRANSFER" -> LanguageService.getLocalizedString(context, R.string.label_account_transfer)
+                else -> {
+                    val localizedType = LanguageService.getLocalizedString(
+                        context,
+                        if (selectedType == "INCOME") R.string.type_income else R.string.type_expense
+                    )
+                    LanguageService.getLocalizedString(context, R.string.entry_record_title, localizedType)
+                }
             }
         }
 
@@ -796,30 +802,37 @@ fun ComprehensiveEntryDialog(
         val targetDestination = destinationAccount?.id
 
         if (effectiveAccount == null) {
-            deletedOrHiddenNotice = "Please choose an account before saving."
+            val msg = LanguageService.getLocalizedString(context, R.string.entry_err_choose_account)
+            deletedOrHiddenNotice = msg
             activePickerMode = PickerMode.ACCOUNTS
             activeTransferAccountTarget = "FROM"
             isSelectionAreaVisible = true
             showKeypad = false
-            viewModel.showMessage("Please select an account before saving.")
+            viewModel.showMessage(msg)
             return
         }
 
         if (selectedType == "TRANSFER") {
             if (targetDestination == null || effectiveAccount == targetDestination) {
-                deletedOrHiddenNotice = "Please select two different accounts for the transfer."
+                val errRes = if (targetDestination == null) {
+                    R.string.qe_error_select_both_accounts
+                } else {
+                    R.string.qe_error_same_account
+                }
+                val msg = LanguageService.getLocalizedString(context, errRes)
+                deletedOrHiddenNotice = msg
                 activePickerMode = PickerMode.ACCOUNTS
                 activeTransferAccountTarget = "TO"
                 isSelectionAreaVisible = true
                 showKeypad = false
-                viewModel.showMessage("Please select two different accounts for the transfer.")
+                viewModel.showMessage(msg)
                 return
             }
         } else if (selectedCategory.isBlank() && deletedOrHiddenNotice != null) {
             activePickerMode = PickerMode.CATEGORIES
             isSelectionAreaVisible = true
             showKeypad = false
-            viewModel.showMessage("Please select a category before saving.")
+            viewModel.showMessage(LanguageService.getLocalizedString(context, R.string.entry_err_category_hidden))
             return
         }
 
@@ -923,13 +936,17 @@ fun ComprehensiveEntryDialog(
                     IconButton(onClick = { requestCloseDialog() }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.action_back),
                             tint = Color.White
                         )
                     }
 
                     Text(
-                        text = if (selectedType == "INCOME") "Income" else if (selectedType == "EXPENSE") "Expense" else "Transfer",
+                        text = when (selectedType) {
+                            "INCOME" -> stringResource(R.string.type_income)
+                            "EXPENSE" -> stringResource(R.string.type_expense)
+                            else -> stringResource(R.string.type_transfer)
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
@@ -948,8 +965,12 @@ fun ComprehensiveEntryDialog(
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Income", "Expense", "Transfer").forEach { typeName ->
-                        val upper = typeName.uppercase()
+                    listOf("INCOME", "EXPENSE", "TRANSFER").forEach { upper ->
+                        val typeLabel = when (upper) {
+                            "INCOME" -> stringResource(R.string.type_income)
+                            "EXPENSE" -> stringResource(R.string.type_expense)
+                            else -> stringResource(R.string.type_transfer)
+                        }
                         val isSelected = selectedType == upper
                         Surface(
                             modifier = Modifier
@@ -974,12 +995,14 @@ fun ComprehensiveEntryDialog(
                                 color = if (isSelected) Color(0xFF3B82F6) else Color(0xFF333D4F)
                             )
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
                                 Text(
-                                    text = typeName,
+                                    text = typeLabel,
                                     fontSize = 13.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) Color.White else Color(0xFF94A3B8)
+                                    color = if (isSelected) Color.White else Color(0xFF94A3B8),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1008,22 +1031,32 @@ fun ComprehensiveEntryDialog(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val accountsStepLabel = stringResource(R.string.label_accounts)
+                    val categoriesStepLabel = stringResource(R.string.label_categories)
+                    val amountStepLabel = stringResource(R.string.label_amount)
+                    val noteStepLabel = stringResource(R.string.label_note)
                     val segmentsList = buildList {
                         if (selectedType == "TRANSFER") {
-                            add(Triple("Accounts", 0, selectedAccount != null && destinationAccount != null))
-                            add(Triple("Amount", 2, parsedAmount > 0))
+                            add(Triple(accountsStepLabel, 0, selectedAccount != null && destinationAccount != null))
+                            add(Triple(amountStepLabel, 2, parsedAmount > 0))
                         } else {
-                            add(Triple("Accounts", 0, selectedAccount != null))
-                            add(Triple("Categories", 1, selectedCategory.isNotBlank() || selectedSubcategory.isNotBlank()))
-                            add(Triple("Amount", 2, parsedAmount > 0))
+                            add(Triple(accountsStepLabel, 0, selectedAccount != null))
+                            add(Triple(categoriesStepLabel, 1, selectedCategory.isNotBlank() || selectedSubcategory.isNotBlank()))
+                            add(Triple(amountStepLabel, 2, parsedAmount > 0))
                         }
                         if (showNoteStep) {
-                            add(Triple("Note", 3, notes.isNotBlank()))
+                            add(Triple(noteStepLabel, 3, notes.isNotBlank()))
                         }
                     }
 
                     segmentsList.forEachIndexed { index, (label, stepId, isCompleted) ->
                         val isActive = currentStepIndex == stepId
+                        val stepTagKey = when (stepId) {
+                            0 -> "accounts"
+                            1 -> "categories"
+                            2 -> "amount"
+                            else -> "note"
+                        }
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
@@ -1059,7 +1092,7 @@ fun ComprehensiveEntryDialog(
                                         }
                                     }
                                 }
-                                .testTag("segment_step_${label.lowercase()}"),
+                                .testTag("segment_step_$stepTagKey"),
                             shape = RoundedCornerShape(16.dp),
                             color = when {
                                 isActive -> Color(0xFF2563EB)
@@ -1179,13 +1212,13 @@ fun ComprehensiveEntryDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Date",
+                            text = stringResource(R.string.label_date),
                             fontSize = 13.sp,
                             color = Color(0xFF94A3B8),
                             modifier = Modifier.width(80.dp)
                         )
                         Text(
-                            text = displayDateFormat.format(Date(selectedDateMillis)),
+                            text = LanguageService.formatLocalizedDate(selectedDateMillis, "dd/MM/yyyy (EEE)", currentLanguage),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color.White,
@@ -1209,16 +1242,16 @@ fun ComprehensiveEntryDialog(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Repeat,
-                                        contentDescription = "Recurrence / Repeat Options",
+                                        contentDescription = stringResource(R.string.entry_recurrence_options),
                                         tint = if (selectedRecurrenceType != null) Color(0xFF93C5FD) else Color(0xFF94A3B8),
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
                                         text = when (selectedRecurrenceType) {
-                                            "MONTHLY" -> "Monthly"
-                                            "NO_MONTHS" -> "No Months"
-                                            "CUSTOMIZABLE" -> "${customIntervalDays}d"
-                                            else -> "Repeat / Plan"
+                                            "MONTHLY" -> stringResource(R.string.label_monthly)
+                                            "NO_MONTHS" -> stringResource(R.string.entry_no_months)
+                                            "CUSTOMIZABLE" -> stringResource(R.string.home_days_short, customIntervalDays)
+                                            else -> stringResource(R.string.entry_repeat_plan)
                                         },
                                         fontSize = 11.sp,
                                         fontWeight = if (selectedRecurrenceType != null) FontWeight.Bold else FontWeight.Medium,
@@ -1248,13 +1281,13 @@ fun ComprehensiveEntryDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "From",
+                                text = stringResource(R.string.label_from),
                                 fontSize = 13.sp,
                                 color = Color(0xFF94A3B8),
                                 modifier = Modifier.width(80.dp)
                             )
                             Text(
-                                text = selectedAccount?.name ?: "Select Source Account",
+                                text = selectedAccount?.name ?: "${stringResource(R.string.action_select)} ${stringResource(R.string.label_account)}",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (selectedAccount != null) Color.White else Color(0xFF94A3B8),
@@ -1272,7 +1305,7 @@ fun ComprehensiveEntryDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.SwapVert,
-                                    contentDescription = "Swap accounts",
+                                    contentDescription = stringResource(R.string.entry_swap_accounts),
                                     tint = Color.White.copy(alpha = 0.8f),
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -1299,13 +1332,15 @@ fun ComprehensiveEntryDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "To",
+                                text = stringResource(R.string.label_to_account),
                                 fontSize = 13.sp,
                                 color = Color(0xFF94A3B8),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.width(80.dp)
                             )
                             Text(
-                                text = destinationAccount?.name ?: "Select Destination Account",
+                                text = destinationAccount?.name ?: "${stringResource(R.string.action_select)} ${stringResource(R.string.label_to_account)}",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (destinationAccount != null) Color.White else Color(0xFF94A3B8),
@@ -1335,13 +1370,13 @@ fun ComprehensiveEntryDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Account",
+                                text = stringResource(R.string.label_account),
                                 fontSize = 13.sp,
                                 color = Color(0xFF94A3B8),
                                 modifier = Modifier.width(80.dp)
                             )
                             Text(
-                                text = selectedAccount?.name ?: "Select Account",
+                                text = selectedAccount?.name ?: "${stringResource(R.string.action_select)} ${stringResource(R.string.label_account)}",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (selectedAccount != null) Color.White else Color(0xFF94A3B8),
@@ -1370,7 +1405,7 @@ fun ComprehensiveEntryDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Category",
+                                text = stringResource(R.string.label_category),
                                 fontSize = 13.sp,
                                 color = Color(0xFF94A3B8),
                                 modifier = Modifier.width(80.dp)
@@ -1380,7 +1415,7 @@ fun ComprehensiveEntryDialog(
                                     "$selectedCategory • $selectedSubcategory"
                                 selectedCategory.isNotBlank() -> selectedCategory
                                 selectedSubcategory.isNotBlank() -> selectedSubcategory
-                                else -> "Select Category"
+                                else -> stringResource(R.string.split_pick_category)
                             }
                             Text(
                                 text = catDisplay,
@@ -1412,7 +1447,7 @@ fun ComprehensiveEntryDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Amount",
+                            text = stringResource(R.string.label_amount),
                             fontSize = 13.sp,
                             color = Color(0xFF94A3B8),
                             modifier = Modifier.width(80.dp)
@@ -1456,7 +1491,7 @@ fun ComprehensiveEntryDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Layers,
-                                    contentDescription = if (isGroupMode) "Switch to single entry" else "Group Recording",
+                                    contentDescription = if (isGroupMode) stringResource(R.string.entry_switch_single) else stringResource(R.string.entry_group_recording),
                                     tint = if (isGroupMode) Color(0xFF60A5FA) else Color(0xFF94A3B8),
                                     modifier = Modifier.size(22.dp)
                                 )
@@ -1467,11 +1502,10 @@ fun ComprehensiveEntryDialog(
                         ) {
                             Spacer(modifier = Modifier.width(6.dp))
                             val feeChipLabel = when {
-                                transferFeeStr.isNotBlank() && isGroupMode && selectedType == "EXPENSE" -> "Grp Fee: $transferFeeStr"
-                                transferFeeStr.isNotBlank() -> "Fee: $transferFeeStr"
-                                isGroupMode && selectedType == "EXPENSE" -> "Group Fee"
-                                selectedType == "EXPENSE" -> "Fee"
-                                else -> "Fees"
+                                transferFeeStr.isNotBlank() && isGroupMode && selectedType == "EXPENSE" -> stringResource(R.string.entry_group_fee_short, transferFeeStr)
+                                transferFeeStr.isNotBlank() -> stringResource(R.string.label_fee_amount, transferFeeStr)
+                                isGroupMode && selectedType == "EXPENSE" -> stringResource(R.string.entry_group_fee_label)
+                                else -> stringResource(R.string.label_fees)
                             }
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
@@ -1512,8 +1546,8 @@ fun ComprehensiveEntryDialog(
                         ) {
                             Text(
                                 text = when {
-                                    feeHasNoTariffMatch -> "No matching tariff found"
-                                    feeManuallyEdited -> "Manual fee kept (${transferFeeStr.ifBlank { "0" }})"
+                                    feeHasNoTariffMatch -> stringResource(R.string.entry_no_tariff_found)
+                                    feeManuallyEdited -> "${stringResource(R.string.entry_manual_fee_kept)} (${transferFeeStr.ifBlank { "0" }})"
                                     else -> feeStatusMessage.orEmpty()
                                 },
                                 fontSize = 11.sp,
@@ -1535,7 +1569,7 @@ fun ComprehensiveEntryDialog(
                                         .testTag("use_tariff_fee_button")
                                 ) {
                                     Text(
-                                        text = "Use tariff fee",
+                                        text = stringResource(R.string.entry_use_tariff_fee),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color(0xFF60A5FA)
@@ -1565,7 +1599,7 @@ fun ComprehensiveEntryDialog(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "Note",
+                                            text = stringResource(R.string.label_note),
                                             fontSize = 13.sp,
                                             color = Color(0xFF94A3B8),
                                             modifier = Modifier.width(80.dp)
@@ -1599,7 +1633,7 @@ fun ComprehensiveEntryDialog(
                                                 },
                                             decorationBox = { innerTextField ->
                                                 if (notes.isEmpty()) {
-                                                    Text("Note", color = Color(0xFF94A3B8), fontSize = 14.sp)
+                                                    Text(stringResource(R.string.label_note), color = Color(0xFF94A3B8), fontSize = 14.sp)
                                                 }
                                                 innerTextField()
                                             }
@@ -1616,7 +1650,7 @@ fun ComprehensiveEntryDialog(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.History,
-                                                contentDescription = "Recent notes",
+                                                contentDescription = stringResource(R.string.entry_recent_notes),
                                                 tint = Color(0xFF94A3B8),
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -1666,7 +1700,7 @@ fun ComprehensiveEntryDialog(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "Description",
+                                            text = stringResource(R.string.label_description),
                                             fontSize = 13.sp,
                                             color = Color(0xFF94A3B8),
                                             modifier = Modifier.width(80.dp)
@@ -1699,7 +1733,7 @@ fun ComprehensiveEntryDialog(
                                                 },
                                             decorationBox = { innerTextField ->
                                                 if (title.isEmpty()) {
-                                                    Text("Description", color = Color(0xFF94A3B8), fontSize = 14.sp)
+                                                    Text(stringResource(R.string.label_description), color = Color(0xFF94A3B8), fontSize = 14.sp)
                                                 }
                                                 innerTextField()
                                             }
@@ -1720,12 +1754,12 @@ fun ComprehensiveEntryDialog(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Tune,
-                                                    contentDescription = "Saved Phrases",
+                                                    contentDescription = stringResource(R.string.entry_saved_phrases),
                                                     tint = Color(0xFF93C5FD),
                                                     modifier = Modifier.size(12.dp)
                                                 )
                                                 Text(
-                                                    text = "Phrases",
+                                                    text = stringResource(R.string.entry_phrases_short),
                                                     fontSize = 10.5.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = Color(0xFF93C5FD)
@@ -1797,13 +1831,13 @@ fun ComprehensiveEntryDialog(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "Receipt",
+                                            text = stringResource(R.string.label_receipt),
                                             fontSize = 13.sp,
                                             color = Color(0xFF94A3B8),
                                             modifier = Modifier.width(80.dp)
                                         )
                                         Text(
-                                            text = if (attachedReceiptPath != null) "Photo attached (shared for group rows)" else "Attach receipt photo",
+                                            text = if (attachedReceiptPath != null) stringResource(R.string.entry_photo_attached_group) else stringResource(R.string.entry_attach_receipt_photo),
                                             fontSize = 13.sp,
                                             color = if (attachedReceiptPath != null) Color(0xFF93C5FD) else Color(0xFF94A3B8),
                                             maxLines = 1,
@@ -1818,7 +1852,7 @@ fun ComprehensiveEntryDialog(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.PhotoCamera,
-                                                contentDescription = "Attach Receipt",
+                                                contentDescription = stringResource(R.string.entry_attach_receipt),
                                                 tint = if (attachedReceiptPath != null) Color(0xFF60A5FA) else Color(0xFF94A3B8),
                                                 modifier = Modifier.size(20.dp)
                                             )
@@ -1843,7 +1877,7 @@ fun ComprehensiveEntryDialog(
                                                 if (receiptImageBitmap != null) {
                                                     Image(
                                                         bitmap = receiptImageBitmap,
-                                                        contentDescription = "Receipt thumbnail",
+                                                        contentDescription = stringResource(R.string.entry_receipt_thumbnail),
                                                         contentScale = ContentScale.Crop,
                                                         modifier = Modifier
                                                             .size(34.dp)
@@ -1858,7 +1892,7 @@ fun ComprehensiveEntryDialog(
                                                     )
                                                 }
                                                 Text(
-                                                    text = "Receipt photo attached",
+                                                    text = stringResource(R.string.entry_receipt_attached),
                                                     fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.Medium,
                                                     color = Color.White
@@ -1879,7 +1913,7 @@ fun ComprehensiveEntryDialog(
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Default.Close,
-                                                        contentDescription = "Remove Receipt",
+                                                        contentDescription = stringResource(R.string.entry_remove_receipt),
                                                         tint = Color(0xFFF87171),
                                                         modifier = Modifier.size(16.dp)
                                                     )
@@ -1921,9 +1955,11 @@ fun ComprehensiveEntryDialog(
                                 .testTag("entry_save_button")
                         ) {
                             Text(
-                                text = if (isGroupMode) "Save Group" else "Save",
+                                text = if (isGroupMode) stringResource(R.string.entry_save_group) else stringResource(R.string.action_save),
                                 fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
@@ -1943,10 +1979,10 @@ fun ComprehensiveEntryDialog(
                                 .testTag("entry_continue_button")
                         ) {
                             Text(
-                                text = "Save & Add Another",
+                                text = stringResource(R.string.entry_save_add_another),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -2082,9 +2118,13 @@ fun ComprehensiveEntryDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val pickerTitle = when (activePickerMode) {
-                                PickerMode.ACCOUNTS -> "Accounts"
-                                PickerMode.CATEGORIES -> if (selectedType == "EXPENSE") "Expenses" else if (selectedType == "INCOME") "Income" else "Categories"
-                                PickerMode.NOTES -> "Notes"
+                                PickerMode.ACCOUNTS -> stringResource(R.string.label_accounts)
+                                PickerMode.CATEGORIES -> when (selectedType) {
+                                    "EXPENSE" -> stringResource(R.string.type_expenses)
+                                    "INCOME" -> stringResource(R.string.type_income)
+                                    else -> stringResource(R.string.label_categories)
+                                }
+                                PickerMode.NOTES -> stringResource(R.string.label_notes)
                             }
 
                             Row(
@@ -2110,7 +2150,7 @@ fun ComprehensiveEntryDialog(
                                 )
                                 Icon(
                                     imageVector = Icons.Default.SwapHoriz,
-                                    contentDescription = "Switch selection grouping",
+                                    contentDescription = stringResource(R.string.entry_switch_grouping),
                                     tint = Color(0xFF94A3B8),
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -2147,7 +2187,7 @@ fun ComprehensiveEntryDialog(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Edit,
-                                            contentDescription = "Edit in Settings",
+                                            contentDescription = stringResource(R.string.entry_edit_in_settings),
                                             tint = Color(0xFF93C5FD),
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -2164,7 +2204,7 @@ fun ComprehensiveEntryDialog(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
-                                        contentDescription = "Minimize selection area",
+                                        contentDescription = stringResource(R.string.entry_minimize_selection),
                                         tint = Color(0xFF94A3B8),
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -2221,7 +2261,7 @@ fun ComprehensiveEntryDialog(
                                                             .testTag("picker_last_used_account_${lu.id}")
                                                     ) {
                                                         Text(
-                                                            text = "Last used: ${lu.name}",
+                                                            text = stringResource(R.string.entry_last_used, lu.name),
                                                             color = PureWhite,
                                                             fontSize = 11.sp,
                                                             fontWeight = FontWeight.Bold,
@@ -2232,7 +2272,7 @@ fun ComprehensiveEntryDialog(
                                                 }
                                                 if (rankedAccounts.mostUsed.isNotEmpty()) {
                                                     Text(
-                                                        text = "Most used:",
+                                                        text = "${stringResource(R.string.entry_most_used)}:",
                                                         color = Color(0xFF94A3B8),
                                                         fontSize = 10.5.sp,
                                                         fontWeight = FontWeight.SemiBold
@@ -2314,7 +2354,7 @@ fun ComprehensiveEntryDialog(
                                                             .testTag("picker_last_used_category")
                                                     ) {
                                                         Text(
-                                                            text = "Last used: ${lu.name}",
+                                                            text = stringResource(R.string.entry_last_used, lu.name),
                                                             color = PureWhite,
                                                             fontSize = 11.sp,
                                                             fontWeight = FontWeight.Bold,
@@ -2325,7 +2365,7 @@ fun ComprehensiveEntryDialog(
                                                 }
                                                 if (rankedCategories.mostUsed.isNotEmpty()) {
                                                     Text(
-                                                        text = "Most used:",
+                                                        text = "${stringResource(R.string.entry_most_used)}:",
                                                         color = Color(0xFF94A3B8),
                                                         fontSize = 10.5.sp,
                                                         fontWeight = FontWeight.SemiBold
@@ -2463,13 +2503,13 @@ fun ComprehensiveEntryDialog(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Add,
-                                                    contentDescription = "New Category",
+                                                    contentDescription = stringResource(R.string.entry_new_category),
                                                     tint = Color(0xFF60A5FA),
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
-                                                    text = "New Category",
+                                                    text = stringResource(R.string.entry_new_category),
                                                     color = Color(0xFF60A5FA),
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold
@@ -2493,7 +2533,7 @@ fun ComprehensiveEntryDialog(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
-                                                    text = groupName,
+                                                    text = localizedNoteTimeGroup(groupName),
                                                     fontSize = 13.sp,
                                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                                     color = if (isSelected) Color.White else Color(0xFFCBD5E1),
@@ -2536,7 +2576,7 @@ fun ComprehensiveEntryDialog(
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(
-                                                        text = "No accounts in $selectedAccountGroup",
+                                                        text = stringResource(R.string.entry_no_accounts_in_group, selectedAccountGroup),
                                                         fontSize = 12.sp,
                                                         color = Color(0xFF94A3B8)
                                                     )
@@ -2593,7 +2633,7 @@ fun ComprehensiveEntryDialog(
                                                     if (isAccSelected) {
                                                         Icon(
                                                             imageVector = Icons.Default.Check,
-                                                            contentDescription = "Selected",
+                                                            contentDescription = stringResource(R.string.label_selected),
                                                             tint = Color(0xFF60A5FA),
                                                             modifier = Modifier.size(16.dp)
                                                         )
@@ -2633,7 +2673,7 @@ fun ComprehensiveEntryDialog(
                                                             }
                                                         ) {
                                                             Text(
-                                                                text = "Last: ${luSub.name}",
+                                                                text = stringResource(R.string.entry_last_short, luSub.name),
                                                                 color = PureWhite,
                                                                 fontSize = 10.5.sp,
                                                                 fontWeight = FontWeight.Bold,
@@ -2676,7 +2716,7 @@ fun ComprehensiveEntryDialog(
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(
-                                                        text = "No subcategories found",
+                                                        text = stringResource(R.string.entry_no_subcategories),
                                                         fontSize = 12.sp,
                                                         color = Color(0xFF94A3B8)
                                                     )
@@ -2712,7 +2752,7 @@ fun ComprehensiveEntryDialog(
                                                     if (isSubSelected) {
                                                         Icon(
                                                             imageVector = Icons.Default.Check,
-                                                            contentDescription = "Selected",
+                                                            contentDescription = stringResource(R.string.label_selected),
                                                             tint = Color(0xFF60A5FA),
                                                             modifier = Modifier.size(16.dp)
                                                         )
@@ -2731,13 +2771,13 @@ fun ComprehensiveEntryDialog(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.AddCircleOutline,
-                                                    contentDescription = "Add Subcategory",
+                                                    contentDescription = stringResource(R.string.entry_add_subcategory),
                                                     tint = Color(0xFF4ADE80),
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
-                                                    text = "Add Subcategory",
+                                                    text = stringResource(R.string.entry_add_subcategory),
                                                     color = Color(0xFF4ADE80),
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold
@@ -2758,7 +2798,10 @@ fun ComprehensiveEntryDialog(
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(
-                                                        text = "No notes recorded for $selectedNoteTimeGroup",
+                                                        text = stringResource(
+                                                            R.string.entry_no_notes_for_period,
+                                                            localizedNoteTimeGroup(selectedNoteTimeGroup)
+                                                        ),
                                                         fontSize = 12.sp,
                                                         color = Color(0xFF94A3B8)
                                                     )
@@ -2791,7 +2834,7 @@ fun ComprehensiveEntryDialog(
                                                     if (isNoteSelected) {
                                                         Icon(
                                                             imageVector = Icons.Default.Check,
-                                                            contentDescription = "Selected note",
+                                                            contentDescription = stringResource(R.string.entry_selected_note),
                                                             tint = Color(0xFF60A5FA),
                                                             modifier = Modifier.size(16.dp)
                                                         )
@@ -2832,12 +2875,12 @@ fun ComprehensiveEntryDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.UnfoldMore,
-                                    contentDescription = "Expand Selection Area",
+                                    contentDescription = stringResource(R.string.entry_expand_selection),
                                     tint = Color(0xFF60A5FA),
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "Tap Account, Category or Note to Expand Selection Area",
+                                    text = stringResource(R.string.entry_tap_to_expand),
                                     fontSize = 12.sp,
                                     color = Color(0xFFCBD5E1)
                                 )
@@ -2858,7 +2901,7 @@ fun ComprehensiveEntryDialog(
             },
             title = {
                 Text(
-                    "Add Subcategory to $targetCat",
+                    stringResource(R.string.entry_add_sub_dialog_title, targetCat),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -2867,8 +2910,8 @@ fun ComprehensiveEntryDialog(
                 OutlinedTextField(
                     value = newSubcategoryInput,
                     onValueChange = { newSubcategoryInput = it },
-                    label = { Text("Subcategory Name") },
-                    placeholder = { Text("e.g. Snacks & Coffee") },
+                    label = { Text(stringResource(R.string.entry_sub_name_label)) },
+                    placeholder = { Text(stringResource(R.string.entry_sub_name_hint)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("quick_add_subcat_input")
                 )
@@ -2904,7 +2947,7 @@ fun ComprehensiveEntryDialog(
                     ),
                     enabled = newSubcategoryInput.isNotBlank()
                 ) {
-                    Text("Add Subcategory", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.entry_add_subcategory), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -2912,7 +2955,7 @@ fun ComprehensiveEntryDialog(
                     showQuickAddSubcategoryDialog = false
                     newSubcategoryInput = ""
                 }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -2926,8 +2969,13 @@ fun ComprehensiveEntryDialog(
                 newCategorySubsInput = ""
             },
             title = {
+                val localizedSelectedType = when (selectedType) {
+                    "INCOME" -> stringResource(R.string.type_income)
+                    "EXPENSE" -> stringResource(R.string.type_expense)
+                    else -> stringResource(R.string.type_transfer)
+                }
                 Text(
-                    "Add New $selectedType Category",
+                    stringResource(R.string.entry_add_new_cat_title, localizedSelectedType),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -2937,16 +2985,16 @@ fun ComprehensiveEntryDialog(
                     OutlinedTextField(
                         value = newCategoryNameInput,
                         onValueChange = { newCategoryNameInput = it },
-                        label = { Text("Category Name *") },
-                        placeholder = { Text("e.g. Software Subscriptions") },
+                        label = { Text(stringResource(R.string.entry_cat_name_req)) },
+                        placeholder = { Text(stringResource(R.string.entry_cat_name_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("quick_add_cat_name_input")
                     )
                     OutlinedTextField(
                         value = newCategorySubsInput,
                         onValueChange = { newCategorySubsInput = it },
-                        label = { Text("Subcategories (comma-separated)") },
-                        placeholder = { Text("e.g. Cloud, VPN, Hosting") },
+                        label = { Text(stringResource(R.string.entry_subs_comma)) },
+                        placeholder = { Text(stringResource(R.string.ac_subs_placeholder)) },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -2977,7 +3025,7 @@ fun ComprehensiveEntryDialog(
                     ),
                     enabled = newCategoryNameInput.isNotBlank()
                 ) {
-                    Text("Create Category", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.entry_create_cat_btn), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -2986,7 +3034,7 @@ fun ComprehensiveEntryDialog(
                     newCategoryNameInput = ""
                     newCategorySubsInput = ""
                 }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -3019,27 +3067,25 @@ fun ComprehensiveEntryDialog(
             }
         }
         val feeDialogTitle = when {
-            isGroupFeeContext -> "Group Payment Fee"
-            isExpenseFeeContext -> "Payment Fee / Charges"
-            else -> "Transfer Fee / Charges"
+            isGroupFeeContext -> stringResource(R.string.entry_group_payment_fee)
+            isExpenseFeeContext -> stringResource(R.string.entry_payment_fee_charges)
+            else -> stringResource(R.string.entry_transfer_fee_charges)
         }
         val feeDialogDescription = when {
-            isGroupFeeContext -> "Enter one fee charged for the entire group payment ($baseCurrency). Saved once under Transaction Fees / <Account> Fees."
-            isExpenseFeeContext -> "Enter any merchant, bill, or send-money fee charged on this payment ($baseCurrency). Changes here apply to this entry only."
-            else -> "Enter any bank, mobile money, or transaction fee charged on this transfer ($baseCurrency). Changes here apply to this transfer only and do not modify your tariff guide in Settings."
+            isGroupFeeContext -> stringResource(R.string.entry_group_fee_desc, baseCurrency)
+            isExpenseFeeContext -> stringResource(R.string.entry_payment_fee_desc, baseCurrency)
+            else -> stringResource(R.string.entry_transfer_fee_desc, baseCurrency)
         }
-        val paymentTypeRailOptions = remember {
-            listOf(
-                null to "Auto Route",
-                TransferRail.VODACOM_SAME_NETWORK to "Same Net",
-                TransferRail.VODACOM_OTHER_NETWORK to "Other Net",
-                TransferRail.VODACOM_TO_BANK to "To Bank",
-                TransferRail.VODACOM_TO_CASH to "Cash Out",
-                TransferRail.CRDB_TO_CRDB to "CRDB→CRDB",
-                TransferRail.CRDB_TO_OTHER_BANK to "TISS Bank",
-                TransferRail.CRDB_TO_MOBILE to "Bank→Mob"
-            )
-        }
+        val paymentTypeRailOptions = listOf(
+            null to stringResource(R.string.entry_rail_auto),
+            TransferRail.VODACOM_SAME_NETWORK to stringResource(R.string.entry_rail_same_net),
+            TransferRail.VODACOM_OTHER_NETWORK to stringResource(R.string.entry_rail_other_net),
+            TransferRail.VODACOM_TO_BANK to stringResource(R.string.entry_rail_to_bank),
+            TransferRail.VODACOM_TO_CASH to stringResource(R.string.entry_rail_cash_out),
+            TransferRail.CRDB_TO_CRDB to stringResource(R.string.entry_rail_crdb_crdb),
+            TransferRail.CRDB_TO_OTHER_BANK to stringResource(R.string.entry_rail_tiss),
+            TransferRail.CRDB_TO_MOBILE to stringResource(R.string.entry_rail_bank_mob)
+        )
 
         AlertDialog(
             onDismissRequest = { showFeeDialog = false },
@@ -3081,7 +3127,15 @@ fun ComprehensiveEntryDialog(
                                 filtered.substring(0, dotIdx + 1) + filtered.substring(dotIdx + 1).replace(".", "")
                             } else filtered
                         },
-                        label = { Text(if (isGroupFeeContext) "Group Fee ($baseCurrency)" else if (isExpenseFeeContext) "Payment Fee ($baseCurrency)" else "Transfer Fee ($baseCurrency)") },
+                        label = {
+                            Text(
+                                when {
+                                    isGroupFeeContext -> stringResource(R.string.entry_group_fee_input, baseCurrency)
+                                    isExpenseFeeContext -> stringResource(R.string.entry_payment_fee_input, baseCurrency)
+                                    else -> stringResource(R.string.entry_transfer_fee_input, baseCurrency)
+                                }
+                            )
+                        },
                         placeholder = { Text("0", color = Color(0xFF94A3B8)) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -3103,7 +3157,7 @@ fun ComprehensiveEntryDialog(
                     if (tariffFeeSettings.autoFillFees) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = if (isExpenseFeeContext) "Payment Type (for Tariff auto-fill)" else "Transfer Type (for Tariff auto-fill)",
+                                text = if (isExpenseFeeContext) stringResource(R.string.entry_payment_type_tariff) else stringResource(R.string.entry_transfer_type_tariff),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFF93C5FD)
@@ -3153,7 +3207,7 @@ fun ComprehensiveEntryDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Manual fee kept",
+                                    text = stringResource(R.string.entry_manual_fee_kept),
                                     fontSize = 11.sp,
                                     color = Color(0xFFCBD5E1)
                                 )
@@ -3173,12 +3227,12 @@ fun ComprehensiveEntryDialog(
                                     },
                                     modifier = Modifier.testTag("dialog_use_tariff_fee_button")
                                 ) {
-                                    Text("Use tariff fee", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF60A5FA))
+                                    Text(stringResource(R.string.entry_use_tariff_fee), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF60A5FA))
                                 }
                             }
                         } else if (transferAmountForFee > 0.0 && feeHasNoTariffMatch) {
                             Text(
-                                text = "No matching tariff found for this route and amount. Leave blank or type a fee manually.",
+                                text = stringResource(R.string.entry_no_tariff_route),
                                 fontSize = 11.sp,
                                 color = WarningAmber
                             )
@@ -3188,7 +3242,7 @@ fun ComprehensiveEntryDialog(
                     if (transferAmountForFee > 0.0 && allSuggestions.isNotEmpty()) {
                         HorizontalDivider(color = Color(0xFF334155))
                         Text(
-                            text = "Suggested Fees (Vodacom M-Pesa & CRDB)",
+                            text = stringResource(R.string.entry_suggested_fees),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF93C5FD)
@@ -3202,7 +3256,7 @@ fun ComprehensiveEntryDialog(
                             FilterChip(
                                 selected = selectedFeeCategory == null,
                                 onClick = { selectedFeeCategory = null },
-                                label = { Text("Recommended", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(stringResource(R.string.label_recommended), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     containerColor = Color(0xFF131922),
                                     labelColor = Color(0xFFCBD5E1),
@@ -3228,7 +3282,7 @@ fun ComprehensiveEntryDialog(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             displayedSuggestions.forEach { match ->
                                 val feeText = if (match.totalFee == 0.0) {
-                                    "Free"
+                                    stringResource(R.string.label_free)
                                 } else if (match.totalFee % 1.0 == 0.0) {
                                     String.format(Locale.US, "%,.0f", match.totalFee)
                                 } else {
@@ -3292,9 +3346,9 @@ fun ComprehensiveEntryDialog(
                     } else if (transferAmountForFee <= 0.0) {
                         Text(
                             text = if (isExpenseFeeContext) {
-                                "Tip: Enter an amount and choose a payment type to see matching Vodacom M-Pesa & CRDB Bank fees."
+                                stringResource(R.string.entry_tip_payment_tariff)
                             } else {
-                                "Tip: Enter a transfer amount first to see suggested Vodacom M-Pesa & CRDB Bank fees automatically."
+                                stringResource(R.string.entry_tip_transfer_tariff)
                             },
                             fontSize = 11.5.sp,
                             color = Color(0xFF93C5FD)
@@ -3317,7 +3371,7 @@ fun ComprehensiveEntryDialog(
                     ),
                     modifier = Modifier.testTag("confirm_transfer_fee_button")
                 ) {
-                    Text("Save Fee", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.entry_save_fee), color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -3329,7 +3383,7 @@ fun ComprehensiveEntryDialog(
                     },
                     modifier = Modifier.testTag("set_fee_zero_button")
                 ) {
-                    Text("Set to 0", color = ExpenseRedDarkSurface)
+                    Text(stringResource(R.string.entry_set_to_zero), color = ExpenseRedDarkSurface)
                 }
             }
         )
@@ -3353,7 +3407,7 @@ fun ComprehensiveEntryDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Repeat & Next Expense Plan",
+                        text = stringResource(R.string.entry_repeat_dialog_title),
                         fontWeight = FontWeight.Bold,
                         color = PureWhite
                     )
@@ -3366,7 +3420,7 @@ fun ComprehensiveEntryDialog(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Setting recurrence will automatically add this planned expense to your Planner Next Expenses portal:",
+                        text = stringResource(R.string.entry_repeat_dialog_desc),
                         fontSize = 12.5.sp,
                         color = Color(0xFF94A3B8)
                     )
@@ -3394,8 +3448,8 @@ fun ComprehensiveEntryDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
-                                Text("Repeats Monthly", fontWeight = FontWeight.Bold, color = PureWhite, fontSize = 14.sp)
-                                Text("Repeats each month on the same day", fontSize = 11.5.sp, color = Color(0xFFCBD5E1))
+                                Text(stringResource(R.string.entry_repeats_monthly), fontWeight = FontWeight.Bold, color = PureWhite, fontSize = 14.sp)
+                                Text(stringResource(R.string.entry_repeats_monthly_sub), fontSize = 11.5.sp, color = Color(0xFFCBD5E1))
                             }
                         }
                     }
@@ -3423,8 +3477,8 @@ fun ComprehensiveEntryDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
-                                Text("No Months", fontWeight = FontWeight.Bold, color = PureWhite, fontSize = 14.sp)
-                                Text("One-off planned upcoming expense (does not repeat monthly)", fontSize = 11.5.sp, color = Color(0xFFCBD5E1))
+                                Text(stringResource(R.string.entry_no_months), fontWeight = FontWeight.Bold, color = PureWhite, fontSize = 14.sp)
+                                Text(stringResource(R.string.entry_one_off_planned), fontSize = 11.5.sp, color = Color(0xFFCBD5E1))
                             }
                         }
                     }
@@ -3448,8 +3502,8 @@ fun ComprehensiveEntryDialog(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
-                                    Text("Customizable", fontWeight = FontWeight.Bold, color = PureWhite, fontSize = 14.sp)
-                                    Text("Custom cycle (e.g. every X days)", fontSize = 11.5.sp, color = Color(0xFFCBD5E1))
+                                    Text(stringResource(R.string.label_custom), fontWeight = FontWeight.Bold, color = PureWhite, fontSize = 14.sp)
+                                    Text(stringResource(R.string.entry_custom_cycle_sub), fontSize = 11.5.sp, color = Color(0xFFCBD5E1))
                                 }
                             }
                             if (selectedRecurrenceType == "CUSTOMIZABLE") {
@@ -3460,7 +3514,7 @@ fun ComprehensiveEntryDialog(
                                         customIntervalStr = it.filter { ch -> ch.isDigit() }
                                         customIntervalDays = customIntervalStr.toIntOrNull() ?: 30
                                     },
-                                    label = { Text("Interval in days") },
+                                    label = { Text(stringResource(R.string.entry_interval_days)) },
                                     singleLine = true,
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedTextColor = PureWhite,
@@ -3488,7 +3542,7 @@ fun ComprehensiveEntryDialog(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Done", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_done), color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -3498,7 +3552,7 @@ fun ComprehensiveEntryDialog(
                         showRecurrenceDialog = false
                     }
                 ) {
-                    Text("Clear / No Repeat", color = ExpenseRedDarkSurface)
+                    Text(stringResource(R.string.entry_clear_no_repeat), color = ExpenseRedDarkSurface)
                 }
             }
         )
@@ -3544,10 +3598,10 @@ fun ComprehensiveEntryDialog(
                             onClick = { inlineSettingsTab = null },
                             modifier = Modifier.testTag("inline_settings_back_button")
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Return to entry")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.entry_return_to_entry))
                         }
                         Text(
-                            text = "Accounts & Categories",
+                            text = stringResource(R.string.setting_accounts_cats_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -3566,9 +3620,9 @@ fun ComprehensiveEntryDialog(
     if (showDiscardGroupConfirm) {
         AlertDialog(
             onDismissRequest = { showDiscardGroupConfirm = false },
-            title = { Text("Discard unsaved items?", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.entry_discard_title), fontWeight = FontWeight.Bold) },
             text = {
-                Text("You have unsaved rows in Group Recording. Closing now will discard them.")
+                Text(stringResource(R.string.entry_discard_body))
             },
             confirmButton = {
                 Button(
@@ -3579,7 +3633,7 @@ fun ComprehensiveEntryDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.testTag("group_discard_confirm_button")
                 ) {
-                    Text("Discard")
+                    Text(stringResource(R.string.action_discard))
                 }
             },
             dismissButton = {
@@ -3587,9 +3641,19 @@ fun ComprehensiveEntryDialog(
                     onClick = { showDiscardGroupConfirm = false },
                     modifier = Modifier.testTag("group_discard_cancel_button")
                 ) {
-                    Text("Keep Editing")
+                    Text(stringResource(R.string.action_keep_editing))
                 }
             }
         )
     }
+}
+
+@Composable
+private fun localizedNoteTimeGroup(key: String): String = when (key) {
+    "Today" -> stringResource(R.string.label_today)
+    "Yesterday" -> stringResource(R.string.label_yesterday)
+    "This Week" -> stringResource(R.string.label_this_week)
+    "Earlier" -> stringResource(R.string.label_earlier)
+    "Frequent" -> stringResource(R.string.label_frequent)
+    else -> key
 }

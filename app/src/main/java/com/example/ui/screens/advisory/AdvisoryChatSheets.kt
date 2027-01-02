@@ -17,20 +17,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.AccountEntity
 import com.example.data.local.TransactionEntity
 import com.example.domain.CategoryRegistry
 import com.example.domain.CurrencyService
+import com.example.domain.LanguageService
 import com.example.domain.advisory.*
 import com.example.ui.theme.*
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * First-use Privacy & Consent Dialog (Section 7):
@@ -50,7 +50,12 @@ fun AdvisoryConsentDialog(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = colorScheme.primary)
-                Text("AI Advisory Privacy & Consent", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = colorScheme.onSurface)
+                Text(
+                    text = stringResource(R.string.adv_consent_title),
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 16.sp,
+                    color = colorScheme.onSurface
+                )
             }
         },
         text = {
@@ -59,7 +64,7 @@ fun AdvisoryConsentDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "GFinance AI Advisory can use Google Gemini via Firebase AI Logic (protected by App Check) to explain your financial records in plain English or Swahili.",
+                    text = stringResource(R.string.adv_consent_body),
                     fontSize = 12.5.sp,
                     color = colorScheme.onSurface,
                     lineHeight = 18.sp
@@ -70,15 +75,22 @@ fun AdvisoryConsentDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("What stays strictly on your phone:", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = colorScheme.onSurface)
-                        Text("• SMS reading & raw SMS messages stay 100% on-device.", fontSize = 11.5.sp, color = colorScheme.onSurfaceVariant)
-                        Text("• PINs, phone numbers, bank account numbers, and personal names are redacted.", fontSize = 11.5.sp, color = colorScheme.onSurfaceVariant)
-                        Text("• Any accounts or categories you exclude never leave your phone.", fontSize = 11.5.sp, color = colorScheme.onSurfaceVariant)
-                        Text("• Totals & calculations are always computed locally by GFinance.", fontSize = 11.5.sp, color = colorScheme.onSurfaceVariant)
+                        Text(
+                            text = stringResource(R.string.adv_consent_stays_title),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.adv_consent_bullets),
+                            fontSize = 11.5.sp,
+                            color = colorScheme.onSurfaceVariant,
+                            lineHeight = 17.sp
+                        )
                     }
                 }
                 Text(
-                    text = "You can turn AI off, exclude accounts/categories, or delete all chat history anytime in AI Privacy Settings. Advice is general guidance only — not professional financial or medical advice.",
+                    text = stringResource(R.string.adv_consent_footer),
                     fontSize = 11.5.sp,
                     color = financeColors.subtleText,
                     lineHeight = 16.sp
@@ -91,7 +103,7 @@ fun AdvisoryConsentDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary, contentColor = PureWhite),
                 modifier = Modifier.testTag("advisory_consent_allow_button")
             ) {
-                Text("Allow Gemini AI", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.adv_allow_gemini), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -99,7 +111,7 @@ fun AdvisoryConsentDialog(
                 onClick = onUseOnDeviceOnly,
                 modifier = Modifier.testTag("advisory_consent_local_only_button")
             ) {
-                Text("Use On-Device Only")
+                Text(stringResource(R.string.adv_use_on_device))
             }
         }
     )
@@ -119,7 +131,8 @@ fun AdvisoryEvidenceDialog(
     val colorScheme = MaterialTheme.colorScheme
     val financeColors = LocalFinanceColors.current
     val accMap = remember(accounts) { accounts.associateBy { it.id } }
-    val dateFmt = remember { SimpleDateFormat("dd MMM yyyy", Locale.US) }
+    val currentLanguage by LanguageService.currentLanguage.collectAsState()
+    val unassignedLabel = stringResource(R.string.label_unassigned)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -131,7 +144,11 @@ fun AdvisoryEvidenceDialog(
         },
         text = {
             if (transactions.isEmpty()) {
-                Text("No matching transactions found for this filter.", fontSize = 12.5.sp, color = colorScheme.onSurfaceVariant)
+                Text(
+                    text = stringResource(R.string.adv_no_matching_tx),
+                    fontSize = 12.5.sp,
+                    color = colorScheme.onSurfaceVariant
+                )
             } else {
                 LazyColumn(
                     modifier = Modifier
@@ -140,7 +157,8 @@ fun AdvisoryEvidenceDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(transactions.take(100), key = { it.id }) { tx ->
-                        val accName = (tx.fromAccountId ?: tx.toAccountId)?.let { accMap[it]?.name } ?: "Unassigned"
+                        val accName = (tx.fromAccountId ?: tx.toAccountId)?.let { accMap[it]?.name } ?: unassignedLabel
+                        val formattedDate = LanguageService.formatLocalizedDate(tx.dateMillis, "dd MMM yyyy", currentLanguage)
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = colorScheme.surfaceVariant.copy(alpha = 0.65f),
@@ -162,7 +180,7 @@ fun AdvisoryEvidenceDialog(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${dateFmt.format(Date(tx.dateMillis))} • ${tx.category}${if (tx.subcategory.isNotBlank()) " / ${tx.subcategory}" else ""} • $accName",
+                                        text = "$formattedDate • ${tx.category}${if (tx.subcategory.isNotBlank()) " / ${tx.subcategory}" else ""} • $accName",
                                         fontSize = 10.5.sp,
                                         color = colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -187,7 +205,7 @@ fun AdvisoryEvidenceDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary, contentColor = PureWhite)
             ) {
-                Text("Close")
+                Text(stringResource(R.string.action_close))
             }
         }
     )
@@ -221,7 +239,13 @@ fun ChatDraftEntryEditDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.imePadding(),
-        title = { Text("Edit Proposed Entry", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+        title = {
+            Text(
+                text = stringResource(R.string.adv_edit_proposed_title),
+                fontWeight = FontWeight.Bold,
+                color = colorScheme.onSurface
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -230,14 +254,14 @@ fun ChatDraftEntryEditDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Description") },
+                    label = { Text(stringResource(R.string.label_description)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = amountStr,
                     onValueChange = { amountStr = it },
-                    label = { Text("Amount (${draft.currency})") },
+                    label = { Text(stringResource(R.string.records_amount_currency, draft.currency)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -246,10 +270,10 @@ fun ChatDraftEntryEditDialog(
                     OutlinedTextField(
                         value = category,
                         onValueChange = { category = it },
-                        label = { Text("Category") },
+                        label = { Text(stringResource(R.string.label_category)) },
                         trailingIcon = {
                             IconButton(onClick = { showCatDropdown = true }) {
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = "Pick category")
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.label_category))
                             }
                         },
                         singleLine = true,
@@ -264,7 +288,7 @@ fun ChatDraftEntryEditDialog(
                 OutlinedTextField(
                     value = subcategory,
                     onValueChange = { subcategory = it },
-                    label = { Text("Subcategory") },
+                    label = { Text(stringResource(R.string.label_subcategory)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -272,7 +296,11 @@ fun ChatDraftEntryEditDialog(
                     val accName = accounts.firstOrNull { it.id == selectedAccId }?.name ?: draft.accountName
                     Box(modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(onClick = { showAccDropdown = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Account: $accName", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = stringResource(R.string.cat_analytics_account_val, accName),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         DropdownMenu(expanded = showAccDropdown, onDismissRequest = { showAccDropdown = false }) {
                             accounts.forEach { acc ->
@@ -287,7 +315,7 @@ fun ChatDraftEntryEditDialog(
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("Notes") },
+                    label = { Text(stringResource(R.string.label_notes)) },
                     maxLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -312,10 +340,14 @@ fun ChatDraftEntryEditDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary, contentColor = PureWhite)
             ) {
-                Text("Update Draft", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.adv_update_draft_btn), fontWeight = FontWeight.Bold)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        }
     )
 }
 
@@ -334,16 +366,22 @@ fun AdvisoryChatHistoryDialog(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val financeColors = LocalFinanceColors.current
-    val dateFmt = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.US) }
+    val currentLanguage by LanguageService.currentLanguage.collectAsState()
     var showConfirmDeleteAll by remember { mutableStateOf(false) }
 
     if (showConfirmDeleteAll) {
         AlertDialog(
             onDismissRequest = { showConfirmDeleteAll = false },
-            title = { Text("Delete All Chat History?", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+            title = {
+                Text(
+                    text = stringResource(R.string.adv_delete_all_chats_title),
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onSurface
+                )
+            },
             text = {
                 Text(
-                    text = "This permanently removes all saved AI Advisory conversations on this device. Your financial records are unaffected.",
+                    text = stringResource(R.string.adv_delete_all_chats_body),
                     fontSize = 13.sp,
                     color = colorScheme.onSurfaceVariant
                 )
@@ -357,11 +395,13 @@ fun AdvisoryChatHistoryDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CrimsonExpense, contentColor = PureWhite)
                 ) {
-                    Text("Delete All", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.adv_delete_all_btn), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showConfirmDeleteAll = false }) { Text("Cancel") }
+                TextButton(onClick = { showConfirmDeleteAll = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             }
         )
     }
@@ -374,11 +414,15 @@ fun AdvisoryChatHistoryDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Chat History", fontWeight = FontWeight.Bold, color = colorScheme.onSurface)
+                Text(
+                    text = stringResource(R.string.adv_history_cd),
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onSurface
+                )
                 TextButton(onClick = { onNewChat(); onDismiss() }) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("New Chat", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.adv_new_chat_btn), fontWeight = FontWeight.Bold)
                 }
             }
         },
@@ -391,6 +435,7 @@ fun AdvisoryChatHistoryDialog(
             ) {
                 items(conversations, key = { it.id }) { conv ->
                     val isSelected = conv.id == activeConversationId
+                    val formattedTime = LanguageService.formatLocalizedDate(conv.updatedAtMillis, "dd MMM, HH:mm", currentLanguage)
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = if (isSelected) colorScheme.primaryContainer else colorScheme.surfaceVariant,
@@ -414,13 +459,18 @@ fun AdvisoryChatHistoryDialog(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${conv.messages.size} messages • ${dateFmt.format(Date(conv.updatedAtMillis))}",
+                                    text = stringResource(R.string.adv_messages_count, conv.messages.size, formattedTime),
                                     fontSize = 11.sp,
                                     color = colorScheme.onSurfaceVariant
                                 )
                             }
                             IconButton(onClick = { onDeleteOne(conv.id) }, modifier = Modifier.size(30.dp)) {
-                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete chat", tint = financeColors.expense, modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.Default.DeleteOutline,
+                                    contentDescription = stringResource(R.string.adv_delete_chat_cd),
+                                    tint = financeColors.expense,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
@@ -428,14 +478,16 @@ fun AdvisoryChatHistoryDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_done))
+            }
         },
         dismissButton = {
             TextButton(
                 onClick = { showConfirmDeleteAll = true },
                 colors = ButtonDefaults.textButtonColors(contentColor = financeColors.expense)
             ) {
-                Text("Delete All")
+                Text(stringResource(R.string.adv_delete_all_btn))
             }
         }
     )
@@ -460,6 +512,7 @@ fun AdvisoryPrivacySettingsDialog(
     var flashModelInput by remember { mutableStateOf(settings.flashModelName) }
     var proModelInput by remember { mutableStateOf(settings.deepReviewModelName) }
     var showConfirmDeleteAll by remember { mutableStateOf(false) }
+    val excludedBadge = stringResource(R.string.accounts_excluded_badge)
 
     fun commitTextEdits() {
         val trimmedRegion = regionInput.trim()
@@ -482,10 +535,16 @@ fun AdvisoryPrivacySettingsDialog(
     if (showConfirmDeleteAll) {
         AlertDialog(
             onDismissRequest = { showConfirmDeleteAll = false },
-            title = { Text("Delete All AI Chat History?", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+            title = {
+                Text(
+                    text = stringResource(R.string.adv_delete_all_chats_title),
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onSurface
+                )
+            },
             text = {
                 Text(
-                    text = "This permanently deletes all AI Advisory conversations stored on this device. Your transactions and accounts will remain untouched.",
+                    text = stringResource(R.string.adv_delete_all_chats_body),
                     fontSize = 13.sp,
                     color = colorScheme.onSurfaceVariant
                 )
@@ -498,11 +557,13 @@ fun AdvisoryPrivacySettingsDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CrimsonExpense, contentColor = PureWhite)
                 ) {
-                    Text("Delete All", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.adv_delete_all_btn), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showConfirmDeleteAll = false }) { Text("Cancel") }
+                TextButton(onClick = { showConfirmDeleteAll = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             }
         )
     }
@@ -516,7 +577,11 @@ fun AdvisoryPrivacySettingsDialog(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Tune, contentDescription = null, tint = colorScheme.primary)
-                Text("AI Privacy & Preferences", fontWeight = FontWeight.Bold, color = colorScheme.onSurface)
+                Text(
+                    text = stringResource(R.string.adv_privacy_prefs_title),
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onSurface
+                )
             }
         },
         text = {
@@ -528,36 +593,36 @@ fun AdvisoryPrivacySettingsDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 SettingToggleRow(
-                    title = "Enable AI Advisory",
-                    subtitle = "Turn off anytime to disable chat queries completely",
+                    title = stringResource(R.string.adv_enable_ai_title),
+                    subtitle = stringResource(R.string.adv_enable_ai_sub),
                     checked = settings.aiEnabled,
                     onCheckedChange = { on -> onUpdateSettings { it.copy(aiEnabled = on) } }
                 )
 
                 SettingToggleRow(
-                    title = "Allow Cloud Gemini (Firebase AI Logic)",
-                    subtitle = "Protected by App Check; when OFF, uses 100% on-device summaries",
+                    title = stringResource(R.string.adv_allow_cloud_title),
+                    subtitle = stringResource(R.string.adv_allow_cloud_sub),
                     checked = settings.hasConsentedToCloudAi,
                     onCheckedChange = { on -> onUpdateSettings { it.copy(hasConsentedToCloudAi = on) } }
                 )
 
                 SettingToggleRow(
-                    title = "Add Entries Without Confirmation",
-                    subtitle = "OFF by default. When ON, uncertain entries show a red icon & Undo",
+                    title = stringResource(R.string.adv_add_no_confirm_title),
+                    subtitle = stringResource(R.string.adv_add_no_confirm_sub),
                     checked = settings.autoAddWithoutConfirmation,
                     onCheckedChange = { on -> onUpdateSettings { it.copy(autoAddWithoutConfirmation = on) } }
                 )
 
                 SettingToggleRow(
-                    title = "App Coaching Tips",
-                    subtitle = "Show at most 1 helpful tip per conversation based on your data",
+                    title = stringResource(R.string.adv_coaching_tips_title),
+                    subtitle = stringResource(R.string.adv_coaching_tips_sub),
                     checked = settings.coachingTipsEnabled,
                     onCheckedChange = { on -> onUpdateSettings { it.copy(coachingTipsEnabled = on) } }
                 )
 
                 SettingToggleRow(
-                    title = "Proactive Spending & Bill Alerts (Opt-in)",
-                    subtitle = "Highlight overspent budgets, high fees, and upcoming bills",
+                    title = stringResource(R.string.adv_proactive_alerts_title),
+                    subtitle = stringResource(R.string.adv_proactive_alerts_sub),
                     checked = settings.alertsEnabled,
                     onCheckedChange = { on -> onUpdateSettings { it.copy(alertsEnabled = on) } }
                 )
@@ -565,7 +630,12 @@ fun AdvisoryPrivacySettingsDialog(
                 HorizontalDivider(color = financeColors.cardBorder)
 
                 // Answer Style
-                Text("Answer Style", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = colorScheme.onSurface)
+                Text(
+                    text = stringResource(R.string.adv_answer_style),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.5.sp,
+                    color = colorScheme.onSurface
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AnswerStyle.values().forEach { style ->
                         FilterChip(
@@ -577,7 +647,12 @@ fun AdvisoryPrivacySettingsDialog(
                 }
 
                 // Advisor Tone
-                Text("Conversation Tone", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = colorScheme.onSurface)
+                Text(
+                    text = stringResource(R.string.adv_conversation_tone),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.5.sp,
+                    color = colorScheme.onSurface
+                )
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -595,8 +670,8 @@ fun AdvisoryPrivacySettingsDialog(
                 OutlinedTextField(
                     value = regionInput,
                     onValueChange = { regionInput = it },
-                    label = { Text("Your City / Region (optional, for rent tips)") },
-                    placeholder = { Text("e.g. Dar es Salaam, Arusha, Mwanza") },
+                    label = { Text(stringResource(R.string.adv_city_region_label)) },
+                    placeholder = { Text(stringResource(R.string.adv_city_region_hint)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -605,7 +680,12 @@ fun AdvisoryPrivacySettingsDialog(
 
                 // Exclude Accounts
                 if (accounts.isNotEmpty()) {
-                    Text("Excluded Accounts (Never Sent to AI)", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = colorScheme.onSurface)
+                    Text(
+                        text = stringResource(R.string.adv_excluded_accounts),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = colorScheme.onSurface
+                    )
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -620,7 +700,7 @@ fun AdvisoryPrivacySettingsDialog(
                                         s.copy(excludedAccountIds = next)
                                     }
                                 },
-                                label = { Text(if (excluded) "Excluded: ${acc.name}" else acc.name, fontSize = 11.sp) }
+                                label = { Text(if (excluded) "${acc.name} $excludedBadge" else acc.name, fontSize = 11.sp) }
                             )
                         }
                     }
@@ -628,7 +708,12 @@ fun AdvisoryPrivacySettingsDialog(
 
                 // Exclude Categories
                 if (allCategoryNames.isNotEmpty()) {
-                    Text("Excluded Categories (Never Sent to AI)", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = colorScheme.onSurface)
+                    Text(
+                        text = stringResource(R.string.adv_excluded_categories),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = colorScheme.onSurface
+                    )
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -643,7 +728,7 @@ fun AdvisoryPrivacySettingsDialog(
                                         s.copy(excludedCategories = next)
                                     }
                                 },
-                                label = { Text(if (excluded) "Excluded: $cat" else cat, fontSize = 11.sp) }
+                                label = { Text(if (excluded) "$cat $excludedBadge" else cat, fontSize = 11.sp) }
                             )
                         }
                     }
@@ -652,18 +737,23 @@ fun AdvisoryPrivacySettingsDialog(
                 HorizontalDivider(color = financeColors.cardBorder)
 
                 // Remote Model Names (configurable without app update; committed on Done)
-                Text("Gemini Model Configuration", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = colorScheme.onSurface)
+                Text(
+                    text = stringResource(R.string.adv_model_config),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.5.sp,
+                    color = colorScheme.onSurface
+                )
                 OutlinedTextField(
                     value = flashModelInput,
                     onValueChange = { flashModelInput = it },
-                    label = { Text("Everyday Chat Model (Flash)") },
+                    label = { Text(stringResource(R.string.adv_model_flash)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = proModelInput,
                     onValueChange = { proModelInput = it },
-                    label = { Text("Deep Review Model (Pro)") },
+                    label = { Text(stringResource(R.string.adv_model_pro)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -671,7 +761,12 @@ fun AdvisoryPrivacySettingsDialog(
                 // View & Delete Remembered Preferences
                 if (settings.rememberedPreferences.isNotEmpty()) {
                     HorizontalDivider(color = financeColors.cardBorder)
-                    Text("Remembered Preferences (${settings.rememberedPreferences.size})", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = colorScheme.onSurface)
+                    Text(
+                        text = stringResource(R.string.adv_remembered_prefs, settings.rememberedPreferences.size),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = colorScheme.onSurface
+                    )
                     settings.rememberedPreferences.forEach { mem ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -680,7 +775,12 @@ fun AdvisoryPrivacySettingsDialog(
                         ) {
                             Text("• ${mem.summary}", fontSize = 11.5.sp, color = colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                             IconButton(onClick = { onDeleteMemory(mem.id) }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "Delete preference", tint = financeColors.expense, modifier = Modifier.size(16.dp))
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.adv_delete_pref_cd),
+                                    tint = financeColors.expense,
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
                         }
                     }
@@ -694,7 +794,11 @@ fun AdvisoryPrivacySettingsDialog(
                 ) {
                     Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Delete All AI Chat History", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(
+                        text = stringResource(R.string.adv_delete_all_history_btn),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
                 }
             }
         },
@@ -706,7 +810,7 @@ fun AdvisoryPrivacySettingsDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary, contentColor = PureWhite)
             ) {
-                Text("Save & Done", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.adv_save_done_btn), fontWeight = FontWeight.Bold)
             }
         }
     )

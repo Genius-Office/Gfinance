@@ -21,9 +21,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
 
@@ -82,20 +84,20 @@ fun AnimationsVisualEffectsDetailView(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Layout: Bottom Tabs & Dashboard",
+                                text = stringResource(R.string.set_anim_layout_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = colorScheme.onSurface
                             )
                             Text(
-                                text = "${layoutConfig.normalizedTabCount} bottom tabs • Customize & reorder dashboard cards",
+                                text = stringResource(R.string.set_anim_layout_sub, layoutConfig.normalizedTabCount),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colorScheme.onSurfaceVariant
                             )
                         }
                         Icon(
                             imageVector = Icons.Default.ChevronRight,
-                            contentDescription = "Open Layout settings",
+                            contentDescription = stringResource(R.string.set_anim_open_layout_cd),
                             tint = colorScheme.onSurfaceVariant
                         )
                     }
@@ -136,15 +138,20 @@ fun AnimationsVisualEffectsDetailView(
                             }
                         }
                         Spacer(modifier = Modifier.width(12.dp))
+                        val activeThemeLabel = when (themePreference) {
+                            ThemePreference.SYSTEM -> stringResource(R.string.set_anim_theme_system)
+                            ThemePreference.LIGHT -> stringResource(R.string.set_anim_theme_light)
+                            ThemePreference.DARK -> stringResource(R.string.set_anim_theme_dark)
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Appearance & Theme Mode",
+                                text = stringResource(R.string.set_anim_theme_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = colorScheme.onSurface
                             )
                             Text(
-                                text = "Active: ${themePreference.label}",
+                                text = stringResource(R.string.set_anim_active_theme, activeThemeLabel),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colorScheme.primary,
                                 fontWeight = FontWeight.Medium
@@ -157,9 +164,9 @@ fun AnimationsVisualEffectsDetailView(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val options = listOf(
-                            Triple(ThemePreference.SYSTEM, "System", Icons.Default.SettingsBrightness),
-                            Triple(ThemePreference.LIGHT, "Light", Icons.Default.LightMode),
-                            Triple(ThemePreference.DARK, "Dark", Icons.Default.DarkMode)
+                            Triple(ThemePreference.SYSTEM, stringResource(R.string.set_anim_theme_system), Icons.Default.SettingsBrightness),
+                            Triple(ThemePreference.LIGHT, stringResource(R.string.set_anim_theme_light), Icons.Default.LightMode),
+                            Triple(ThemePreference.DARK, stringResource(R.string.set_anim_theme_dark), Icons.Default.DarkMode)
                         )
                         options.forEach { (pref, shortLabel, icon) ->
                             val selected = themePreference == pref
@@ -190,7 +197,7 @@ fun AnimationsVisualEffectsDetailView(
                                 ) {
                                     Icon(
                                         imageVector = icon,
-                                        contentDescription = pref.label,
+                                        contentDescription = shortLabel,
                                         tint = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -206,7 +213,7 @@ fun AnimationsVisualEffectsDetailView(
                     }
 
                     Text(
-                        text = "Choose System Default to follow your Android theme automatically, or lock Light or Dark mode across every screen.",
+                        text = stringResource(R.string.set_anim_theme_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.onSurfaceVariant,
                         lineHeight = 17.sp
@@ -250,13 +257,15 @@ fun AnimationsVisualEffectsDetailView(
                             Spacer(modifier = Modifier.width(14.dp))
                             Column {
                                 Text(
-                                    text = "App Animations & Motion",
+                                    text = stringResource(R.string.set_anim_motion_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = colorScheme.onSurface
                                 )
                                 Text(
-                                    text = if (isAnimationsEnabled) "Enabled (Fluid motion & sync effects)" else "Disabled (Static performance mode)",
+                                    text = stringResource(
+                                        if (isAnimationsEnabled) R.string.set_anim_motion_on else R.string.set_anim_motion_off
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (isAnimationsEnabled) colorScheme.primary else colorScheme.onSurfaceVariant
                                 )
@@ -279,7 +288,7 @@ fun AnimationsVisualEffectsDetailView(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
-                        text = "When enabled, the app plays smooth Compose transitions between Settings screens, sync banners when transactions update linked accounts, and animated chart paths.",
+                        text = stringResource(R.string.set_anim_motion_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.onSurfaceVariant,
                         lineHeight = 18.sp
@@ -290,6 +299,8 @@ fun AnimationsVisualEffectsDetailView(
 
         // Interactive Preview Card
         item {
+            val previewSyncTitle = stringResource(R.string.set_anim_synced_sample)
+            val previewSyncSubtitle = "M-Pesa → HaloPesa • ${stringResource(R.string.nav_milestones)}: 64%"
             Card(
                 colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
                 shape = RoundedCornerShape(16.dp),
@@ -304,14 +315,14 @@ fun AnimationsVisualEffectsDetailView(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Interactive Preview",
+                                text = stringResource(R.string.set_anim_preview_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Test how the subtle sync banner appears when transactions update linked accounts and milestones.",
+                                text = stringResource(R.string.set_anim_preview_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colorScheme.onSurfaceVariant
                             )
@@ -329,8 +340,8 @@ fun AnimationsVisualEffectsDetailView(
                     Button(
                         onClick = {
                             viewModel.triggerSyncAnimation(
-                                title = "Account & Milestone Synced",
-                                subtitle = "M-PESA → HaloPesa • Target Progress: 64%"
+                                title = previewSyncTitle,
+                                subtitle = previewSyncSubtitle
                             )
                         },
                         modifier = Modifier
@@ -352,7 +363,9 @@ fun AnimationsVisualEffectsDetailView(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isAnimationsEnabled) "Preview Sync Animation" else "Enable Animations to Preview",
+                            text = stringResource(
+                                if (isAnimationsEnabled) R.string.set_anim_preview_btn else R.string.set_anim_enable_preview
+                            ),
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -363,7 +376,7 @@ fun AnimationsVisualEffectsDetailView(
         // Feature Breakdown Cards
         item {
             Text(
-                text = "ANIMATION CAPABILITIES",
+                text = stringResource(R.string.set_anim_capabilities),
                 style = MaterialTheme.typography.labelSmall,
                 color = colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Bold,
@@ -385,8 +398,8 @@ fun AnimationsVisualEffectsDetailView(
                 ) {
                     AnimationFeatureRow(
                         icon = Icons.Default.SyncAlt,
-                        title = "Account & Milestone Synchronization",
-                        description = "Triggers a subtle glowing sync indicator when an income deposit, expense deduction, or internal transfer moves funds and adjusts milestone balances.",
+                        title = stringResource(R.string.set_anim_cap1_title),
+                        description = stringResource(R.string.set_anim_cap1_sub),
                         tint = financeColors.positive
                     )
 
@@ -394,8 +407,8 @@ fun AnimationsVisualEffectsDetailView(
 
                     AnimationFeatureRow(
                         icon = Icons.AutoMirrored.Filled.ShowChart,
-                        title = "Visual Evaluator & Line Charts",
-                        description = "Smoothly animates line paths, points, and horizontal scrolling across front and backward months on category trend graphs.",
+                        title = stringResource(R.string.set_anim_cap2_title),
+                        description = stringResource(R.string.set_anim_cap2_sub),
                         tint = financeColors.income
                     )
 
@@ -403,8 +416,8 @@ fun AnimationsVisualEffectsDetailView(
 
                     AnimationFeatureRow(
                         icon = Icons.Default.Flag,
-                        title = "Milestone Goals Progress Pulse",
-                        description = "Displays a gentle pulse effect on goal progress meters when account deposits increase accumulation toward target goals.",
+                        title = stringResource(R.string.set_anim_cap3_title),
+                        description = stringResource(R.string.set_anim_cap3_sub),
                         tint = financeColors.warning
                     )
                 }
@@ -429,7 +442,7 @@ fun AnimationsVisualEffectsDetailView(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Account Ledger Formulas & Re-Sync",
+                            text = stringResource(R.string.set_anim_resync_title),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = colorScheme.onSurface
@@ -437,7 +450,7 @@ fun AnimationsVisualEffectsDetailView(
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Recalculate every account's current balance strictly from its starting balance plus all income entries, minus expense entries, and adjusted for account transfers and fees.",
+                        text = stringResource(R.string.set_anim_cap1_sub),
                         style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.onSurfaceVariant
                     )
@@ -453,7 +466,7 @@ fun AnimationsVisualEffectsDetailView(
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Recalculate & Reconcile All Accounts", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.set_anim_resync_btn), fontWeight = FontWeight.Bold)
                     }
                 }
             }

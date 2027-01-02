@@ -21,10 +21,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.ui.theme.*
 import java.util.Locale
 
@@ -77,7 +79,7 @@ fun GracedFooter(
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Secured Financial Growth & Lifestyle Mastery",
+                text = stringResource(R.string.home_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = subtitleColor
             )
@@ -114,7 +116,7 @@ fun SimpleDonutChart(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "No transaction data for this month",
+                text = stringResource(R.string.budget_hist_no_tx_month),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -203,7 +205,7 @@ fun SimpleDonutChart(
                 modifier = Modifier.graphicsLayer { alpha = chartAlpha }
             ) {
                 Text(
-                    text = "Total",
+                    text = stringResource(R.string.label_total),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

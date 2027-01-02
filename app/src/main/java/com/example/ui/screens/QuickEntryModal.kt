@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -49,11 +50,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.data.local.AccountEntity
 import com.example.data.local.TransactionEntity
 import com.example.domain.AccountPickerContext
 import com.example.domain.CategoryRegistry
 import com.example.domain.DataEntryConfig
+import com.example.domain.LanguageService
 import com.example.domain.OptionalEntryField
 import com.example.domain.PickerRankingEngine
 import com.example.domain.QuickEntryConfig
@@ -62,8 +65,7 @@ import com.example.domain.WidgetConfig
 import com.example.domain.catalog.CatalogCategoryItem
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.*
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -115,6 +117,7 @@ fun QuickEntryContent(
     quickEntryConfig: QuickEntryConfig = QuickEntryConfig()
 ) {
     val context = LocalContext.current
+    val currentLanguage by LanguageService.currentLanguage.collectAsState()
     val focusManager = LocalFocusManager.current
     val financeColors = LocalFinanceColors.current
     val cardBg = MaterialTheme.colorScheme.surface
@@ -328,26 +331,48 @@ fun QuickEntryContent(
         val parsedAmount = cleanAmountStr.toDoubleOrNull()
         if (parsedAmount == null || parsedAmount <= 0.0) {
             amountError = true
-            Toast.makeText(context, "Please enter a valid amount", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                LanguageService.getLocalizedString(context, R.string.entry_err_valid_amount),
+                Toast.LENGTH_SHORT
+            ).show()
             focusRequesterAmount.requestFocus()
             return
         }
 
         if (selectedAccount == null) {
             accountError = true
-            Toast.makeText(context, "Please select an account", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                LanguageService.getLocalizedString(context, R.string.entry_err_choose_account),
+                Toast.LENGTH_SHORT
+            ).show()
             showAccountDropdown = true
             return
         }
 
         if (isTransferMode) {
             if (selectedToAccount == null || selectedToAccount?.id == selectedAccount?.id) {
-                Toast.makeText(context, "Please select a different destination account", Toast.LENGTH_SHORT).show()
+                val errRes = if (selectedToAccount == null) {
+                    R.string.qe_error_select_both_accounts
+                } else {
+                    R.string.qe_error_same_account
+                }
+                Toast.makeText(
+                    context,
+                    LanguageService.getLocalizedString(context, errRes),
+                    Toast.LENGTH_SHORT
+                ).show()
                 showToAccountDropdown = true
                 return
             }
 
-            val transferTitle = "Transfer: ${selectedAccount?.name} → ${selectedToAccount?.name}"
+            val transferTitle = LanguageService.getLocalizedString(
+                context,
+                R.string.label_transfer_title,
+                selectedAccount?.name.orEmpty(),
+                selectedToAccount?.name.orEmpty()
+            )
             onSaveFull(
                 parsedAmount,
                 "TRANSFER",
@@ -451,7 +476,7 @@ fun QuickEntryContent(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.TrendingUp,
-                                contentDescription = "Quick Entry Icon",
+                                contentDescription = stringResource(R.string.qe_icon_cd),
                                 tint = PureWhite,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -460,13 +485,13 @@ fun QuickEntryContent(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Quick Entry",
+                            text = stringResource(R.string.qe_title),
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                             color = primaryText
                         )
                         Text(
-                            text = "GFinance Widget Shortcut",
+                            text = stringResource(R.string.qe_widget_shortcut),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = accentPrimary
@@ -480,7 +505,7 @@ fun QuickEntryContent(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = stringResource(R.string.action_close),
                         tint = secondaryText,
                         modifier = Modifier.size(20.dp)
                     )
@@ -527,10 +552,12 @@ fun QuickEntryContent(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Expense",
+                            text = stringResource(R.string.type_expense),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
-                            color = if (isExpSel) PureWhite else primaryText
+                            color = if (isExpSel) PureWhite else primaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -551,7 +578,7 @@ fun QuickEntryContent(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.CompareArrows,
-                            contentDescription = "Transfer Mode",
+                            contentDescription = stringResource(R.string.qe_transfer_mode),
                             tint = if (isTransferMode) PureWhite else primaryText,
                             modifier = Modifier.size(20.dp)
                         )
@@ -587,10 +614,12 @@ fun QuickEntryContent(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Income",
+                            text = stringResource(R.string.type_income),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
-                            color = if (isIncSel) PureWhite else primaryText
+                            color = if (isIncSel) PureWhite else primaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -637,7 +666,7 @@ fun QuickEntryContent(
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Amount ($baseCurrency)",
+                            text = stringResource(R.string.records_amount_currency, baseCurrency),
                             fontSize = 11.5.sp,
                             color = secondaryText,
                             fontWeight = FontWeight.Medium,
@@ -771,7 +800,7 @@ fun QuickEntryContent(
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                 Text(
-                                    text = "From Account",
+                                    text = "${stringResource(R.string.label_from)} ${stringResource(R.string.label_account)}",
                                     fontSize = 11.sp,
                                     color = secondaryText
                                 )
@@ -793,7 +822,7 @@ fun QuickEntryContent(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = selectedAccount?.name ?: "Select",
+                                            text = selectedAccount?.name ?: stringResource(R.string.action_select),
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.5.sp,
                                             color = primaryText,
@@ -818,7 +847,7 @@ fun QuickEntryContent(
                             if (showQuickRanks && (rankedFromAccounts.lastUsed != null || rankedFromAccounts.mostUsed.isNotEmpty())) {
                                 rankedFromAccounts.lastUsed?.let { acc ->
                                     DropdownMenuItem(
-                                        text = { Text("Last used: ${acc.name}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = accentPrimary) },
+                                        text = { Text(stringResource(R.string.entry_last_used, acc.name), fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = accentPrimary) },
                                         onClick = {
                                             selectedAccount = acc
                                             userPickedAccount = true
@@ -832,7 +861,7 @@ fun QuickEntryContent(
                                 }
                                 rankedFromAccounts.mostUsed.forEach { acc ->
                                     DropdownMenuItem(
-                                        text = { Text("Most used: ${acc.name}", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = primaryText) },
+                                        text = { Text(stringResource(R.string.entry_most_used_val, acc.name), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = primaryText) },
                                         onClick = {
                                             selectedAccount = acc
                                             userPickedAccount = true
@@ -887,7 +916,7 @@ fun QuickEntryContent(
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                 Text(
-                                    text = "To Account",
+                                    text = stringResource(R.string.label_to_account),
                                     fontSize = 11.sp,
                                     color = secondaryText
                                 )
@@ -909,7 +938,7 @@ fun QuickEntryContent(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = selectedToAccount?.name ?: "Select",
+                                            text = selectedToAccount?.name ?: stringResource(R.string.action_select),
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.5.sp,
                                             color = primaryText,
@@ -934,7 +963,7 @@ fun QuickEntryContent(
                             if (showQuickRanks && (rankedToAccounts.lastUsed != null || rankedToAccounts.mostUsed.isNotEmpty())) {
                                 rankedToAccounts.lastUsed?.let { acc ->
                                     DropdownMenuItem(
-                                        text = { Text("Last used: ${acc.name}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = accentPrimary) },
+                                        text = { Text(stringResource(R.string.entry_last_used, acc.name), fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = accentPrimary) },
                                         onClick = {
                                             selectedToAccount = acc
                                             userPickedToAccount = true
@@ -945,7 +974,7 @@ fun QuickEntryContent(
                                 }
                                 rankedToAccounts.mostUsed.forEach { acc ->
                                     DropdownMenuItem(
-                                        text = { Text("Most used: ${acc.name}", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = primaryText) },
+                                        text = { Text(stringResource(R.string.entry_most_used_val, acc.name), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = primaryText) },
                                         onClick = {
                                             selectedToAccount = acc
                                             userPickedToAccount = true
@@ -999,7 +1028,7 @@ fun QuickEntryContent(
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                 Text(
-                                    text = "Account",
+                                    text = stringResource(R.string.label_account),
                                     fontSize = 11.sp,
                                     color = secondaryText
                                 )
@@ -1021,7 +1050,7 @@ fun QuickEntryContent(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = selectedAccount?.name ?: "Select",
+                                            text = selectedAccount?.name ?: stringResource(R.string.action_select),
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.5.sp,
                                             color = primaryText,
@@ -1046,7 +1075,7 @@ fun QuickEntryContent(
                             if (showQuickRanks && (rankedFromAccounts.lastUsed != null || rankedFromAccounts.mostUsed.isNotEmpty())) {
                                 rankedFromAccounts.lastUsed?.let { acc ->
                                     DropdownMenuItem(
-                                        text = { Text("Last used: ${acc.name}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = accentPrimary) },
+                                        text = { Text(stringResource(R.string.entry_last_used, acc.name), fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = accentPrimary) },
                                         onClick = {
                                             selectedAccount = acc
                                             userPickedAccount = true
@@ -1059,7 +1088,7 @@ fun QuickEntryContent(
                                 }
                                 rankedFromAccounts.mostUsed.forEach { acc ->
                                     DropdownMenuItem(
-                                        text = { Text("Most used: ${acc.name}", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = primaryText) },
+                                        text = { Text(stringResource(R.string.entry_most_used_val, acc.name), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = primaryText) },
                                         onClick = {
                                             selectedAccount = acc
                                             userPickedAccount = true
@@ -1110,7 +1139,7 @@ fun QuickEntryContent(
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                 Text(
-                                    text = "Category",
+                                    text = stringResource(R.string.label_category),
                                     fontSize = 11.sp,
                                     color = secondaryText
                                 )
@@ -1174,14 +1203,14 @@ fun QuickEntryContent(
                             if (showQuickRanks && (rankedCategories.lastUsed != null || rankedCategories.mostUsed.isNotEmpty())) {
                                 rankedCategories.lastUsed?.let { cat ->
                                     DropdownMenuItem(
-                                        text = { Text("Last used: ${cat.name}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = accentPrimary) },
+                                        text = { Text(stringResource(R.string.entry_last_used, cat.name), fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = accentPrimary) },
                                         onClick = { pickQuickCategory(cat.name) },
                                         leadingIcon = { Icon(Icons.Default.History, contentDescription = null, tint = accentPrimary) }
                                     )
                                 }
                                 rankedCategories.mostUsed.forEach { cat ->
                                     DropdownMenuItem(
-                                        text = { Text("Most used: ${cat.name}", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = primaryText) },
+                                        text = { Text(stringResource(R.string.entry_most_used_val, cat.name), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = primaryText) },
                                         onClick = { pickQuickCategory(cat.name) },
                                         leadingIcon = { Icon(Icons.Default.Star, contentDescription = null, tint = accentPrimary) }
                                     )
@@ -1217,7 +1246,7 @@ fun QuickEntryContent(
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                             Text(
-                                text = "Sub-Category",
+                                text = stringResource(R.string.label_subcategory),
                                 fontSize = 10.5.sp,
                                 color = secondaryText
                             )
@@ -1239,7 +1268,7 @@ fun QuickEntryContent(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = selectedSubcategory.ifBlank { "Select Sub-Category" },
+                                        text = selectedSubcategory.ifBlank { "${stringResource(R.string.action_select)} ${stringResource(R.string.label_subcategory)}" },
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.5.sp,
                                         color = if (selectedSubcategory.isNotBlank()) primaryText else secondaryText,
@@ -1263,7 +1292,7 @@ fun QuickEntryContent(
                     ) {
                         if (availableSubcategories.isEmpty()) {
                             DropdownMenuItem(
-                                text = { Text("No subcategories available", fontSize = 12.sp, color = secondaryText) },
+                                text = { Text(stringResource(R.string.qe_no_subs), fontSize = 12.sp, color = secondaryText) },
                                 onClick = { showSubcategoryDropdown = false }
                             )
                         } else {
@@ -1325,7 +1354,7 @@ fun QuickEntryContent(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Note",
+                                        text = stringResource(R.string.label_note),
                                         fontSize = 10.5.sp,
                                         color = secondaryText
                                     )
@@ -1359,7 +1388,7 @@ fun QuickEntryContent(
                                         decorationBox = { innerTextField ->
                                             if (noteText.isBlank()) {
                                                 Text(
-                                                    text = "Add a short note (optional)",
+                                                    text = stringResource(R.string.qe_note_hint),
                                                     fontSize = 13.sp,
                                                     color = secondaryText
                                                 )
@@ -1398,7 +1427,7 @@ fun QuickEntryContent(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Description",
+                                        text = stringResource(R.string.label_description),
                                         fontSize = 11.sp,
                                         color = secondaryText
                                     )
@@ -1426,7 +1455,7 @@ fun QuickEntryContent(
                                         decorationBox = { innerTextField ->
                                             if (descriptionText.isBlank()) {
                                                 Text(
-                                                    text = "Add more details (optional)",
+                                                    text = stringResource(R.string.qe_desc_hint),
                                                     fontSize = 13.5.sp,
                                                     color = secondaryText
                                                 )
@@ -1462,13 +1491,16 @@ fun QuickEntryContent(
                 ) {
                     Icon(
                         imageVector = Icons.Default.CalendarToday,
-                        contentDescription = "Select Date",
+                        contentDescription = stringResource(R.string.records_pick_date),
                         tint = secondaryText,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Date: ${SimpleDateFormat("MMM dd, yyyy", Locale.US).format(Date(selectedDateMillis))}",
+                        text = stringResource(
+                            R.string.acc_detail_date_val,
+                            LanguageService.formatLocalizedDate(selectedDateMillis, "MMM dd, yyyy", currentLanguage)
+                        ),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = primaryText
@@ -1486,7 +1518,7 @@ fun QuickEntryContent(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Instant Entry",
+                        text = stringResource(R.string.qe_instant_entry),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = accentPrimary
@@ -1521,7 +1553,7 @@ fun QuickEntryContent(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Saved! Ready for next entry",
+                            text = stringResource(R.string.qe_saved_next),
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (financeColors.isDark) MintAccent else DarkGreenContainer
@@ -1559,10 +1591,10 @@ fun QuickEntryContent(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Save & Add Another",
+                            text = stringResource(R.string.entry_save_add_another),
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             color = if (financeColors.isDark) MintAccent else solidActionGreen
                         )
@@ -1589,10 +1621,10 @@ fun QuickEntryContent(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = if (isTransferMode) "Save Transfer" else "Save Entry",
+                            text = if (isTransferMode) stringResource(R.string.qe_save_transfer) else stringResource(R.string.qe_save_entry),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             color = PureWhite
                         )
@@ -1607,7 +1639,7 @@ fun QuickEntryContent(
                         .testTag("quick_entry_cancel_button")
                 ) {
                     Text(
-                        text = "Cancel",
+                        text = stringResource(R.string.action_cancel),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
                         color = secondaryText
@@ -1649,7 +1681,7 @@ fun QuickEntryContent(
                             }
                         }
                         Text(
-                            text = if (isTransferMode) "✓ Transfer Saved" else "✓ Saved",
+                            text = if (isTransferMode) stringResource(R.string.qe_transfer_saved) else stringResource(R.string.qe_saved),
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = PureWhite
@@ -1670,12 +1702,12 @@ fun QuickEntryContent(
                     datePickerState.selectedDateMillis?.let { selectedDateMillis = it }
                     showDatePicker = false
                 }) {
-                    Text("OK", color = accentPrimary, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_confirm), color = accentPrimary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text("Cancel", color = secondaryText)
+                    Text(stringResource(R.string.action_cancel), color = secondaryText)
                 }
             }
         ) {

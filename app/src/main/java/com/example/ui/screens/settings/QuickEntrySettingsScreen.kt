@@ -15,11 +15,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.domain.LanguageService
 import com.example.domain.QuickEntryConfig
 import com.example.domain.QuickEntryFilterEngine
 import com.example.ui.FinanceViewModel
@@ -42,6 +47,7 @@ fun QuickEntrySettingsScreen(
 ) {
     BackHandler { onBack() }
 
+    val context = LocalContext.current
     val config by viewModel.quickEntryConfig.collectAsState()
     val accounts by viewModel.visibleAccounts.collectAsState()
     val expenseCategories by viewModel.visibleExpenseCatalogCategories.collectAsState()
@@ -103,21 +109,21 @@ fun QuickEntrySettingsScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         IconButton(onClick = onBack, modifier = Modifier.testTag("qe_settings_back")) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                         }
                         Column {
                             Text(
-                                text = "Quick Entry",
+                                text = stringResource(R.string.qe_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Affects only Quick Entry & widget",
+                                text = stringResource(R.string.qe_settings_subtitle),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -128,14 +134,14 @@ fun QuickEntrySettingsScreen(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier.heightIn(min = 40.dp).testTag("qe_select_all_button")
                         ) {
-                            Text("Select all", fontSize = 12.sp, maxLines = 1)
+                            Text(stringResource(R.string.action_select_all), fontSize = 12.sp, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { viewModel.resetQuickEntryConfig() },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier.heightIn(min = 40.dp).testTag("qe_reset_button")
                         ) {
-                            Text("Reset", fontSize = 12.sp, maxLines = 1)
+                            Text(stringResource(R.string.action_reset), fontSize = 12.sp, maxLines = 1)
                         }
                     }
                 }
@@ -157,12 +163,12 @@ fun QuickEntrySettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
-                                text = "Include new items automatically",
+                                text = stringResource(R.string.qe_include_new_title),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Newly added accounts or categories appear in Quick Entry automatically.",
+                                text = stringResource(R.string.qe_include_new_sub),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -194,19 +200,19 @@ fun QuickEntrySettingsScreen(
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Accounts", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                text = { Text(stringResource(R.string.label_accounts), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 modifier = Modifier.testTag("qe_tab_accounts")
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Expense", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                text = { Text(stringResource(R.string.type_expense), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 modifier = Modifier.testTag("qe_tab_expense")
             )
             Tab(
                 selected = selectedTab == 2,
                 onClick = { selectedTab = 2 },
-                text = { Text("Income", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                text = { Text(stringResource(R.string.type_income), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 modifier = Modifier.testTag("qe_tab_income")
             )
         }
@@ -230,7 +236,7 @@ fun QuickEntrySettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Using custom Quick Entry account order",
+                                    text = stringResource(R.string.qe_custom_order_note),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.weight(1f)
@@ -240,7 +246,7 @@ fun QuickEntrySettingsScreen(
                                         copy(hasCustomAccountOrder = false, accountOrderKeys = emptyList())
                                     }
                                 }) {
-                                    Text("Use global sort", fontSize = 12.sp)
+                                    Text(stringResource(R.string.qe_use_global_sort), fontSize = 12.sp)
                                 }
                             }
                         }
@@ -267,7 +273,7 @@ fun QuickEntrySettingsScreen(
                                 checked = isChecked,
                                 onCheckedChange = { checked ->
                                     if (!checked && !QuickEntryFilterEngine.canHideAccount(acc, accounts, config)) {
-                                        viewModel.showMessage("Keep at least one account enabled in Quick Entry")
+                                        viewModel.showMessage(LanguageService.getLocalizedString(context, R.string.qe_keep_one_account))
                                     } else {
                                         viewModel.updateQuickEntryConfig {
                                             val nextHidden = hiddenAccountKeys.toMutableSet()
@@ -293,7 +299,7 @@ fun QuickEntrySettingsScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (isDefault) "${acc.group} · Default" else acc.group,
+                                    text = if (isDefault) stringResource(R.string.qe_default_badge, acc.group) else acc.group,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (isDefault) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -310,7 +316,7 @@ fun QuickEntrySettingsScreen(
                             ) {
                                 Icon(
                                     imageVector = if (isDefault) Icons.Default.Star else Icons.Default.StarBorder,
-                                    contentDescription = "Set default account",
+                                    contentDescription = stringResource(R.string.qe_set_default_account),
                                     tint = if (isDefault) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -325,7 +331,7 @@ fun QuickEntrySettingsScreen(
                                     }
                                 }
                             ) {
-                                Icon(Icons.Default.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.ArrowUpward, contentDescription = stringResource(R.string.action_move_up), modifier = Modifier.size(18.dp))
                             }
                             IconButton(
                                 enabled = index < orderedAccounts.lastIndex,
@@ -338,7 +344,7 @@ fun QuickEntrySettingsScreen(
                                     }
                                 }
                             ) {
-                                Icon(Icons.Default.ArrowDownward, contentDescription = "Move down", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.ArrowDownward, contentDescription = stringResource(R.string.action_move_down), modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -372,7 +378,11 @@ fun QuickEntrySettingsScreen(
                                     checked = isChecked,
                                     onCheckedChange = { checked ->
                                         if (!checked && !QuickEntryFilterEngine.canHideCategory(catType, cat, catsList, config)) {
-                                            viewModel.showMessage("Keep at least one ${catType.lowercase()} category enabled in Quick Entry")
+                                            val localizedType = LanguageService.getLocalizedString(
+                                                context,
+                                                if (catType == "INCOME") R.string.type_income else R.string.type_expense
+                                            )
+                                            viewModel.showMessage(LanguageService.getLocalizedString(context, R.string.qe_keep_one_cat, localizedType))
                                         } else {
                                             viewModel.updateQuickEntryConfig {
                                                 if (catType == "INCOME") {
@@ -406,11 +416,14 @@ fun QuickEntrySettingsScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    val subsCountText = pluralStringResource(
+                                        R.plurals.count_subcategories,
+                                        cat.subcategories.size,
+                                        cat.subcategories.size
+                                    )
+                                    val defaultSuffix = stringResource(R.string.qe_default_suffix)
                                     Text(
-                                        text = buildString {
-                                            append("${cat.subcategories.size} sub-categories")
-                                            if (isDefault) append(" · Default")
-                                        },
+                                        text = if (isDefault) "$subsCountText$defaultSuffix" else subsCountText,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (isDefault) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -431,7 +444,7 @@ fun QuickEntrySettingsScreen(
                                 ) {
                                     Icon(
                                         imageVector = if (isDefault) Icons.Default.Star else Icons.Default.StarBorder,
-                                        contentDescription = "Set default category",
+                                        contentDescription = stringResource(R.string.qe_set_default_cat),
                                         tint = if (isDefault) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -447,7 +460,7 @@ fun QuickEntrySettingsScreen(
                                         }
                                     }
                                 ) {
-                                    Icon(Icons.Default.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.ArrowUpward, contentDescription = stringResource(R.string.action_move_up), modifier = Modifier.size(18.dp))
                                 }
                                 IconButton(
                                     enabled = index < catsList.lastIndex,
@@ -461,7 +474,7 @@ fun QuickEntrySettingsScreen(
                                         }
                                     }
                                 ) {
-                                    Icon(Icons.Default.ArrowDownward, contentDescription = "Move down", modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.ArrowDownward, contentDescription = stringResource(R.string.action_move_down), modifier = Modifier.size(18.dp))
                                 }
                                 if (cat.subcategories.isNotEmpty()) {
                                     IconButton(
@@ -472,7 +485,7 @@ fun QuickEntrySettingsScreen(
                                     ) {
                                         Icon(
                                             imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                            contentDescription = "Toggle sub-categories"
+                                            contentDescription = stringResource(R.string.qe_toggle_subs)
                                         )
                                     }
                                 }
@@ -525,7 +538,7 @@ fun QuickEntrySettingsScreen(
                                                 }
                                             }
                                         ) {
-                                            Icon(Icons.Default.ArrowUpward, contentDescription = "Move sub up", modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Default.ArrowUpward, contentDescription = stringResource(R.string.action_move_up), modifier = Modifier.size(16.dp))
                                         }
                                         IconButton(
                                             enabled = sIdx < orderedSubs.lastIndex,
@@ -538,7 +551,7 @@ fun QuickEntrySettingsScreen(
                                                 }
                                             }
                                         ) {
-                                            Icon(Icons.Default.ArrowDownward, contentDescription = "Move sub down", modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Default.ArrowDownward, contentDescription = stringResource(R.string.action_move_down), modifier = Modifier.size(16.dp))
                                         }
                                     }
                                 }

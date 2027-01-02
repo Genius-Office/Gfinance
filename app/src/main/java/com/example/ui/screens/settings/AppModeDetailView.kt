@@ -19,10 +19,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.domain.AppMode
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
@@ -83,13 +85,17 @@ fun AppModeDetailView(
                             Spacer(modifier = Modifier.width(14.dp))
                             Column {
                                 Text(
-                                    text = if (isPro) "Pro Mode Active" else "Learner Mode Active",
+                                    text = stringResource(
+                                        if (isPro) R.string.set_mode_pro_active else R.string.set_mode_learner_active
+                                    ),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = PureWhite
                                 )
                                 Text(
-                                    text = if (isPro) "Classic, uncluttered view • No explanations" else "Explanations & feature guides available",
+                                    text = stringResource(
+                                        if (isPro) R.string.set_mode_pro_short else R.string.set_mode_learner_short
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = SlateGrey300
                                 )
@@ -121,10 +127,10 @@ fun AppModeDetailView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Tap any card below to switch modes instantly",
+                            text = stringResource(R.string.set_mode_tap_switch),
                             fontSize = 12.sp,
                             color = SlateGrey300,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
@@ -133,7 +139,9 @@ fun AppModeDetailView(
                             color = MintAccent.copy(alpha = 0.18f)
                         ) {
                             Text(
-                                text = currentMode.badgeLabel,
+                                text = stringResource(
+                                    if (isPro) R.string.settings_badge_pro else R.string.settings_badge_learner
+                                ),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MintAccent,
@@ -148,7 +156,7 @@ fun AppModeDetailView(
         // Section Title
         item {
             Text(
-                text = "CHOOSE APPLICATION MODE",
+                text = stringResource(R.string.set_mode_choose_header),
                 style = MaterialTheme.typography.labelSmall,
                 color = colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Bold,
@@ -205,7 +213,7 @@ fun AppModeDetailView(
                             Column {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "Learner Mode",
+                                        text = stringResource(R.string.set_mode_learner_title),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = colorScheme.onSurface
@@ -217,7 +225,7 @@ fun AppModeDetailView(
                                             color = ForestGreenPrimary
                                         ) {
                                             Text(
-                                                text = "ACTIVE",
+                                                text = stringResource(R.string.lang_active_badge),
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = PureWhite,
@@ -227,7 +235,7 @@ fun AppModeDetailView(
                                     }
                                 }
                                 Text(
-                                    text = "Exploratory & educational with feature context",
+                                    text = stringResource(R.string.set_mode_learner_sub),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colorScheme.onSurfaceVariant
                                 )
@@ -246,7 +254,7 @@ fun AppModeDetailView(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
-                        text = "What is enabled in Learner Mode:",
+                        text = stringResource(R.string.set_mode_learner_whats_on),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
                         color = colorScheme.onSurface
@@ -255,19 +263,19 @@ fun AppModeDetailView(
 
                     ModeFeatureBullet(
                         icon = Icons.Default.Info,
-                        text = "Explanations on what different features & formulas mean are fully available"
+                        text = stringResource(R.string.set_mode_learner_p1)
                     )
                     ModeFeatureBullet(
                         icon = Icons.AutoMirrored.Filled.MenuBook,
-                        text = "Step-by-step master guides, answers & Knowledge Centre available via Top Bar"
+                        text = stringResource(R.string.set_mode_learner_p2)
                     )
                     ModeFeatureBullet(
                         icon = Icons.Default.Lightbulb,
-                        text = "Contextual helper tips, subtitles & instructions beneath tabs and cards"
+                        text = stringResource(R.string.set_mode_learner_p3)
                     )
                     ModeFeatureBullet(
                         icon = Icons.Default.Description,
-                        text = "Full descriptions for allocation frameworks, budget rules & habit psychology"
+                        text = stringResource(R.string.set_mode_learner_p4)
                     )
                 }
             }
@@ -321,7 +329,7 @@ fun AppModeDetailView(
                             Column {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "Pro Mode",
+                                        text = stringResource(R.string.set_mode_pro_title),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = colorScheme.onSurface
@@ -333,7 +341,7 @@ fun AppModeDetailView(
                                             color = NavyPrimary
                                         ) {
                                             Text(
-                                                text = "ACTIVE",
+                                                text = stringResource(R.string.lang_active_badge),
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = PureWhite,
@@ -343,7 +351,7 @@ fun AppModeDetailView(
                                     }
                                 }
                                 Text(
-                                    text = "Clean, classic, icon-driven view • No explanations",
+                                    text = stringResource(R.string.set_mode_pro_sub),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colorScheme.onSurfaceVariant
                                 )
@@ -362,7 +370,7 @@ fun AppModeDetailView(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
-                        text = "What changes in Pro Mode:",
+                        text = stringResource(R.string.set_mode_pro_changes),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
                         color = colorScheme.onSurface
@@ -371,19 +379,19 @@ fun AppModeDetailView(
 
                     ModeFeatureBullet(
                         icon = Icons.Default.DoneAll,
-                        text = "Removes all explanations of app functionality, formulas, and tabs"
+                        text = stringResource(R.string.set_mode_pro_p1)
                     )
                     ModeFeatureBullet(
                         icon = Icons.Default.ViewCompact,
-                        text = "Eliminates empty vacant spaces with a compact, classic arrangement"
+                        text = stringResource(R.string.set_mode_pro_p2)
                     )
                     ModeFeatureBullet(
                         icon = Icons.Default.Widgets,
-                        text = "Streamlined features, tabs, and buttons focused purely on metrics & actions"
+                        text = stringResource(R.string.set_mode_pro_p3)
                     )
                     ModeFeatureBullet(
                         icon = Icons.Default.Speed,
-                        text = "Clean executive view: minimal distraction and faster financial operations"
+                        text = stringResource(R.string.set_mode_pro_p4)
                     )
                 }
             }
@@ -399,14 +407,14 @@ fun AppModeDetailView(
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Text(
-                        text = "Feature Layout Comparison",
+                        text = stringResource(R.string.set_mode_compare_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Key visual differences between the two modes",
+                        text = stringResource(R.string.set_mode_compare_sub),
                         style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.onSurfaceVariant
                     )
@@ -421,7 +429,7 @@ fun AppModeDetailView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "FEATURE",
+                            text = stringResource(R.string.set_mode_col_feature),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.6.sp,
@@ -429,7 +437,7 @@ fun AppModeDetailView(
                             modifier = Modifier.weight(1.2f)
                         )
                         Text(
-                            text = "LEARNER",
+                            text = stringResource(R.string.settings_badge_learner),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.6.sp,
@@ -438,7 +446,7 @@ fun AppModeDetailView(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "PRO",
+                            text = stringResource(R.string.settings_badge_pro),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.6.sp,
@@ -449,37 +457,37 @@ fun AppModeDetailView(
                     HorizontalDivider(color = financeColors.cardBorder, modifier = Modifier.padding(bottom = 8.dp))
 
                     ComparisonRow(
-                        attribute = "Feature Explanations",
-                        learnerVal = "Detailed & visible",
-                        proVal = "Hidden / Removed"
+                        attribute = stringResource(R.string.set_mode_row_explanations),
+                        learnerVal = stringResource(R.string.set_mode_row_explanations_l),
+                        proVal = stringResource(R.string.set_mode_row_explanations_p)
                     )
                     HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
 
                     ComparisonRow(
-                        attribute = "Vacant Space & Padding",
-                        learnerVal = "Standard spacing",
-                        proVal = "Compact & classic"
+                        attribute = stringResource(R.string.set_mode_row_spacing),
+                        learnerVal = stringResource(R.string.set_mode_row_spacing_l),
+                        proVal = stringResource(R.string.set_mode_row_spacing_p)
                     )
                     HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
 
                     ComparisonRow(
-                        attribute = "Top Bar Help Button",
-                        learnerVal = "Always visible",
-                        proVal = "Clean & uncluttered"
+                        attribute = stringResource(R.string.set_mode_row_help),
+                        learnerVal = stringResource(R.string.set_mode_row_help_l),
+                        proVal = stringResource(R.string.set_mode_row_help_p)
                     )
                     HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
 
                     ComparisonRow(
-                        attribute = "Tab & Button Layout",
-                        learnerVal = "Icons + Subtitles",
-                        proVal = "Pure Icons & Metrics"
+                        attribute = stringResource(R.string.set_mode_row_tabs),
+                        learnerVal = stringResource(R.string.set_mode_row_tabs_l),
+                        proVal = stringResource(R.string.set_mode_row_tabs_p)
                     )
                     HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
 
                     ComparisonRow(
-                        attribute = "Settings Items",
-                        learnerVal = "2-line explanations",
-                        proVal = "Sleek 54dp classic tiles"
+                        attribute = stringResource(R.string.set_mode_row_settings),
+                        learnerVal = stringResource(R.string.set_mode_row_settings_l),
+                        proVal = stringResource(R.string.set_mode_row_settings_p)
                     )
                 }
             }

@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -15,7 +14,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -48,6 +46,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,17 +55,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.domain.CurrencyService
 import com.example.domain.EvaluatedGroupData
-import com.example.domain.ExpenseGroup
 import com.example.domain.GroupExpenseItem
+import com.example.domain.LanguageService
 import com.example.ui.FinanceViewModel
 import com.example.ui.components.EvaluatorGroupSettingsDialog
 import com.example.ui.components.parseHexColor
 import com.example.ui.theme.*
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -189,6 +188,7 @@ fun VisualBreakdownScreen(
     val analyticsPeriod by viewModel.analyticsPeriodState.collectAsState()
     val transactions = customTransactions ?: allTransactions
     val baseCurrency by viewModel.baseCurrency.collectAsState()
+    val currentLanguage by viewModel.currentLanguage.collectAsState()
 
     // View toggle: Income on left, Expense in center, Visual Evaluator denoted by an icon on the side of expenses
     var selectedViewType by remember(initialViewType) { mutableStateOf(initialViewType ?: BreakdownViewType.EXPENSES) }
@@ -231,9 +231,63 @@ fun VisualBreakdownScreen(
     var popupOffsetX by remember { mutableFloatStateOf(0f) }
     var popupOffsetY by remember { mutableFloatStateOf(0f) }
 
-    // Header date display string derived directly from shared analyticsPeriod
-    val periodDisplayString = remember(analyticsPeriod, useFilteredRecordsOverride) {
-        if (useFilteredRecordsOverride) "Filtered Records" else analyticsPeriod.compactLabel()
+    val filteredRecordsLabel = stringResource(R.string.nav_records)
+    val periodDayLabel = stringResource(R.string.label_daily)
+    val periodWeekLabel = stringResource(R.string.label_weekly)
+    val period3MLabel = stringResource(R.string.deadline_preset_3m)
+    val periodYearLabel = stringResource(R.string.label_year)
+    val periodCustomLabel = stringResource(R.string.label_custom)
+    val otherExpenseLabel = stringResource(R.string.home_other_expense)
+
+    // Header date display string derived directly from shared analyticsPeriod (localized dates)
+    val periodDisplayString = remember(analyticsPeriod, useFilteredRecordsOverride, currentLanguage, filteredRecordsLabel) {
+        if (useFilteredRecordsOverride) {
+            filteredRecordsLabel
+        } else {
+            val (start, end) = analyticsPeriod.resolveBounds()
+            when (analyticsPeriod.kind) {
+                com.example.domain.AnalyticsPeriodKind.DAY ->
+                    LanguageService.formatLocalizedDate(start, "d MMM yyyy", currentLanguage)
+                com.example.domain.AnalyticsPeriodKind.WEEK ->
+                    "${LanguageService.formatLocalizedDate(start, "d MMM yyyy", currentLanguage)} – ${LanguageService.formatLocalizedDate(end, "d MMM yyyy", currentLanguage)}"
+                com.example.domain.AnalyticsPeriodKind.MONTH ->
+                    LanguageService.formatLocalizedDate(start, "MMMM yyyy", currentLanguage)
+                com.example.domain.AnalyticsPeriodKind.LAST_3_MONTHS ->
+                    "${LanguageService.formatLocalizedDate(start, "d MMM yyyy", currentLanguage)} – ${LanguageService.formatLocalizedDate(end, "d MMM yyyy", currentLanguage)}"
+                com.example.domain.AnalyticsPeriodKind.YEAR ->
+                    LanguageService.formatLocalizedDate(start, "yyyy", currentLanguage)
+                com.example.domain.AnalyticsPeriodKind.CUSTOM ->
+                    "${LanguageService.formatLocalizedDate(start, "d MMM yyyy", currentLanguage)} – ${LanguageService.formatLocalizedDate(end, "d MMM yyyy", currentLanguage)}"
+            }
+        }
+    }
+
+    val periodBannerString = remember(
+        analyticsPeriod,
+        useFilteredRecordsOverride,
+        currentLanguage,
+        filteredRecordsLabel,
+        periodDayLabel,
+        periodWeekLabel,
+        period3MLabel,
+        periodYearLabel,
+        periodCustomLabel
+    ) {
+        if (useFilteredRecordsOverride) {
+            filteredRecordsLabel
+        } else {
+            val (start, end) = analyticsPeriod.resolveBounds()
+            val startDmy = LanguageService.formatLocalizedDate(start, "d MMM yyyy", currentLanguage)
+            val endDmy = LanguageService.formatLocalizedDate(end, "d MMM yyyy", currentLanguage)
+            when (analyticsPeriod.kind) {
+                com.example.domain.AnalyticsPeriodKind.DAY -> "$periodDayLabel: $startDmy"
+                com.example.domain.AnalyticsPeriodKind.WEEK -> "$periodWeekLabel: $startDmy – $endDmy"
+                com.example.domain.AnalyticsPeriodKind.MONTH -> "${LanguageService.formatLocalizedDate(start, "MMMM yyyy", currentLanguage)}: $startDmy – $endDmy"
+                com.example.domain.AnalyticsPeriodKind.LAST_3_MONTHS -> "$period3MLabel: $startDmy – $endDmy"
+                com.example.domain.AnalyticsPeriodKind.YEAR -> "$periodYearLabel ${LanguageService.formatLocalizedDate(start, "yyyy", currentLanguage)}: $startDmy – $endDmy"
+                com.example.domain.AnalyticsPeriodKind.CUSTOM -> "$periodCustomLabel: $startDmy – $endDmy"
+            }
+        }
     }
 
     // Filter transactions strictly according to shared analyticsPeriod (exact bounds + active account filter)
@@ -283,7 +337,7 @@ fun VisualBreakdownScreen(
             val percentageOfTotal = ((groupAmount / effTotalExp) * 100).toFloat()
 
             val effGroupAmount = if (groupAmount > 0) groupAmount else 1.0
-            val expenseItems = groupTxs.groupBy { it.category.ifBlank { "Other Expense" } }
+            val expenseItems = groupTxs.groupBy { it.category.ifBlank { otherExpenseLabel } }
                 .map { (cat, txList) ->
                     val catAmount = txList.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
                     GroupExpenseItem(
@@ -359,7 +413,7 @@ fun VisualBreakdownScreen(
             }
 
             val isIncome = selectedViewType == BreakdownViewType.INCOME
-            val sortedList = filtered.groupBy { it.category.ifBlank { "Other" } }
+            val sortedList = filtered.groupBy { it.category.ifBlank { otherExpenseLabel } }
                 .mapValues { entry ->
                     entry.value.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
                 }
@@ -411,7 +465,7 @@ fun VisualBreakdownScreen(
                             },
                             modifier = Modifier.size(32.dp)
                         ) {
-                            Icon(Icons.Default.ChevronLeft, contentDescription = "Previous Period", tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.ChevronLeft, contentDescription = stringResource(R.string.acc_detail_prev_period), tint = Color.White, modifier = Modifier.size(20.dp))
                         }
 
                         Box(modifier = Modifier.weight(1f, fill = false)) {
@@ -446,7 +500,7 @@ fun VisualBreakdownScreen(
                                     Spacer(modifier = Modifier.width(2.dp))
                                     Icon(
                                         Icons.Default.ArrowDropDown,
-                                        contentDescription = "Period Options Dropdown",
+                                        contentDescription = stringResource(R.string.budget_period_options_cd),
                                         tint = MintAccent,
                                         modifier = Modifier.size(17.dp)
                                     )
@@ -459,10 +513,18 @@ fun VisualBreakdownScreen(
                             ) {
                                 com.example.domain.AnalyticsPeriodKind.entries.forEach { kind ->
                                     val isSelected = !useFilteredRecordsOverride && analyticsPeriod.kind == kind
+                                    val kindLabel = when (kind) {
+                                        com.example.domain.AnalyticsPeriodKind.DAY -> stringResource(R.string.label_daily)
+                                        com.example.domain.AnalyticsPeriodKind.WEEK -> stringResource(R.string.label_weekly)
+                                        com.example.domain.AnalyticsPeriodKind.MONTH -> stringResource(R.string.label_month)
+                                        com.example.domain.AnalyticsPeriodKind.LAST_3_MONTHS -> stringResource(R.string.deadline_preset_3m)
+                                        com.example.domain.AnalyticsPeriodKind.YEAR -> stringResource(R.string.label_year)
+                                        com.example.domain.AnalyticsPeriodKind.CUSTOM -> stringResource(R.string.budget_custom_date_range)
+                                    }
                                     DropdownMenuItem(
                                         text = {
                                             Text(
-                                                text = if (kind == com.example.domain.AnalyticsPeriodKind.CUSTOM) "Custom Date Range..." else kind.label,
+                                                text = kindLabel,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                                 color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Unspecified
                                             )
@@ -492,7 +554,7 @@ fun VisualBreakdownScreen(
                                     DropdownMenuItem(
                                         text = {
                                             Text(
-                                                text = "Filtered Records",
+                                                text = filteredRecordsLabel,
                                                 fontWeight = if (useFilteredRecordsOverride) FontWeight.Bold else FontWeight.Normal,
                                                 color = if (useFilteredRecordsOverride) MaterialTheme.colorScheme.primary else Color.Unspecified
                                             )
@@ -515,7 +577,7 @@ fun VisualBreakdownScreen(
                             },
                             modifier = Modifier.size(32.dp)
                         ) {
-                            Icon(Icons.Default.ChevronRight, contentDescription = "Next Period", tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.ChevronRight, contentDescription = stringResource(R.string.acc_detail_next_period), tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                     }
 
@@ -538,7 +600,7 @@ fun VisualBreakdownScreen(
             },
             navigationIcon = {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = Color.White)
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(
@@ -564,7 +626,7 @@ fun VisualBreakdownScreen(
                         modifier = Modifier.fillMaxWidth().testTag("breakdown_active_period_banner")
                     ) {
                         Text(
-                            text = if (useFilteredRecordsOverride) "Filtered Records" else analyticsPeriod.detailBannerLabel(),
+                            text = periodBannerString,
                             color = MintAccent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -579,7 +641,7 @@ fun VisualBreakdownScreen(
                             FilterChip(
                                 selected = analyticsPeriod.accountFilterId == null,
                                 onClick = { viewModel.updateAnalyticsPeriodState { copy(accountFilterId = null) } },
-                                label = { Text("All Accounts", fontSize = 11.sp, maxLines = 1) }
+                                label = { Text(stringResource(R.string.visual_all_accounts), fontSize = 11.sp, maxLines = 1) }
                             )
                             allAccounts.filter { !it.isHidden }.forEach { acc ->
                                 FilterChip(
@@ -600,9 +662,8 @@ fun VisualBreakdownScreen(
             // Interactive Custom Date Range Bar (When Custom is selected)
             if (!useFilteredRecordsOverride && analyticsPeriod.kind == com.example.domain.AnalyticsPeriodKind.CUSTOM) {
                 item {
-                    val dateFormat = remember { SimpleDateFormat("d MMM yyyy", Locale.US) }
-                    val startStr = dateFormat.format(Date(analyticsPeriod.customStartMillis))
-                    val endStr = dateFormat.format(Date(analyticsPeriod.customEndMillis))
+                    val startStr = LanguageService.formatLocalizedDate(analyticsPeriod.customStartMillis, "d MMM yyyy", currentLanguage)
+                    val endStr = LanguageService.formatLocalizedDate(analyticsPeriod.customEndMillis, "d MMM yyyy", currentLanguage)
 
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -619,7 +680,7 @@ fun VisualBreakdownScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "CUSTOM EVALUATION RANGE",
+                                    text = stringResource(R.string.budget_custom_eval_range),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MintAccent,
@@ -632,7 +693,7 @@ fun VisualBreakdownScreen(
                                 ) {
                                     Icon(Icons.Default.EditCalendar, contentDescription = null, tint = MintAccent, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Pick Range", color = MintAccent, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.budget_pick_range), color = MintAccent, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
 
@@ -680,7 +741,7 @@ fun VisualBreakdownScreen(
                                     ) {
                                         Icon(Icons.Default.CalendarToday, contentDescription = null, tint = MintAccent, modifier = Modifier.size(14.dp))
                                         Column {
-                                            Text("FIRST DATE", fontSize = 8.5.sp, color = SlateGrey400, fontWeight = FontWeight.Bold)
+                                            Text(stringResource(R.string.budget_first_date), fontSize = 8.5.sp, color = SlateGrey400, fontWeight = FontWeight.Bold)
                                             Text(startStr, fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
@@ -725,7 +786,7 @@ fun VisualBreakdownScreen(
                                     ) {
                                         Icon(Icons.Default.Event, contentDescription = null, tint = MintAccent, modifier = Modifier.size(14.dp))
                                         Column {
-                                            Text("END DATE", fontSize = 8.5.sp, color = SlateGrey400, fontWeight = FontWeight.Bold)
+                                            Text(stringResource(R.string.budget_end_date), fontSize = 8.5.sp, color = SlateGrey400, fontWeight = FontWeight.Bold)
                                             Text(endStr, fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
@@ -778,10 +839,12 @@ fun VisualBreakdownScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Income",
+                                text = stringResource(R.string.type_income),
                                 color = if (selectedViewType == BreakdownViewType.INCOME) Color.White else Color.LightGray,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.5.sp
+                                fontSize = 12.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -818,10 +881,12 @@ fun VisualBreakdownScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Expense",
+                                text = stringResource(R.string.type_expense),
                                 color = if (selectedViewType == BreakdownViewType.EXPENSES) Color.White else Color.LightGray,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.5.sp
+                                fontSize = 12.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -849,7 +914,7 @@ fun VisualBreakdownScreen(
                         ) {
                             Icon(
                                 Icons.Default.Insights,
-                                contentDescription = "Visual Evaluator",
+                                contentDescription = stringResource(R.string.visual_title),
                                 tint = if (selectedViewType == BreakdownViewType.VISUAL_EVALUATOR) Color(0xFFDDD6FE) else Color.LightGray,
                                 modifier = Modifier.size(19.dp)
                             )
@@ -893,13 +958,13 @@ fun VisualBreakdownScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
                                         Text(
-                                            text = "Visual Evaluator",
+                                            text = stringResource(R.string.visual_title),
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 14.5.sp
                                         )
                                         Text(
-                                            text = "Necessity • Essentials • Investments",
+                                            text = stringResource(R.string.visual_subtitle),
                                             color = Color(0xFFA78BFA),
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 10.5.sp
@@ -917,7 +982,7 @@ fun VisualBreakdownScreen(
                                 ) {
                                     Icon(
                                         Icons.Default.Tune,
-                                        contentDescription = "Group Settings",
+                                        contentDescription = stringResource(R.string.eval_groups_title),
                                         tint = Color(0xFFDDD6FE),
                                         modifier = Modifier.size(17.dp)
                                     )
@@ -928,7 +993,7 @@ fun VisualBreakdownScreen(
 
                             if (com.example.domain.LocalAppMode.current == com.example.domain.AppMode.LEARNER) {
                                 Text(
-                                    text = "Evaluates spending by core necessity, daily operational essentials, and investments. Select any group below to see the percentage spent on each expense.",
+                                    text = stringResource(R.string.eval_groups_manage_hint),
                                     color = Color.LightGray,
                                     fontSize = 11.sp,
                                     lineHeight = 15.sp
@@ -942,7 +1007,7 @@ fun VisualBreakdownScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column {
-                                    Text("Total Evaluated Expenses", style = MaterialTheme.typography.labelSmall, color = Color.LightGray, fontSize = 10.sp)
+                                    Text(stringResource(R.string.visual_total_evaluated), style = MaterialTheme.typography.labelSmall, color = Color.LightGray, fontSize = 10.sp)
                                     Text(
                                         text = CurrencyService.formatDisplayAmount(totalExpenses, baseCurrency, withSuffixSlashEquals = true),
                                         color = Color(0xFFFF8A80),
@@ -953,13 +1018,13 @@ fun VisualBreakdownScreen(
 
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        text = if (selectedEvaluatorGroup != null) "Focus Group" else "Status",
+                                        text = if (selectedEvaluatorGroup != null) stringResource(R.string.visual_focus_group) else stringResource(R.string.visual_status),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color.LightGray,
                                         fontSize = 10.sp
                                     )
                                     Text(
-                                        text = if (selectedEvaluatorGroup != null) selectedEvaluatorGroup!! else "${evaluatedGroups.count { it.totalAmount > 0 }} active groups",
+                                        text = if (selectedEvaluatorGroup != null) selectedEvaluatorGroup!! else stringResource(R.string.visual_active_groups, evaluatedGroups.count { it.totalAmount > 0 }),
                                         color = Color(0xFFC4B5FD),
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 12.5.sp
@@ -991,7 +1056,7 @@ fun VisualBreakdownScreen(
                                 .testTag("evaluator_chip_all_groups")
                         ) {
                             Text(
-                                text = "All Groups",
+                                text = stringResource(R.string.visual_all_groups),
                                 color = Color.White,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1050,11 +1115,12 @@ fun VisualBreakdownScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = "Total Income",
+                                text = stringResource(R.string.home_total_income),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.LightGray,
                                 fontSize = 10.sp,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = CurrencyService.formatDisplayAmount(
@@ -1077,11 +1143,12 @@ fun VisualBreakdownScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = "Net Balance",
+                                text = stringResource(R.string.visual_net_balance),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = SlateGrey400,
                                 fontSize = 10.sp,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = (if (netBalance >= 0) "+" else "") + CurrencyService.formatDisplayAmount(netBalance, baseCurrency, withSuffixSlashEquals = useSlash),
@@ -1100,11 +1167,12 @@ fun VisualBreakdownScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = "Total Expenses",
+                                text = stringResource(R.string.visual_total_expenses),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.LightGray,
                                 fontSize = 10.sp,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = CurrencyService.formatDisplayAmount(
@@ -1149,9 +1217,9 @@ fun VisualBreakdownScreen(
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = when (selectedViewType) {
-                                    BreakdownViewType.VISUAL_EVALUATOR -> "No expenses to evaluate for $periodDisplayString"
-                                    BreakdownViewType.EXPENSES -> "No expenses logged for $periodDisplayString"
-                                    BreakdownViewType.INCOME -> "No income logged for $periodDisplayString"
+                                    BreakdownViewType.VISUAL_EVALUATOR -> stringResource(R.string.visual_no_expenses_eval, periodDisplayString)
+                                    BreakdownViewType.EXPENSES -> stringResource(R.string.visual_no_expenses_logged, periodDisplayString)
+                                    BreakdownViewType.INCOME -> stringResource(R.string.visual_no_income_logged, periodDisplayString)
                                 },
                                 color = Color.LightGray,
                                 fontSize = 13.sp
@@ -1265,7 +1333,7 @@ fun VisualBreakdownScreen(
                                         ) {
                                             Icon(
                                                 Icons.Default.DragIndicator,
-                                                contentDescription = "Drag to float",
+                                                contentDescription = stringResource(R.string.visual_drag_float),
                                                 tint = SlateGrey400,
                                                 modifier = Modifier.size(12.dp)
                                             )
@@ -1287,7 +1355,7 @@ fun VisualBreakdownScreen(
                                         ) {
                                             Icon(
                                                 Icons.Default.Close,
-                                                contentDescription = "Close",
+                                                contentDescription = stringResource(R.string.action_close),
                                                 tint = SlateGrey300,
                                                 modifier = Modifier.size(14.dp)
                                             )
@@ -1324,7 +1392,7 @@ fun VisualBreakdownScreen(
                                             .fillMaxWidth()
                                             .height(28.dp)
                                     ) {
-                                        Text("Details", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = detailsButtonInk)
+                                        Text(stringResource(R.string.visual_details), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = detailsButtonInk)
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Icon(
                                             Icons.AutoMirrored.Filled.ArrowForward,
@@ -1423,20 +1491,20 @@ fun VisualBreakdownScreen(
                                 ) {
                                     Text(
                                         text = if (grpData.expenses.isNotEmpty()) {
-                                            "Expenses: " + grpData.expenses.take(3).joinToString(", ") { "${it.category} (${it.percentageOfGroup.roundToInt()}%)" } +
-                                                    if (grpData.expenses.size > 3) " +${grpData.expenses.size - 3} more" else ""
+                                            "${stringResource(R.string.type_expenses)}: " + grpData.expenses.take(3).joinToString(", ") { "${it.category} (${it.percentageOfGroup.roundToInt()}%)" } +
+                                                    if (grpData.expenses.size > 3) " ${stringResource(R.string.visual_more_items, grpData.expenses.size - 3)}" else ""
                                         } else {
-                                            "No expenses logged in this group"
+                                            stringResource(R.string.visual_no_group_expenses)
                                         },
                                         color = SlateGrey400,
                                         fontSize = 10.5.sp,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
 
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("View breakdown", color = readableGrpColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.visual_view_breakdown), color = readableGrpColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = readableGrpColor, modifier = Modifier.size(16.dp))
                                     }
                                 }
@@ -1466,20 +1534,25 @@ fun VisualBreakdownScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
+                                    val groupDisplayName = activeGrp?.group?.name ?: selectedEvaluatorGroup ?: stringResource(R.string.label_group)
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Box(modifier = Modifier.size(9.dp).background(grpColor, CircleShape))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "${activeGrp?.group?.name ?: selectedEvaluatorGroup ?: "Group"} Expenses Breakdown",
+                                            text = stringResource(R.string.visual_group_breakdown_title, groupDisplayName),
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.5.sp,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     Text(
-                                        text = "Total: ${CurrencyService.formatDisplayAmount(activeGrp?.totalAmount ?: 0.0, baseCurrency, withSuffixSlashEquals = true)} (${activeGrp?.percentageOfTotalExpenses?.roundToInt() ?: 0}% of all spending)",
+                                        text = stringResource(
+                                            R.string.visual_total_pct_spending,
+                                            CurrencyService.formatDisplayAmount(activeGrp?.totalAmount ?: 0.0, baseCurrency, withSuffixSlashEquals = true),
+                                            activeGrp?.percentageOfTotalExpenses?.roundToInt() ?: 0
+                                        ),
                                         color = SlateGrey300,
                                         fontSize = 11.sp
                                     )
@@ -1494,7 +1567,7 @@ fun VisualBreakdownScreen(
                                 ) {
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = readableGrpColor, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("All Groups", color = readableGrpColor, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.visual_all_groups), color = readableGrpColor, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -1503,8 +1576,13 @@ fun VisualBreakdownScreen(
                     val expenseItems = activeGrp?.expenses ?: emptyList()
                     if (expenseItems.isEmpty()) {
                         item {
+                            val groupDisplayName = activeGrp?.group?.name ?: selectedEvaluatorGroup ?: stringResource(R.string.label_group)
                             Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                                Text("No expenses logged in ${activeGrp?.group?.name ?: selectedEvaluatorGroup ?: "this group"} for $periodDisplayString", color = SlateGrey400, fontSize = 12.sp)
+                                Text(
+                                    stringResource(R.string.visual_no_group_period, groupDisplayName, periodDisplayString),
+                                    color = SlateGrey400,
+                                    fontSize = 12.sp
+                                )
                             }
                         }
                     } else {
@@ -1561,7 +1639,11 @@ fun VisualBreakdownScreen(
                                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                                 )
                                                 Text(
-                                                    text = "${item.transactionCount} entries  •  ${String.format(Locale.US, "%.1f", item.percentageOfTotalExpenses)}% of overall expenses",
+                                                    text = stringResource(
+                                                        R.string.visual_entries_pct_overall,
+                                                        pluralStringResource(R.plurals.count_entries, item.transactionCount, item.transactionCount),
+                                                        String.format(Locale.US, "%.1f", item.percentageOfTotalExpenses)
+                                                    ),
                                                     color = SlateGrey400,
                                                     fontSize = 10.sp
                                                 )
@@ -1582,7 +1664,7 @@ fun VisualBreakdownScreen(
                                             ) {
                                                 Icon(
                                                     Icons.Default.ChevronRight,
-                                                    contentDescription = "Inspect ${item.category}",
+                                                    contentDescription = stringResource(R.string.budget_inspect_cd, item.category),
                                                     tint = readableItemColor,
                                                     modifier = Modifier.size(18.dp)
                                                 )
@@ -1680,7 +1762,7 @@ fun VisualBreakdownScreen(
                                 ) {
                                     Icon(
                                         Icons.Default.ChevronRight,
-                                        contentDescription = "Inspect ${slice.category}",
+                                        contentDescription = stringResource(R.string.budget_inspect_cd, slice.category),
                                         tint = readableSliceColor,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -1702,7 +1784,6 @@ fun VisualBreakdownScreen(
 
         // Custom Date Range Picker Dialog
         if (showCustomDateDialog) {
-            val dateFormat = remember { SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US) }
             var tempStartMillis by remember { mutableLongStateOf(analyticsPeriod.customStartMillis) }
             var tempEndMillis by remember { mutableLongStateOf(analyticsPeriod.customEndMillis) }
 
@@ -1714,13 +1795,13 @@ fun VisualBreakdownScreen(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.DateRange, contentDescription = null, tint = MintAccent)
-                        Text("Select Evaluation Date Range", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text(stringResource(R.string.records_custom_range_title), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     }
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text(
-                            text = "Choose the first date to start evaluating entries up to the end date.",
+                            text = stringResource(R.string.budget_pick_range_desc),
                             fontSize = 13.sp,
                             color = Color(0xFF94A3B8)
                         )
@@ -1761,9 +1842,14 @@ fun VisualBreakdownScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column {
-                                    Text("FIRST DATE (START)", fontSize = 10.sp, color = MintAccent, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.budget_first_date_start), fontSize = 10.sp, color = MintAccent, fontWeight = FontWeight.Bold)
                                     Spacer(modifier = Modifier.height(2.dp))
-                                    Text(dateFormat.format(Date(tempStartMillis)), fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        LanguageService.formatLocalizedDate(tempStartMillis, "EEEE, d MMMM yyyy", currentLanguage),
+                                        fontSize = 14.sp,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                                 Icon(Icons.Default.CalendarToday, contentDescription = null, tint = MintAccent)
                             }
@@ -1805,9 +1891,14 @@ fun VisualBreakdownScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column {
-                                    Text("END DATE (FINISH)", fontSize = 10.sp, color = MintAccent, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.budget_end_date_finish), fontSize = 10.sp, color = MintAccent, fontWeight = FontWeight.Bold)
                                     Spacer(modifier = Modifier.height(2.dp))
-                                    Text(dateFormat.format(Date(tempEndMillis)), fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        LanguageService.formatLocalizedDate(tempEndMillis, "EEEE, d MMMM yyyy", currentLanguage),
+                                        fontSize = 14.sp,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                                 Icon(Icons.Default.Event, contentDescription = null, tint = MintAccent)
                             }
@@ -1827,12 +1918,12 @@ fun VisualBreakdownScreen(
                         ),
                         modifier = Modifier.testTag("breakdown_confirm_custom_dates_button")
                     ) {
-                        Text("Apply Range", color = PureWhite, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.records_apply_range), color = PureWhite, fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { showCustomDateDialog = false }) {
-                        Text("Cancel", color = Color.White)
+                        Text(stringResource(R.string.action_cancel), color = Color.White)
                     }
                 }
             )

@@ -4,25 +4,24 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.domain.AppLanguage
 import com.example.domain.CurrencyService
 import com.example.domain.starter.SamplePlanCatalog
 import com.example.domain.starter.StarterSampleState
 import com.example.ui.theme.*
-import java.util.Locale
 
 @Composable
 fun SampleBadgePill(language: AppLanguage, modifier: Modifier = Modifier) {
@@ -33,7 +32,7 @@ fun SampleBadgePill(language: AppLanguage, modifier: Modifier = Modifier) {
         modifier = modifier
     ) {
         Text(
-            text = SamplePlanCatalog.badgeLabel(language),
+            text = stringResource(R.string.sample_badge),
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             color = Color(0xFF92400E),
@@ -45,14 +44,11 @@ fun SampleBadgePill(language: AppLanguage, modifier: Modifier = Modifier) {
 @Composable
 fun SampleHeaderBanner(
     language: AppLanguage,
-    titleEn: String,
-    titleSw: String,
-    subtitleEn: String,
-    subtitleSw: String,
+    title: String,
+    subtitle: String,
     onRemoveAllSamples: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isSw = language == AppLanguage.SWAHILI
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
@@ -77,7 +73,7 @@ fun SampleHeaderBanner(
                 ) {
                     SampleBadgePill(language)
                     Text(
-                        text = if (isSw) titleSw else titleEn,
+                        text = title,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -91,7 +87,7 @@ fun SampleHeaderBanner(
                     modifier = Modifier.testTag("remove_all_samples_button")
                 ) {
                     Text(
-                        text = if (isSw) "Ondoa mifano yote" else "Remove all samples",
+                        text = stringResource(R.string.sample_remove_all),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = CrimsonExpense
@@ -99,7 +95,7 @@ fun SampleHeaderBanner(
                 }
             }
             Text(
-                text = if (isSw) subtitleSw else subtitleEn,
+                text = subtitle,
                 fontSize = 11.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -119,7 +115,6 @@ fun SampleRecordsPreviewSection(
 ) {
     val records = sampleState.visibleRecords()
     if (records.isEmpty()) return
-    val isSw = language == AppLanguage.SWAHILI
 
     Column(
         modifier = modifier
@@ -129,10 +124,8 @@ fun SampleRecordsPreviewSection(
     ) {
         SampleHeaderBanner(
             language = language,
-            titleEn = "Example Records (TZS 800,000 plan)",
-            titleSw = "Mifano ya Miamala (Mpango wa TZS 800,000)",
-            subtitleEn = "Read-only examples to show how entries look. They never change balances, totals, or AI advice and cannot be converted.",
-            subtitleSw = "Mifano ya kuona tu jinsi miamala inavyoonekana. Haibadilishi salio, jumla wala ushauri wa AI na haiwezi kubadilishwa kuwa halisi.",
+            title = stringResource(R.string.sample_records_title),
+            subtitle = stringResource(R.string.sample_records_sub),
             onRemoveAllSamples = onRemoveAllSamples
         )
         records.forEach { rec ->
@@ -201,7 +194,6 @@ fun SampleBudgetsSection(
 ) {
     val budgets = sampleState.visibleBudgets()
     if (budgets.isEmpty()) return
-    val isSw = language == AppLanguage.SWAHILI
     var reviewingBudget by remember { mutableStateOf<SamplePlanCatalog.SampleBudget?>(null) }
     var amountInput by remember { mutableStateOf("") }
 
@@ -213,10 +205,8 @@ fun SampleBudgetsSection(
     ) {
         SampleHeaderBanner(
             language = language,
-            titleEn = "Sample Monthly Budgets (TZS 800,000)",
-            titleSw = "Bajeti za Mfano za Mwezi (TZS 800,000)",
-            subtitleEn = "Illustrative amounts for an 80/10/10 plan. Tap 'Use this' to review and add any budget to your real plan.",
-            subtitleSw = "Viwango vya mfano kwa mpango wa 80/10/10. Bonyeza 'Tumia hii' kukagua na kuongeza kwenye bajeti yako halisi.",
+            title = stringResource(R.string.sample_budgets_title),
+            subtitle = stringResource(R.string.sample_budgets_sub),
             onRemoveAllSamples = onRemoveAllSamples
         )
         budgets.forEach { b ->
@@ -260,7 +250,11 @@ fun SampleBudgetsSection(
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Text(if (isSw) "Tumia hii" else "Use this", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = stringResource(R.string.sample_use_this),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -270,14 +264,19 @@ fun SampleBudgetsSection(
     reviewingBudget?.let { target ->
         AlertDialog(
             onDismissRequest = { reviewingBudget = null },
-            title = { Text(if (isSw) "Kagua Bajeti" else "Review Sample Budget", fontWeight = FontWeight.Bold) },
+            title = {
+                Text(
+                    text = stringResource(R.string.sample_review_budget),
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(target.titleFor(language), fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
                         value = amountInput,
                         onValueChange = { amountInput = it },
-                        label = { Text(if (isSw) "Kiwango cha Mwezi (TZS)" else "Monthly Limit (TZS)") },
+                        label = { Text(stringResource(R.string.sample_monthly_limit_tzs)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -290,12 +289,12 @@ fun SampleBudgetsSection(
                     onUseSampleBudget(target, amt)
                     reviewingBudget = null
                 }) {
-                    Text(if (isSw) "Hifadhi Halisi" else "Add Real Budget")
+                    Text(stringResource(R.string.sample_add_real_budget))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { reviewingBudget = null }) {
-                    Text(if (isSw) "Ghairi" else "Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )
@@ -319,10 +318,10 @@ fun SampleGoalsHabitsSection(
     val milestones = sampleState.visibleMilestones()
     val habits = sampleState.visibleHabits()
     if (goals.isEmpty() && milestones.isEmpty() && habits.isEmpty()) return
-    val isSw = language == AppLanguage.SWAHILI
 
     var reviewingGoal by remember { mutableStateOf<SamplePlanCatalog.SampleGoal?>(null) }
     var goalTargetInput by remember { mutableStateOf("") }
+    val monthUnit = stringResource(R.string.label_month).lowercase()
 
     Column(
         modifier = modifier
@@ -332,10 +331,8 @@ fun SampleGoalsHabitsSection(
     ) {
         SampleHeaderBanner(
             language = language,
-            titleEn = "Sample Goals, Milestones & Habits",
-            titleSw = "Mifano ya Malengo, Hatua na Tabia",
-            subtitleEn = "Tap 'Use this' on any item to review and save it as your own real goal, milestone, or habit.",
-            subtitleSw = "Bonyeza 'Tumia hii' kwenye kipengele chochote ili kukagua na kukihifadhi kama chako halisi.",
+            title = stringResource(R.string.sample_goals_title),
+            subtitle = stringResource(R.string.sample_goals_sub),
             onRemoveAllSamples = onRemoveAllSamples
         )
 
@@ -359,7 +356,7 @@ fun SampleGoalsHabitsSection(
                             Text(g.titleFor(language), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Text(
-                            text = "${CurrencyService.format(g.targetAmountTzs, "TZS")} · ${CurrencyService.format(g.monthlyAmountTzs, "TZS")}/mo · ${g.durationMonths}m",
+                            text = "${CurrencyService.format(g.targetAmountTzs, "TZS")} · ${CurrencyService.format(g.monthlyAmountTzs, "TZS")}/$monthUnit · ${g.durationMonths} $monthUnit",
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -371,7 +368,7 @@ fun SampleGoalsHabitsSection(
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Text(if (isSw) "Tumia hii" else "Use this", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.sample_use_this), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -402,7 +399,7 @@ fun SampleGoalsHabitsSection(
                         onClick = { onUseSampleMilestone(m, m.targetAmountTzs) },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Text(if (isSw) "Tumia hii" else "Use this", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.sample_use_this), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -433,7 +430,7 @@ fun SampleGoalsHabitsSection(
                         onClick = { onUseSampleHabit(h) },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Text(if (isSw) "Tumia hii" else "Use this", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.sample_use_this), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -443,14 +440,19 @@ fun SampleGoalsHabitsSection(
     reviewingGoal?.let { target ->
         AlertDialog(
             onDismissRequest = { reviewingGoal = null },
-            title = { Text(if (isSw) "Kagua Lengo" else "Review Sample Goal", fontWeight = FontWeight.Bold) },
+            title = {
+                Text(
+                    text = stringResource(R.string.sample_review_goal),
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(target.titleFor(language), fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
                         value = goalTargetInput,
                         onValueChange = { goalTargetInput = it },
-                        label = { Text(if (isSw) "Lengo la Kiasi (TZS)" else "Target Amount (TZS)") },
+                        label = { Text(stringResource(R.string.sample_target_amount_tzs)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -463,12 +465,12 @@ fun SampleGoalsHabitsSection(
                     onUseSampleGoal(target, amt)
                     reviewingGoal = null
                 }) {
-                    Text(if (isSw) "Hifadhi Halisi" else "Add Real Goal")
+                    Text(stringResource(R.string.sample_add_real_goal))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { reviewingGoal = null }) {
-                    Text(if (isSw) "Ghairi" else "Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )
@@ -488,7 +490,6 @@ fun SampleRemindersSection(
 ) {
     val reminders = sampleState.visibleReminders()
     if (reminders.isEmpty()) return
-    val isSw = language == AppLanguage.SWAHILI
     var reviewingReminder by remember { mutableStateOf<SamplePlanCatalog.SampleReminder?>(null) }
     var amountInput by remember { mutableStateOf("") }
 
@@ -500,10 +501,8 @@ fun SampleRemindersSection(
     ) {
         SampleHeaderBanner(
             language = language,
-            titleEn = "Sample Reminders & Bills",
-            titleSw = "Vikumbusho na Bili za Mfano",
-            subtitleEn = "Samples never send notifications. Tap 'Use this' to review and activate any reminder.",
-            subtitleSw = "Mifano haitumi arifa. Bonyeza 'Tumia hii' kukagua na kuwasha kikumbusho chochote.",
+            title = stringResource(R.string.sample_reminders_title),
+            subtitle = stringResource(R.string.sample_reminders_sub),
             onRemoveAllSamples = onRemoveAllSamples
         )
         reminders.forEach { rem ->
@@ -545,7 +544,7 @@ fun SampleRemindersSection(
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Text(if (isSw) "Tumia hii" else "Use this", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.sample_use_this), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -555,14 +554,19 @@ fun SampleRemindersSection(
     reviewingReminder?.let { target ->
         AlertDialog(
             onDismissRequest = { reviewingReminder = null },
-            title = { Text(if (isSw) "Kagua Kikumbusho" else "Review Sample Reminder", fontWeight = FontWeight.Bold) },
+            title = {
+                Text(
+                    text = stringResource(R.string.sample_review_reminder),
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${target.titleFor(language)} (${target.scheduleFor(language)})", fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
                         value = amountInput,
                         onValueChange = { amountInput = it },
-                        label = { Text(if (isSw) "Kiasi (TZS)" else "Amount (TZS)") },
+                        label = { Text(stringResource(R.string.sample_amount_tzs)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -575,12 +579,12 @@ fun SampleRemindersSection(
                     onUseSampleReminder(target, amt)
                     reviewingReminder = null
                 }) {
-                    Text(if (isSw) "Washa Kikumbusho" else "Use Reminder")
+                    Text(stringResource(R.string.sample_use_reminder))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { reviewingReminder = null }) {
-                    Text(if (isSw) "Ghairi" else "Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )

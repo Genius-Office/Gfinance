@@ -24,12 +24,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.domain.CurrencyService
 import com.example.ui.GroupExpenseItem
 import java.util.UUID
@@ -93,12 +96,13 @@ fun GroupRecordingTotalBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            val entriesLabel = pluralStringResource(R.plurals.count_entries, activeItemCount, activeItemCount)
             Text(
-                text = "Total ($activeItemCount ${if (activeItemCount == 1) "entry" else "entries"})",
+                text = stringResource(R.string.group_total_header, entriesLabel),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
@@ -194,12 +198,13 @@ fun GroupRecordingSection(
                     modifier = Modifier.size(18.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
+                    val itemsLabel = pluralStringResource(R.plurals.count_items, activeItemCount, activeItemCount)
                     Text(
-                        text = "Group Recording ($activeItemCount items)",
+                        text = stringResource(R.string.group_header_count, itemsLabel),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (sharedContextLabel.isNotBlank()) {
@@ -220,7 +225,7 @@ fun GroupRecordingSection(
                             if (onTapSharedContext != null) {
                                 Icon(
                                     imageVector = Icons.Default.KeyboardArrowUp,
-                                    contentDescription = "Scroll up to shared fields",
+                                    contentDescription = stringResource(R.string.group_scroll_shared),
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(14.dp)
                                 )
@@ -237,7 +242,7 @@ fun GroupRecordingSection(
             ) {
                 Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Single Entry", maxLines = 1)
+                Text(stringResource(R.string.group_single_entry), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
 
@@ -249,13 +254,13 @@ fun GroupRecordingSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Amount ($currency)",
+                text = stringResource(R.string.group_amount_label, currency),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(0.40f)
             )
             Text(
-                text = "Description (optional)",
+                text = stringResource(R.string.group_desc_optional),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(0.60f)
@@ -282,8 +287,12 @@ fun GroupRecordingSection(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        val fallbackRowLabel = pluralStringResource(R.plurals.count_items, 1, 1)
                         Text(
-                            text = "Removed ${removed.second.description.ifBlank { removed.second.amountStr.ifBlank { "row" } }}",
+                            text = stringResource(
+                                R.string.group_removed_item,
+                                removed.second.description.ifBlank { removed.second.amountStr.ifBlank { fallbackRowLabel } }
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             maxLines = 1,
@@ -304,7 +313,7 @@ fun GroupRecordingSection(
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Undo")
+                            Text(stringResource(R.string.action_undo))
                         }
                     }
                 }
@@ -407,7 +416,7 @@ private fun AddGroupItemRowButton(onClick: () -> Unit) {
     ) {
         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Add Item Row")
+        Text(stringResource(R.string.group_add_item_row))
     }
 }
 
@@ -494,7 +503,7 @@ private fun GroupRowCard(
                     },
                     placeholder = {
                         Text(
-                            "Item name",
+                            stringResource(R.string.group_item_name),
                             fontSize = 14.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -528,14 +537,14 @@ private fun GroupRowCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = "Remove item ${index + 1}",
+                        contentDescription = stringResource(R.string.group_remove_item_cd, index + 1),
                         tint = MaterialTheme.colorScheme.error
                     )
                 }
             }
             if (isError) {
                 Text(
-                    text = "Enter a valid amount for this item or remove it",
+                    text = stringResource(R.string.group_item_amount_err),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(start = 12.dp, bottom = 6.dp)

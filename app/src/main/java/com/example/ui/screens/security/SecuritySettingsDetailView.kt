@@ -39,6 +39,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,7 +49,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.fragment.app.FragmentActivity
+import com.example.R
 import com.example.domain.CategoryRegistry
+import com.example.domain.LanguageService
 import com.example.domain.security.AppLockManager
 import com.example.domain.security.AuthMethod
 import com.example.domain.security.BiometricStatus
@@ -106,7 +109,11 @@ fun SecuritySettingsDetailView(
         when (action) {
             SensitiveSecurityAction.DISABLE_LOCK -> {
                 AppLockManager.setAppLockEnabled(false)
-                Toast.makeText(context, "App Lock disabled", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    LanguageService.getLocalizedString(context, R.string.sec_app_lock_disabled),
+                    Toast.LENGTH_SHORT
+                ).show()
             }
             SensitiveSecurityAction.CHANGE_PIN -> {
                 pinSetupPurpose = "CHANGE"
@@ -124,21 +131,27 @@ fun SecuritySettingsDetailView(
                 biometricStatus == BiometricStatus.AVAILABLE
 
         if (canUseBiometric && resolvedActivity != null) {
-            val title = if (action == SensitiveSecurityAction.DISABLE_LOCK) {
-                "Verify to Disable App Lock"
-            } else {
-                "Verify to Change PIN"
-            }
-            val subtitle = if (action == SensitiveSecurityAction.DISABLE_LOCK) {
-                "Confirm biometric credential to disable protection"
-            } else {
-                "Confirm biometric credential before changing your PIN"
-            }
+            val title = LanguageService.getLocalizedString(
+                context,
+                if (action == SensitiveSecurityAction.DISABLE_LOCK) {
+                    R.string.sec_verify_disable_title
+                } else {
+                    R.string.sec_verify_change_title
+                }
+            )
+            val subtitle = LanguageService.getLocalizedString(
+                context,
+                if (action == SensitiveSecurityAction.DISABLE_LOCK) {
+                    R.string.sec_verify_disable_bio
+                } else {
+                    R.string.sec_verify_change_bio
+                }
+            )
             AppLockManager.authenticateWithBiometrics(
                 activity = resolvedActivity,
                 title = title,
                 subtitle = subtitle,
-                negativeButtonText = "Use PIN",
+                negativeButtonText = LanguageService.getLocalizedString(context, R.string.lock_use_pin),
                 onSuccess = {
                     executeVerifiedAction(action)
                 },
@@ -149,7 +162,11 @@ fun SecuritySettingsDetailView(
                     } else if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
                         errorCode != BiometricPrompt.ERROR_CANCELED
                     ) {
-                        Toast.makeText(context, "Authentication required: $err", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            LanguageService.getLocalizedString(context, R.string.sec_auth_required, err.toString()),
+                            Toast.LENGTH_SHORT
+                        ).show()
                         pendingVerificationAction = action
                     }
                 }
@@ -162,16 +179,20 @@ fun SecuritySettingsDetailView(
     // Current PIN Verification Dialog (enforced before disabling lock or changing PIN)
     pendingVerificationAction?.let { action ->
         VerifyCurrentPinDialog(
-            title = if (action == SensitiveSecurityAction.DISABLE_LOCK) {
-                "Verify PIN to Disable Lock"
-            } else {
-                "Verify Current PIN"
-            },
-            subtitle = if (action == SensitiveSecurityAction.DISABLE_LOCK) {
-                "Enter your current PIN to disable App Lock"
-            } else {
-                "Enter your current PIN before creating a new one"
-            },
+            title = stringResource(
+                if (action == SensitiveSecurityAction.DISABLE_LOCK) {
+                    R.string.sec_verify_pin_disable
+                } else {
+                    R.string.sec_verify_current_pin
+                }
+            ),
+            subtitle = stringResource(
+                if (action == SensitiveSecurityAction.DISABLE_LOCK) {
+                    R.string.sec_enter_pin_disable
+                } else {
+                    R.string.sec_enter_pin_change
+                }
+            ),
             onDismiss = { pendingVerificationAction = null },
             onVerified = {
                 pendingVerificationAction = null
@@ -183,16 +204,21 @@ fun SecuritySettingsDetailView(
     // PIN Setup / Change Flow
     if (showPinSetupDialog) {
         PinSetupDialog(
-            title = if (pinSetupPurpose == "CHANGE") "Change Security PIN" else "Set Up Security PIN",
+            title = stringResource(
+                if (pinSetupPurpose == "CHANGE") R.string.sec_change_pin_title else R.string.sec_setup_pin_title
+            ),
             onDismiss = { showPinSetupDialog = false },
             onPinSetSuccess = {
                 showPinSetupDialog = false
                 AppLockManager.setAppLockEnabled(true)
-                val msg = if (pinSetupPurpose == "CHANGE") {
-                    "Security PIN updated successfully!"
-                } else {
-                    "Security PIN configured and App Lock enabled!"
-                }
+                val msg = LanguageService.getLocalizedString(
+                    context,
+                    if (pinSetupPurpose == "CHANGE") {
+                        R.string.sec_pin_updated_toast
+                    } else {
+                        R.string.sec_pin_enabled_toast
+                    }
+                )
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             }
         )
@@ -204,14 +230,14 @@ fun SecuritySettingsDetailView(
             onDismissRequest = { showDisableConfirmDialog = false },
             title = {
                 Text(
-                    text = "Disable App Lock?",
+                    text = stringResource(R.string.sec_disable_dialog_title),
                     fontWeight = FontWeight.Bold,
                     color = colorScheme.onSurface
                 )
             },
             text = {
                 Text(
-                    text = "Your financial information will no longer require authentication when opening GFinance. You will be asked to verify your current PIN or biometrics to continue.",
+                    text = stringResource(R.string.sec_disable_dialog_body),
                     fontSize = 13.5.sp,
                     color = colorScheme.onSurfaceVariant
                 )
@@ -227,12 +253,12 @@ fun SecuritySettingsDetailView(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Disable", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.sec_disable_btn), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDisableConfirmDialog = false }) {
-                    Text("Cancel", color = colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = colorScheme.onSurfaceVariant)
                 }
             },
             containerColor = colorScheme.surface,
@@ -322,7 +348,7 @@ fun SecuritySettingsDetailView(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "App Lock",
+                                text = stringResource(R.string.sec_app_lock_title),
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = colorScheme.onSurface,
@@ -330,7 +356,7 @@ fun SecuritySettingsDetailView(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Protect your financial information",
+                                text = stringResource(R.string.sec_app_lock_sub),
                                 fontSize = 12.sp,
                                 color = colorScheme.onSurfaceVariant,
                                 maxLines = 2,
@@ -349,7 +375,9 @@ fun SecuritySettingsDetailView(
                         )
                     ) {
                         Text(
-                            text = if (isAppLockEnabled) "ENABLED" else "DISABLED",
+                            text = stringResource(
+                                if (isAppLockEnabled) R.string.sec_enabled_badge else R.string.sec_disabled_badge
+                            ),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isAppLockEnabled) financeColors.positive else colorScheme.onSurfaceVariant,
@@ -371,15 +399,20 @@ fun SecuritySettingsDetailView(
                             .padding(end = 8.dp)
                     ) {
                         Text(
-                            text = "PRIMARY METHOD",
+                            text = stringResource(R.string.sec_primary_method),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colorScheme.onSurfaceVariant,
                             letterSpacing = 0.5.sp
                         )
                         Spacer(modifier = Modifier.height(2.dp))
+                        val primaryMethodLabel = when {
+                            !isAppLockEnabled -> stringResource(R.string.sec_not_configured)
+                            authMethod == AuthMethod.BIOMETRIC -> stringResource(R.string.sec_biometric_title)
+                            else -> stringResource(R.string.sec_pin_code_title)
+                        }
                         Text(
-                            text = if (!isAppLockEnabled) "Not configured" else authMethod.title,
+                            text = primaryMethodLabel,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = colorScheme.onSurface,
@@ -404,7 +437,7 @@ fun SecuritySettingsDetailView(
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Lock Now", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.sec_lock_now), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     } else {
                         Button(
@@ -419,7 +452,7 @@ fun SecuritySettingsDetailView(
                             ),
                             modifier = Modifier.height(36.dp)
                         ) {
-                            Text("Set Up", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.sec_set_up), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -428,7 +461,7 @@ fun SecuritySettingsDetailView(
 
         // ================= 2. AUTHENTICATION METHOD SELECTOR =================
         Text(
-            text = "AUTHENTICATION METHOD",
+            text = stringResource(R.string.sec_auth_method_header),
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
             color = colorScheme.onSurfaceVariant,
@@ -443,22 +476,35 @@ fun SecuritySettingsDetailView(
                 .clickable {
                     if (isBioAvailable) {
                         if (!AppLockManager.hasPinConfigured()) {
-                            Toast.makeText(context, "Please configure a fallback PIN first", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                LanguageService.getLocalizedString(context, R.string.sec_pin_first_toast),
+                                Toast.LENGTH_SHORT
+                            ).show()
                             pinSetupPurpose = "SETUP"
                             showPinSetupDialog = true
                         } else {
                             if (resolvedActivity != null) {
                                 AppLockManager.authenticateWithBiometrics(
                                     activity = resolvedActivity,
-                                    title = "Enable Biometric Access",
-                                    subtitle = "Confirm fingerprint or biometric credential",
+                                    title = LanguageService.getLocalizedString(context, R.string.sec_enable_bio_title),
+                                    subtitle = LanguageService.getLocalizedString(context, R.string.sec_enable_bio_sub),
+                                    negativeButtonText = LanguageService.getLocalizedString(context, R.string.action_cancel),
                                     onSuccess = {
                                         AppLockManager.setAuthMethod(AuthMethod.BIOMETRIC)
                                         AppLockManager.setAppLockEnabled(true)
-                                        Toast.makeText(context, "Biometric access enabled", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            context,
+                                            LanguageService.getLocalizedString(context, R.string.sec_bio_enabled_toast),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     },
                                     onError = { _, err ->
-                                        Toast.makeText(context, "Biometric error: $err", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            context,
+                                            LanguageService.getLocalizedString(context, R.string.sec_bio_error_toast, err.toString()),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 )
                             }
@@ -466,13 +512,13 @@ fun SecuritySettingsDetailView(
                     } else if (biometricStatus == BiometricStatus.NOT_ENROLLED) {
                         Toast.makeText(
                             context,
-                            "No biometrics enrolled. Please add a fingerprint in Android Settings.",
+                            LanguageService.getLocalizedString(context, R.string.sec_bio_not_enrolled),
                             Toast.LENGTH_LONG
                         ).show()
                     } else {
                         Toast.makeText(
                             context,
-                            "Biometric authentication is not available on this device.",
+                            LanguageService.getLocalizedString(context, R.string.sec_bio_not_available),
                             Toast.LENGTH_LONG
                         ).show()
                     }
@@ -522,7 +568,7 @@ fun SecuritySettingsDetailView(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Biometric",
+                                text = stringResource(R.string.sec_biometric_title),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isBioAvailable) colorScheme.onSurface else colorScheme.onSurfaceVariant
@@ -531,9 +577,9 @@ fun SecuritySettingsDetailView(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = when (biometricStatus) {
-                                BiometricStatus.AVAILABLE -> "Use fingerprint or supported device biometrics (PIN as fallback)"
-                                BiometricStatus.NOT_ENROLLED -> "Not enrolled: Add fingerprint in device settings first"
-                                BiometricStatus.NOT_SUPPORTED -> "Biometric authentication is not available on this device."
+                                BiometricStatus.AVAILABLE -> stringResource(R.string.sec_biometric_sub)
+                                BiometricStatus.NOT_ENROLLED -> stringResource(R.string.sec_bio_enroll_hint)
+                                BiometricStatus.NOT_SUPPORTED -> stringResource(R.string.sec_bio_not_available)
                             },
                             fontSize = 12.sp,
                             color = if (biometricStatus == BiometricStatus.NOT_SUPPORTED) {
@@ -558,7 +604,11 @@ fun SecuritySettingsDetailView(
                     } else {
                         AppLockManager.setAuthMethod(AuthMethod.PIN)
                         AppLockManager.setAppLockEnabled(true)
-                        Toast.makeText(context, "PIN authentication active", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            LanguageService.getLocalizedString(context, R.string.sec_pin_active_sub),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }
                 .testTag("auth_method_pin"),
@@ -606,7 +656,7 @@ fun SecuritySettingsDetailView(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "PIN Code",
+                                text = stringResource(R.string.sec_pin_code_title),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = colorScheme.onSurface
@@ -614,7 +664,7 @@ fun SecuritySettingsDetailView(
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Use a personal 4–6 digit PIN to unlock GFinance",
+                            text = stringResource(R.string.sec_pin_code_sub),
                             fontSize = 12.sp,
                             color = colorScheme.onSurfaceVariant
                         )
@@ -625,7 +675,7 @@ fun SecuritySettingsDetailView(
 
         // ================= 3. LOCK TIMEOUT & PRIVACY SCREEN =================
         Text(
-            text = "LOCK TIMING & PRIVACY",
+            text = stringResource(R.string.sec_timing_privacy_header),
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
             color = colorScheme.onSurfaceVariant,
@@ -664,7 +714,7 @@ fun SecuritySettingsDetailView(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Lock Automatically",
+                            text = stringResource(R.string.sec_lock_auto_title),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colorScheme.onSurface,
@@ -718,7 +768,11 @@ fun SecuritySettingsDetailView(
                                     onClick = {
                                         AppLockManager.setLockTimeout(option)
                                         showTimeoutDropdown = false
-                                        Toast.makeText(context, "Lock timing: ${option.label}", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            context,
+                                            LanguageService.getLocalizedString(context, R.string.sec_lock_timing_toast, option.label),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 )
                             }
@@ -751,13 +805,13 @@ fun SecuritySettingsDetailView(
                         )
                         Column {
                             Text(
-                                text = "Privacy Screen",
+                                text = stringResource(R.string.sec_privacy_screen_title),
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colorScheme.onSurface
                             )
                             Text(
-                                text = "Block Screenshots & Hide in Recents",
+                                text = stringResource(R.string.sec_privacy_screen_sub),
                                 fontSize = 11.5.sp,
                                 color = colorScheme.onSurfaceVariant
                             )
@@ -780,7 +834,10 @@ fun SecuritySettingsDetailView(
                             }
                             Toast.makeText(
                                 context,
-                                if (enabled) "Privacy Screen enabled" else "Privacy Screen disabled",
+                                LanguageService.getLocalizedString(
+                                    context,
+                                    if (enabled) R.string.sec_privacy_enabled_toast else R.string.sec_privacy_disabled_toast
+                                ),
                                 Toast.LENGTH_SHORT
                             ).show()
                         },
@@ -792,7 +849,7 @@ fun SecuritySettingsDetailView(
 
         // ================= 3B. AI ADVISORY PRIVACY & CLOUD CONSENT =================
         Text(
-            text = "AI PRIVACY & DATA CONTROLS",
+            text = stringResource(R.string.sec_ai_privacy_header),
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
             color = colorScheme.onSurfaceVariant,
@@ -802,12 +859,15 @@ fun SecuritySettingsDetailView(
         val aiConsentSummary = if (viewModel != null) {
             val advSettings by viewModel.advisorySettings.collectAsState()
             when {
-                !advSettings.aiEnabled -> "AI Advisory disabled"
-                advSettings.hasConsentedToCloudAi -> "Cloud Gemini enabled • ${advSettings.excludedAccountIds.size} excluded accounts"
-                else -> "On-Device only • No data sent to cloud AI"
+                !advSettings.aiEnabled -> stringResource(R.string.sec_ai_disabled)
+                advSettings.hasConsentedToCloudAi -> stringResource(
+                    R.string.sec_ai_cloud_enabled,
+                    advSettings.excludedAccountIds.size
+                )
+                else -> stringResource(R.string.sec_ai_on_device)
             }
         } else {
-            "Manage Gemini AI consent, excluded accounts & chat history"
+            stringResource(R.string.sec_ai_manage_sub)
         }
 
         Card(
@@ -850,7 +910,7 @@ fun SecuritySettingsDetailView(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "AI Advisory Privacy & Cloud Consent",
+                            text = stringResource(R.string.sec_ai_privacy_title),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colorScheme.onSurface,
@@ -869,7 +929,7 @@ fun SecuritySettingsDetailView(
                 if (viewModel != null) {
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
-                        contentDescription = "Open AI Privacy Settings",
+                        contentDescription = stringResource(R.string.sec_open_ai_privacy),
                         tint = colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
@@ -880,7 +940,7 @@ fun SecuritySettingsDetailView(
         // ================= 4. SECURITY ACTIONS =================
         if (isAppLockEnabled) {
             Text(
-                text = "SECURITY ACTIONS",
+                text = stringResource(R.string.sec_actions_header),
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = colorScheme.onSurfaceVariant,
@@ -918,7 +978,7 @@ fun SecuritySettingsDetailView(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Change PIN Code",
+                                text = stringResource(R.string.sec_change_pin_btn),
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colorScheme.onSurface
@@ -957,7 +1017,7 @@ fun SecuritySettingsDetailView(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Disable App Lock",
+                                text = stringResource(R.string.sec_disable_lock_btn),
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = financeColors.expense
@@ -987,6 +1047,7 @@ private fun VerifyCurrentPinDialog(
     onDismiss: () -> Unit,
     onVerified: () -> Unit
 ) {
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -1011,7 +1072,7 @@ private fun VerifyCurrentPinDialog(
         if (isVerifying) return
         if (AppLockManager.isLockoutActive()) {
             val secs = AppLockManager.getRemainingLockoutSeconds()
-            errorMessage = "Temporarily locked. Wait $secs seconds."
+            errorMessage = LanguageService.getLocalizedString(context, R.string.sec_temp_locked, secs)
             enteredPin = ""
             triggerErrorShake()
             return
@@ -1026,9 +1087,13 @@ private fun VerifyCurrentPinDialog(
                     triggerErrorShake()
                     enteredPin = ""
                     errorMessage = if (AppLockManager.isLockoutActive()) {
-                        "Too many failed attempts. Wait ${AppLockManager.getRemainingLockoutSeconds()}s."
+                        LanguageService.getLocalizedString(
+                            context,
+                            R.string.lock_too_many_attempts,
+                            AppLockManager.getRemainingLockoutSeconds()
+                        )
                     } else {
-                        "Incorrect PIN. Please try again."
+                        LanguageService.getLocalizedString(context, R.string.sec_incorrect_pin_retry)
                     }
                 }
             } finally {
@@ -1103,7 +1168,7 @@ private fun VerifyCurrentPinDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Close",
+                                contentDescription = stringResource(R.string.action_close),
                                 tint = Color(0xFF88A2B8),
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1227,7 +1292,7 @@ private fun VerifyCurrentPinDialog(
                                             if (key == "DEL") {
                                                 Icon(
                                                     imageVector = Icons.AutoMirrored.Filled.Backspace,
-                                                    contentDescription = "Backspace",
+                                                    contentDescription = stringResource(R.string.lock_backspace_cd),
                                                     tint = Color(0xFF88A2B8),
                                                     modifier = Modifier.size(18.dp)
                                                 )
@@ -1259,7 +1324,7 @@ private fun VerifyCurrentPinDialog(
                             border = BorderStroke(1.dp, Color(0xFF1B384F))
                         ) {
                             Text(
-                                text = "Cancel",
+                                text = stringResource(R.string.action_cancel),
                                 color = Color(0xFF88A2B8),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -1282,7 +1347,7 @@ private fun VerifyCurrentPinDialog(
                                 )
                             ) {
                                 Text(
-                                    text = "Verify",
+                                    text = stringResource(R.string.sec_verify_btn),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
                                 )

@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -23,10 +22,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.domain.DescriptionWordService
 import com.example.domain.PastEntryRecord
 
@@ -67,17 +69,27 @@ fun CustomizeDescriptionWordsDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(
                         imageVector = Icons.Default.Tune,
                         contentDescription = null,
                         tint = Color(0xFF60A5FA),
                         modifier = Modifier.size(20.dp)
                     )
-                    Text("Customize Description Words", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = stringResource(R.string.desc_words_title),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = Color(0xFF94A3B8), modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close), tint = Color(0xFF94A3B8), modifier = Modifier.size(18.dp))
                 }
             }
         },
@@ -89,7 +101,7 @@ fun CustomizeDescriptionWordsDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Select a category group to view, add, or customize words used for quick descriptions.",
+                    text = stringResource(R.string.desc_words_subtitle),
                     fontSize = 12.sp,
                     color = Color(0xFF94A3B8)
                 )
@@ -129,7 +141,7 @@ fun CustomizeDescriptionWordsDialog(
                     OutlinedTextField(
                         value = newWordInput,
                         onValueChange = { newWordInput = it },
-                        placeholder = { Text("Add new description word/phrase...", fontSize = 12.sp, color = Color(0xFF94A3B8)) },
+                        placeholder = { Text(stringResource(R.string.desc_words_hint), fontSize = 12.sp, color = Color(0xFF94A3B8)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = {
@@ -173,9 +185,9 @@ fun CustomizeDescriptionWordsDialog(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier.testTag("add_custom_word_button")
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Add", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.action_add), modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Add", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.action_add), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -186,7 +198,7 @@ fun CustomizeDescriptionWordsDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "WORDS IN '$selectedCategory' (${currentWords.size})",
+                        text = stringResource(R.string.desc_words_header, selectedCategory, currentWords.size),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF60A5FA)
@@ -232,7 +244,7 @@ fun CustomizeDescriptionWordsDialog(
                                             color = Color(0xFF3B82F6).copy(alpha = 0.2f)
                                         ) {
                                             Text(
-                                                text = "Custom",
+                                                text = stringResource(R.string.label_custom),
                                                 fontSize = 9.sp,
                                                 color = Color(0xFF93C5FD),
                                                 fontWeight = FontWeight.Bold,
@@ -253,7 +265,7 @@ fun CustomizeDescriptionWordsDialog(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Delete,
-                                            contentDescription = "Remove $word",
+                                            contentDescription = stringResource(R.string.desc_words_remove_cd, word),
                                             tint = Color(0xFFF87171),
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -274,7 +286,7 @@ fun CustomizeDescriptionWordsDialog(
                 ),
                 shape = RoundedCornerShape(8.dp)
             ) {
-                Text("Done", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.action_done), color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
     )

@@ -31,22 +31,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.NextExpenseEntity
+import com.example.domain.AppLanguage
 import com.example.domain.CategoryRegistry
 import com.example.domain.CurrencyService
 import com.example.domain.DateCountdownUtil
+import com.example.domain.LanguageService
 import com.example.ui.FinanceViewModel
 import com.example.ui.NextExpenseSortOption
 import com.example.ui.theme.*
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,6 +61,7 @@ fun NextExpensesView(
     val context = LocalContext.current
     val nextExpenses by viewModel.nextExpenses.collectAsState()
     val baseCurrency by viewModel.baseCurrency.collectAsState()
+    val currentLanguage by viewModel.currentLanguage.collectAsState()
     val currencySymbol = CurrencyService.getSymbol(baseCurrency)
     val sortOption by viewModel.nextExpenseSortOption.collectAsState()
     val financeColors = LocalFinanceColors.current
@@ -99,10 +102,12 @@ fun NextExpensesView(
         expenseDetailId?.let { id -> nextExpenses.find { it.id == id } }
     }
 
-    val monthFormat = remember { SimpleDateFormat("MMMM", Locale.US) }
-    val yearFormat = remember { SimpleDateFormat("yyyy", Locale.US) }
-    val currentMonthName = remember(selectedCal.timeInMillis) { monthFormat.format(selectedCal.time) }
-    val currentYearName = remember(selectedCal.timeInMillis) { yearFormat.format(selectedCal.time) }
+    val currentMonthName = remember(selectedCal.timeInMillis, currentLanguage) {
+        LanguageService.formatLocalizedDate(selectedCal.timeInMillis, "MMMM", currentLanguage)
+    }
+    val currentYearName = remember(selectedCal.timeInMillis, currentLanguage) {
+        LanguageService.formatLocalizedDate(selectedCal.timeInMillis, "yyyy", currentLanguage)
+    }
 
     val selectedMonthInt = selectedCal.get(Calendar.MONTH)
     val selectedYearInt = selectedCal.get(Calendar.YEAR)
@@ -265,7 +270,7 @@ fun NextExpensesView(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Previous Month",
+                            contentDescription = stringResource(R.string.home_prev_month),
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(18.dp)
                         )
@@ -306,7 +311,7 @@ fun NextExpensesView(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "Next Month",
+                            contentDescription = stringResource(R.string.home_next_month),
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(18.dp)
                         )
@@ -331,7 +336,7 @@ fun NextExpensesView(
                     ) {
                         Icon(
                             imageVector = Icons.Default.CalendarMonth,
-                            contentDescription = "Calendar view",
+                            contentDescription = stringResource(R.string.label_calendar),
                             tint = if (isCalendarExpanded) PureWhite else MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(20.dp)
                         )
@@ -350,7 +355,7 @@ fun NextExpensesView(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Tune,
-                            contentDescription = "Customization and Sort",
+                            contentDescription = stringResource(R.string.cd_sort_customize),
                             tint = if (sortOption != NextExpenseSortOption.DEFAULT) PureWhite else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
@@ -398,10 +403,12 @@ fun NextExpensesView(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Planned Next Expenses",
+                                    text = stringResource(R.string.next_exp_title),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF94A3B8)
+                                    color = Color(0xFF94A3B8),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
@@ -457,10 +464,12 @@ fun NextExpensesView(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "${monthExpenses.size} Scheduled",
+                                        text = stringResource(R.string.next_exp_scheduled_count, monthExpenses.size),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFA7F3D0)
+                                        color = Color(0xFFA7F3D0),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -485,10 +494,12 @@ fun NextExpensesView(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "Outflow",
+                                        text = stringResource(R.string.next_exp_outflow),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFFECACA)
+                                        color = Color(0xFFFECACA),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -514,10 +525,12 @@ fun NextExpensesView(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "$remindersCount in Reminders",
+                                        text = stringResource(R.string.next_exp_in_reminders, remindersCount),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = PureWhite
+                                        color = PureWhite,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -544,7 +557,8 @@ fun NextExpensesView(
                         onSelectDay = { day ->
                             selectedDayFilter = if (selectedDayFilter == day) null else day
                         },
-                        onClearDayFilter = { selectedDayFilter = null }
+                        onClearDayFilter = { selectedDayFilter = null },
+                        currentLanguage = currentLanguage
                     )
                 }
             }
@@ -552,6 +566,7 @@ fun NextExpensesView(
             // Active Day Filter Banner (if filtered by day from calendar)
             if (selectedDayFilter != null) {
                 item {
+                    val selectedDayLabel = "$currentMonthName $selectedDayFilter, $currentYearName"
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -566,14 +581,14 @@ fun NextExpensesView(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Showing plans for $currentMonthName $selectedDayFilter, $currentYearName",
+                                text = stringResource(R.string.next_exp_showing_day, selectedDayLabel),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = "Show All Month",
+                                text = stringResource(R.string.next_exp_show_all_month),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.secondary,
@@ -612,16 +627,18 @@ fun NextExpensesView(
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "No planned expenses for this timeframe",
+                                text = stringResource(R.string.next_exp_empty_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Tap '+ Add Plan' below to add an upcoming expense",
+                                text = stringResource(R.string.next_exp_empty_sub),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
@@ -632,6 +649,7 @@ fun NextExpensesView(
                         item = item,
                         numberFormatter = numberFormatter,
                         currencySymbol = currencySymbol,
+                        currentLanguage = currentLanguage,
                         onToggleReminder = {
                             viewModel.toggleNextExpenseReminder(item)
                         },
@@ -665,9 +683,11 @@ fun NextExpensesView(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "+ Add Upcoming Expense Plan",
+                        text = stringResource(R.string.next_exp_add_btn),
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(modifier = Modifier.height(20.dp))
@@ -681,6 +701,7 @@ fun NextExpensesView(
             expense = detailTarget,
             currencySymbol = currencySymbol,
             numberFormatter = numberFormatter,
+            currentLanguage = currentLanguage,
             onDismiss = { expenseDetailId = null },
             onToggleReminder = {
                 viewModel.toggleNextExpenseReminder(detailTarget)
@@ -706,14 +727,17 @@ fun NextExpensesView(
             onDismissRequest = { expenseToDelete = null },
             title = {
                 Text(
-                    "Delete Upcoming Expense?",
+                    stringResource(R.string.next_exp_delete_title),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             },
             text = {
                 Text(
-                    "Are you sure you want to remove '${target.title}' (${numberFormatter.format(target.amount)} $currencySymbol) from your planned expenses?",
+                    stringResource(
+                        R.string.planner_delete_confirm_body,
+                        "${target.title} (${numberFormatter.format(target.amount)} $currencySymbol)"
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
@@ -728,12 +752,12 @@ fun NextExpensesView(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Delete", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_delete), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { expenseToDelete = null }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -744,6 +768,7 @@ fun NextExpensesView(
         AddNextExpenseDialog(
             initialDueDateMillis = selectedCal.timeInMillis,
             baseCurrency = baseCurrency,
+            currentLanguage = currentLanguage,
             onDismiss = { showAddDialog = false },
             onSave = { title, amount, category, subcategory, recurrenceType, customInterval, dueDateMillis, notes, addToReminders ->
                 if (addToReminders) {
@@ -771,6 +796,7 @@ fun NextExpensesView(
             initialExpense = editingTarget,
             initialDueDateMillis = editingTarget.nextDueDateMillis,
             baseCurrency = editingTarget.currency,
+            currentLanguage = currentLanguage,
             onDismiss = { expenseToEdit = null },
             onSave = { title, amount, category, subcategory, recurrenceType, customInterval, dueDateMillis, notes, addToReminders ->
                 val updatedExpense = editingTarget.copy(
@@ -817,7 +843,8 @@ fun NextExpenseItemRow(
     numberFormatter: NumberFormat,
     currencySymbol: String,
     onToggleReminder: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    currentLanguage: AppLanguage = AppLanguage.ENGLISH
 ) {
     val financeColors = LocalFinanceColors.current
     // Unique color guided by deterministic palette
@@ -825,8 +852,7 @@ fun NextExpenseItemRow(
     val daysRemaining = DateCountdownUtil.calculateDaysRemaining(item.nextDueDateMillis)
     val isDueOrOverdue = daysRemaining != null && daysRemaining <= 0
 
-    val dueFormat = remember { SimpleDateFormat("MMM dd", Locale.US) }
-    val dueDateStr = dueFormat.format(Date(item.nextDueDateMillis))
+    val dueDateStr = LanguageService.formatLocalizedDate(item.nextDueDateMillis, "MMM dd", currentLanguage)
 
     Surface(
         onClick = onClick,
@@ -886,10 +912,10 @@ fun NextExpenseItemRow(
                     )
                     Text(
                         text = when (item.recurrenceType) {
-                            "MONTHLY" -> "Monthly"
-                            "NO_MONTHS" -> "One-off"
-                            "CUSTOMIZABLE" -> "${item.customIntervalDays}d cycle"
-                            else -> "Monthly"
+                            "MONTHLY" -> stringResource(R.string.label_monthly)
+                            "NO_MONTHS" -> stringResource(R.string.next_exp_one_off)
+                            "CUSTOMIZABLE" -> stringResource(R.string.next_exp_days_cycle, item.customIntervalDays)
+                            else -> stringResource(R.string.label_monthly)
                         },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Normal,
@@ -903,10 +929,10 @@ fun NextExpenseItemRow(
                         )
                         Text(
                             text = when {
-                                daysRemaining > 1 -> "${daysRemaining}d left"
-                                daysRemaining == 1 -> "Tomorrow"
-                                daysRemaining == 0 -> "Today"
-                                else -> "Due"
+                                daysRemaining > 1 -> stringResource(R.string.next_exp_days_left, daysRemaining)
+                                daysRemaining == 1 -> stringResource(R.string.next_exp_tomorrow)
+                                daysRemaining == 0 -> stringResource(R.string.label_today)
+                                else -> stringResource(R.string.home_due_badge)
                             },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -928,14 +954,14 @@ fun NextExpenseItemRow(
                 if (item.isAddedToReminders) {
                     Icon(
                         imageVector = Icons.Default.NotificationsActive,
-                        contentDescription = "Added to Reminders (Tap to remove)",
+                        contentDescription = stringResource(R.string.next_exp_added_reminders),
                         tint = financeColors.warning,
                         modifier = Modifier.size(20.dp)
                     )
                 } else {
                     Icon(
                         imageVector = Icons.Outlined.Notifications,
-                        contentDescription = "Add to Reminders",
+                        contentDescription = stringResource(R.string.next_exp_add_reminders),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                         modifier = Modifier.size(20.dp)
                     )
@@ -968,7 +994,8 @@ fun NextExpenseCalendarGrid(
     daysWithExpenses: Map<Int, List<NextExpenseEntity>>,
     selectedDay: Int?,
     onSelectDay: (Int) -> Unit,
-    onClearDayFilter: () -> Unit
+    onClearDayFilter: () -> Unit,
+    currentLanguage: AppLanguage = AppLanguage.ENGLISH
 ) {
     val financeColors = LocalFinanceColors.current
     val cal = remember(selectedYear, selectedMonth) {
@@ -997,8 +1024,12 @@ fun NextExpenseCalendarGrid(
                 .fillMaxWidth()
                 .padding(14.dp)
         ) {
-            // Days of week header
-            val daysOfWeek = listOf("S", "M", "T", "W", "T", "F", "S")
+            // Days of week header (localized for Swahili)
+            val daysOfWeek = if (currentLanguage == AppLanguage.SWAHILI) {
+                listOf("Jp", "Jt", "Jn", "Jt", "Al", "Ij", "Jm")
+            } else {
+                listOf("S", "M", "T", "W", "T", "F", "S")
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceAround
@@ -1104,10 +1135,10 @@ fun NextExpenseDetailDialog(
     onToggleReminder: () -> Unit,
     onMarkPaid: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    currentLanguage: AppLanguage = AppLanguage.ENGLISH
 ) {
     val financeColors = LocalFinanceColors.current
-    val dateFormat = remember { SimpleDateFormat("MMMM dd, yyyy", Locale.US) }
     val daysRemaining = DateCountdownUtil.calculateDaysRemaining(expense.nextDueDateMillis)
     val isDueOrOverdue = daysRemaining != null && daysRemaining <= 0
     val categoryColor = ChartColorPalettes.getColorForCategory(expense.category, false)
@@ -1143,7 +1174,7 @@ fun NextExpenseDetailDialog(
                     IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
                         Icon(
                             imageVector = Icons.Default.Edit,
-                            contentDescription = "Edit Plan",
+                            contentDescription = stringResource(R.string.next_exp_edit_plan),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -1151,7 +1182,7 @@ fun NextExpenseDetailDialog(
                     IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
                         Icon(
                             imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = "Delete Plan",
+                            contentDescription = stringResource(R.string.next_exp_delete_plan),
                             tint = financeColors.expense,
                             modifier = Modifier.size(20.dp)
                         )
@@ -1181,7 +1212,7 @@ fun NextExpenseDetailDialog(
                     ) {
                         Column {
                             Text(
-                                text = "Planned Expense",
+                                text = stringResource(R.string.next_exp_planned_badge),
                                 fontSize = 11.sp,
                                 color = Color(0xFF94A3B8)
                             )
@@ -1198,10 +1229,10 @@ fun NextExpenseDetailDialog(
                         ) {
                             Text(
                                 text = when (expense.recurrenceType) {
-                                    "MONTHLY" -> "Repeats Monthly"
-                                    "NO_MONTHS" -> "No Months (One-Off)"
-                                    "CUSTOMIZABLE" -> "Every ${expense.customIntervalDays} Days"
-                                    else -> "Monthly"
+                                    "MONTHLY" -> stringResource(R.string.entry_repeats_monthly)
+                                    "NO_MONTHS" -> stringResource(R.string.next_exp_one_off_full)
+                                    "CUSTOMIZABLE" -> stringResource(R.string.next_exp_every_n_days, expense.customIntervalDays)
+                                    else -> stringResource(R.string.label_monthly)
                                 },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1218,13 +1249,13 @@ fun NextExpenseDetailDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Next Payment Date:",
+                        text = stringResource(R.string.next_exp_next_payment_date),
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
                     )
                     Text(
-                        text = dateFormat.format(Date(expense.nextDueDateMillis)),
+                        text = LanguageService.formatLocalizedDate(expense.nextDueDateMillis, "MMMM dd, yyyy", currentLanguage),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 13.sp
@@ -1237,18 +1268,18 @@ fun NextExpenseDetailDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Time Remaining:",
+                        text = stringResource(R.string.next_exp_time_remaining),
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
                     )
                     Text(
                         text = when {
-                            daysRemaining == null -> "Not set"
-                            daysRemaining > 1 -> "$daysRemaining days left"
-                            daysRemaining == 1 -> "Tomorrow (1 day left)"
-                            daysRemaining == 0 -> "Due Today"
-                            else -> "Overdue by ${-daysRemaining} days"
+                            daysRemaining == null -> stringResource(R.string.next_exp_not_set)
+                            daysRemaining > 1 -> stringResource(R.string.next_exp_days_remaining_full, daysRemaining)
+                            daysRemaining == 1 -> stringResource(R.string.next_exp_tomorrow_full)
+                            daysRemaining == 0 -> stringResource(R.string.next_exp_due_today)
+                            else -> stringResource(R.string.next_exp_overdue_days, -daysRemaining)
                         },
                         fontWeight = FontWeight.Bold,
                         color = if (isDueOrOverdue) financeColors.expense else financeColors.positive,
@@ -1262,16 +1293,16 @@ fun NextExpenseDetailDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Last Payment:",
+                        text = stringResource(R.string.next_exp_last_payment),
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
                     )
                     Text(
                         text = if (expense.lastPaymentDateMillis != null) {
-                            "${dateFormat.format(Date(expense.lastPaymentDateMillis))} (${numberFormatter.format(expense.lastPaymentAmount ?: expense.amount)} $currencySymbol)"
+                            "${LanguageService.formatLocalizedDate(expense.lastPaymentDateMillis, "MMMM dd, yyyy", currentLanguage)} (${numberFormatter.format(expense.lastPaymentAmount ?: expense.amount)} $currencySymbol)"
                         } else {
-                            "No previous payment recorded"
+                            stringResource(R.string.next_exp_no_last_payment)
                         },
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -1287,7 +1318,7 @@ fun NextExpenseDetailDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Category:",
+                        text = "${stringResource(R.string.label_category)}:",
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
@@ -1303,7 +1334,7 @@ fun NextExpenseDetailDialog(
                 // 5. Any Note Available About It
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Note / Instructions:",
+                        text = stringResource(R.string.next_exp_note_instructions),
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
@@ -1315,7 +1346,7 @@ fun NextExpenseDetailDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = if (expense.notes.isNotBlank()) expense.notes else "No notes added for this upcoming expense.",
+                            text = if (expense.notes.isNotBlank()) expense.notes else stringResource(R.string.next_exp_no_notes),
                             fontSize = 12.5.sp,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(10.dp)
@@ -1347,14 +1378,14 @@ fun NextExpenseDetailDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (expense.isAddedToReminders) "Included in Reminders List" else "Not in Reminders (Tap to add)",
+                                text = if (expense.isAddedToReminders) stringResource(R.string.next_exp_included_reminders) else stringResource(R.string.next_exp_not_in_reminders),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (expense.isAddedToReminders) financeColors.positive else MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Text(
-                            text = if (expense.isAddedToReminders) "Remove" else "Add",
+                            text = if (expense.isAddedToReminders) stringResource(R.string.next_exp_remove) else stringResource(R.string.action_add),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (expense.isAddedToReminders) financeColors.expense else MaterialTheme.colorScheme.primary
@@ -1373,12 +1404,12 @@ fun NextExpenseDetailDialog(
             ) {
                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Mark as Paid")
+                Text(stringResource(R.string.next_exp_mark_paid))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close")
+                Text(stringResource(R.string.action_close))
             }
         }
     )
@@ -1404,7 +1435,8 @@ fun AddNextExpenseDialog(
         dueDateMillis: Long,
         notes: String,
         addToReminders: Boolean
-    ) -> Unit
+    ) -> Unit,
+    currentLanguage: AppLanguage = AppLanguage.ENGLISH
 ) {
     val context = LocalContext.current
     var title by remember { mutableStateOf(initialExpense?.title ?: "") }
@@ -1418,7 +1450,6 @@ fun AddNextExpenseDialog(
     var notes by remember { mutableStateOf(initialExpense?.notes ?: "") }
     var addToReminders by remember { mutableStateOf(initialExpense?.isAddedToReminders ?: false) }
 
-    val dateFormat = remember { SimpleDateFormat("MMM dd, yyyy", Locale.US) }
     var categoryExpanded by remember { mutableStateOf(false) }
 
     val expenseCategories = remember { CategoryRegistry.expenseCategories }
@@ -1427,7 +1458,7 @@ fun AddNextExpenseDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (initialExpense != null) "Edit Upcoming Expense Plan" else "Add Upcoming Expense Plan",
+                text = if (initialExpense != null) stringResource(R.string.next_exp_edit_dialog_title) else stringResource(R.string.next_exp_add_dialog_title),
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -1443,7 +1474,7 @@ fun AddNextExpenseDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Expense Title (e.g. Internet Payment, Rent)") },
+                    label = { Text(stringResource(R.string.next_exp_title_hint)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1452,7 +1483,7 @@ fun AddNextExpenseDialog(
                 OutlinedTextField(
                     value = amountStr,
                     onValueChange = { amountStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                    label = { Text("Planned Amount ($baseCurrency)") },
+                    label = { Text(stringResource(R.string.next_exp_amount_label, baseCurrency)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1463,9 +1494,9 @@ fun AddNextExpenseDialog(
                         value = selectedCategory,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Category") },
+                        label = { Text(stringResource(R.string.label_category)) },
                         trailingIcon = {
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Select category")
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.action_select))
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1512,12 +1543,17 @@ fun AddNextExpenseDialog(
                 ) {
                     Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Due Date: ${dateFormat.format(Date(selectedDueDateMillis))}")
+                    Text(
+                        stringResource(
+                            R.string.next_exp_due_date_val,
+                            LanguageService.formatLocalizedDate(selectedDueDateMillis, "MMM dd, yyyy", currentLanguage)
+                        )
+                    )
                 }
 
                 // Recurrence Options
                 Text(
-                    text = "Recurrence Option:",
+                    text = stringResource(R.string.next_exp_recurrence_option),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1535,7 +1571,7 @@ fun AddNextExpenseDialog(
                             onClick = { recurrenceType = "MONTHLY" }
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Repeats Monthly (Same day each month)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text(stringResource(R.string.next_exp_repeats_monthly_full), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
 
                     Row(
@@ -1549,7 +1585,7 @@ fun AddNextExpenseDialog(
                             onClick = { recurrenceType = "NO_MONTHS" }
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("No Months (One-Off Scheduled Expense)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text(stringResource(R.string.next_exp_one_off_option), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
 
                     Row(
@@ -1563,7 +1599,7 @@ fun AddNextExpenseDialog(
                             onClick = { recurrenceType = "CUSTOMIZABLE" }
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Customizable Interval (Every X days)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text(stringResource(R.string.next_exp_custom_interval_option), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
 
                     if (recurrenceType == "CUSTOMIZABLE") {
@@ -1573,7 +1609,7 @@ fun AddNextExpenseDialog(
                                 customIntervalStr = it.filter { ch -> ch.isDigit() }
                                 customIntervalDays = customIntervalStr.toIntOrNull() ?: 30
                             },
-                            label = { Text("Repeat Interval in Days (e.g. 14, 30, 60)") },
+                            label = { Text(stringResource(R.string.next_exp_interval_hint)) },
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1586,7 +1622,7 @@ fun AddNextExpenseDialog(
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("Notes / Account payment info") },
+                    label = { Text(stringResource(R.string.next_exp_notes_hint)) },
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -1603,7 +1639,7 @@ fun AddNextExpenseDialog(
                         onCheckedChange = { addToReminders = it }
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add to Reminders list immediately", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.next_exp_add_reminders_now), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
         },
@@ -1630,12 +1666,12 @@ fun AddNextExpenseDialog(
                     contentColor = PureWhite
                 )
             ) {
-                Text("Save Plan", color = PureWhite, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.next_exp_save_plan), color = PureWhite, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )
@@ -1664,7 +1700,7 @@ fun NextExpenseSortCustomizationDialog(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Sort Upcoming Expenses",
+                    text = stringResource(R.string.next_exp_sort_title),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -1679,7 +1715,7 @@ fun NextExpenseSortCustomizationDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Choose how upcoming expenses are sorted in the list:",
+                    text = stringResource(R.string.next_exp_sort_desc),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1726,7 +1762,7 @@ fun NextExpenseSortCustomizationDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close")
+                Text(stringResource(R.string.action_close))
             }
         }
     )

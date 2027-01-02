@@ -24,12 +24,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import com.example.domain.AppearanceLayoutConfig
+import com.example.R
 import com.example.domain.DashboardItemId
 import com.example.ui.DashboardPreferences
 import com.example.ui.FinanceViewModel
@@ -90,13 +91,13 @@ fun AppearanceLayoutDetailView(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Bottom Navigation Tabs",
+                                text = stringResource(R.string.set_layout_tabs_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = colorScheme.onSurface
                             )
                             Text(
-                                text = "Showing ${layoutConfig.normalizedTabCount} tabs • Changes apply immediately",
+                                text = stringResource(R.string.set_layout_tabs_sub, layoutConfig.normalizedTabCount),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colorScheme.primary,
                                 fontWeight = FontWeight.Medium
@@ -109,9 +110,9 @@ fun AppearanceLayoutDetailView(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val choices = listOf(
-                            Triple(5, "5 Tabs", "Default"),
-                            Triple(6, "6 Tabs", "+ Planner"),
-                            Triple(7, "7 Tabs", "+ AI")
+                            Triple(5, stringResource(R.string.set_layout_5_tabs), stringResource(R.string.set_layout_default_tag)),
+                            Triple(6, stringResource(R.string.set_layout_6_tabs), stringResource(R.string.set_layout_plus_planner)),
+                            Triple(7, stringResource(R.string.set_layout_7_tabs), stringResource(R.string.set_layout_plus_ai))
                         )
                         choices.forEach { (count, title, subtitle) ->
                             val selected = layoutConfig.normalizedTabCount == count
@@ -170,9 +171,9 @@ fun AppearanceLayoutDetailView(
                         ) {
                             Text(
                                 text = when (layoutConfig.normalizedTabCount) {
-                                    6 -> "Planner is now a bottom tab and removed from the top bar. AI Advisory remains in the top bar."
-                                    7 -> "Planner and AI Advisory are now bottom tabs and removed from the top bar. Compact sizing keeps all 7 tabs readable."
-                                    else -> "Home, Records, Budgets, Milestones and Settings are shown at the bottom. Planner and AI Advisory appear in the top bar."
+                                    6 -> stringResource(R.string.set_layout_6_desc)
+                                    7 -> stringResource(R.string.set_layout_7_desc)
+                                    else -> stringResource(R.string.set_layout_5_desc)
                                 },
                                 fontSize = 12.sp,
                                 color = colorScheme.onSurfaceVariant,
@@ -224,15 +225,15 @@ fun AppearanceLayoutDetailView(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Dashboard Cards & Order",
+                                    text = stringResource(R.string.set_layout_cards_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = colorScheme.onSurface,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Drag handles or arrows to reorder • Hiding never deletes data",
+                                    text = stringResource(R.string.set_layout_cards_sub),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colorScheme.onSurfaceVariant
                                 )
@@ -289,6 +290,8 @@ fun DashboardCustomizerContent(
             val isDragging = draggedId == itemId
             val currentIndex by rememberUpdatedState(index)
             val totalCount by rememberUpdatedState(orderedIds.size)
+            val itemLabel = dashboardItemLabel(itemId)
+            val itemDescription = dashboardItemDescription(itemId)
 
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -355,7 +358,7 @@ fun DashboardCustomizerContent(
                     ) {
                         Icon(
                             imageVector = Icons.Default.DragIndicator,
-                            contentDescription = "Drag to reorder ${itemId.label}",
+                            contentDescription = stringResource(R.string.ac_drag_reorder_cd, itemLabel),
                             tint = if (isDragging) colorScheme.primary else colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
@@ -375,11 +378,11 @@ fun DashboardCustomizerContent(
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text(
-                                text = itemId.label,
+                                text = itemLabel,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp,
                                 color = if (isVisible) colorScheme.onSurface else colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
@@ -389,7 +392,7 @@ fun DashboardCustomizerContent(
                                     color = colorScheme.secondaryContainer
                                 ) {
                                     Text(
-                                        text = "Shortcut",
+                                        text = stringResource(R.string.set_layout_shortcut_badge),
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = colorScheme.onSecondaryContainer,
@@ -400,10 +403,10 @@ fun DashboardCustomizerContent(
                             }
                         }
                         Text(
-                            text = itemId.description,
+                            text = itemDescription,
                             fontSize = 11.sp,
                             color = colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -422,7 +425,7 @@ fun DashboardCustomizerContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.KeyboardArrowUp,
-                                contentDescription = "Move ${itemId.label} up",
+                                contentDescription = stringResource(R.string.action_move_up),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -435,7 +438,7 @@ fun DashboardCustomizerContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.KeyboardArrowDown,
-                                contentDescription = "Move ${itemId.label} down",
+                                contentDescription = stringResource(R.string.action_move_down),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -465,9 +468,42 @@ fun DashboardCustomizerContent(
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Reset to default", fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.set_layout_reset_default), fontWeight = FontWeight.SemiBold)
         }
     }
+}
+
+@Composable
+private fun dashboardItemLabel(id: DashboardItemId): String = when (id) {
+    DashboardItemId.EXECUTIVE_SUMMARY -> stringResource(R.string.label_balance)
+    DashboardItemId.BUDGET_ALERTS -> stringResource(R.string.home_hide_budget_alerts)
+        .removePrefix("Hide ")
+        .removePrefix("Ficha ")
+        .replaceFirstChar { it.uppercase() }
+    DashboardItemId.SPENDING_CHART -> stringResource(R.string.records_visual_breakdown)
+    DashboardItemId.INCOME_EVALUATOR -> stringResource(R.string.home_income_allocation_title)
+    DashboardItemId.HABITS -> stringResource(R.string.home_habits_title)
+    DashboardItemId.GOALS -> stringResource(R.string.home_milestones_title)
+    DashboardItemId.REMINDERS -> stringResource(R.string.home_reminders_title)
+    DashboardItemId.SHORTCUT_PLANNER -> stringResource(R.string.home_shortcut_planner_title)
+    DashboardItemId.SHORTCUT_ADVISORY -> stringResource(R.string.home_shortcut_advisory_title)
+    DashboardItemId.SHORTCUT_RECORDS -> stringResource(R.string.home_shortcut_records_title)
+    DashboardItemId.SHORTCUT_BUDGETS -> stringResource(R.string.home_shortcut_budgets_title)
+}
+
+@Composable
+private fun dashboardItemDescription(id: DashboardItemId): String = when (id) {
+    DashboardItemId.EXECUTIVE_SUMMARY -> stringResource(R.string.home_subtitle)
+    DashboardItemId.BUDGET_ALERTS -> stringResource(R.string.budget_monthly_limits_sub)
+    DashboardItemId.SPENDING_CHART -> stringResource(R.string.pie_touch_hint)
+    DashboardItemId.INCOME_EVALUATOR -> stringResource(R.string.inc_eval_subtitle)
+    DashboardItemId.HABITS -> stringResource(R.string.home_habits_empty_hint)
+    DashboardItemId.GOALS -> stringResource(R.string.help_topic_goals_sub)
+    DashboardItemId.REMINDERS -> stringResource(R.string.help_topic_planner_sub)
+    DashboardItemId.SHORTCUT_PLANNER -> stringResource(R.string.home_shortcut_planner_sub)
+    DashboardItemId.SHORTCUT_ADVISORY -> stringResource(R.string.home_shortcut_advisory_sub)
+    DashboardItemId.SHORTCUT_RECORDS -> stringResource(R.string.home_shortcut_records_sub)
+    DashboardItemId.SHORTCUT_BUDGETS -> stringResource(R.string.home_shortcut_budgets_sub)
 }
 
 private fun dashboardItemIcon(id: DashboardItemId): ImageVector = when (id) {

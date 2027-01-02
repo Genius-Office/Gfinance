@@ -36,15 +36,17 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.GoalEntity
 import com.example.data.local.HabitEntity
 import com.example.domain.CurrencyService
-import com.example.domain.DateCountdownUtil
+import com.example.domain.LanguageService
 import com.example.ui.FinanceViewModel
 import com.example.ui.components.CelebrationOverlay
 import com.example.ui.components.ChangeGoalDeadlineDialog
@@ -173,12 +175,11 @@ fun GoalsHabitsScreen(
                 },
                 text = {
                     Text(
-                        "Milestones & Goals",
+                        stringResource(R.string.goals_tab_milestones),
                         fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 13.sp,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        softWrap = false,
                         color = if (selectedTab == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 },
@@ -201,12 +202,11 @@ fun GoalsHabitsScreen(
                 },
                 text = {
                     Text(
-                        "Habits & Lifestyle",
+                        stringResource(R.string.goals_tab_habits),
                         fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 13.sp,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        softWrap = false,
                         color = if (selectedTab == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 },
@@ -265,7 +265,7 @@ fun GoalsHabitsScreen(
                                         )
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Text(
-                                            text = "No milestones registered yet. Tap '+' to create your first goal!",
+                                            text = stringResource(R.string.goals_empty_milestones),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontWeight = FontWeight.Medium,
                                             style = MaterialTheme.typography.bodyMedium
@@ -292,20 +292,27 @@ fun GoalsHabitsScreen(
                                     goalToEdit = goal
                                 },
                                 onShareGoal = {
+                                    val shareHeader = LanguageService.getLocalizedString(context, R.string.goal_card_share_progress)
+                                    val goalLabel = LanguageService.getLocalizedString(context, R.string.tracker_goal_title_label)
+                                    val statusLabel = LanguageService.getLocalizedString(context, R.string.visual_status)
+                                    val typeLabel = LanguageService.getLocalizedString(context, R.string.goals_type_label)
                                     val shareText = """
-                                        GFINANCE - MILESTONE PROGRESS
-                                        Goal: ${goal.title}
-                                        Status: $currencySymbol${String.format(Locale.US, "%,.2f", goal.currentAmount)} / $currencySymbol${String.format(Locale.US, "%,.2f", goal.targetAmount)} ($pct%)
-                                        Type: ${goal.type}
-                                        
-                                        Financial freedom tracked with GFinance!
+                                        GFinance — $shareHeader
+                                        $goalLabel: ${goal.title}
+                                        $statusLabel: $currencySymbol${String.format(Locale.US, "%,.2f", goal.currentAmount)} / $currencySymbol${String.format(Locale.US, "%,.2f", goal.targetAmount)} ($pct%)
+                                        $typeLabel: ${goal.type}
                                     """.trimIndent()
                                     val shareIntent = Intent().apply {
                                         action = Intent.ACTION_SEND
                                         putExtra(Intent.EXTRA_TEXT, shareText)
                                         type = "text/plain"
                                     }
-                                    context.startActivity(Intent.createChooser(shareIntent, "Share Milestone"))
+                                    context.startActivity(
+                                        Intent.createChooser(
+                                            shareIntent,
+                                            LanguageService.getLocalizedString(context, R.string.goals_share_milestone)
+                                        )
+                                    )
                                 },
                                 onDeleteGoal = {
                                     goalToDelete = goal
@@ -337,13 +344,13 @@ fun GoalsHabitsScreen(
                                         modifier = Modifier.size(38.dp)
                                     )
                                     Text(
-                                        text = "No habits tracked yet",
+                                        text = stringResource(R.string.goals_empty_habits_title),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Build daily financial, health, or lifestyle streaks and track your monthly consistency.",
+                                        text = stringResource(R.string.goals_empty_habits_sub),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         style = MaterialTheme.typography.bodySmall
                                     )
@@ -358,7 +365,7 @@ fun GoalsHabitsScreen(
                                     ) {
                                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Create First Habit", fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.goals_create_first_habit), fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -440,7 +447,12 @@ fun GoalsHabitsScreen(
                                                 val isMilestone = newStreak in setOf(3, 7, 14, 21, 30, 50, 100) ||
                                                     (newStreak > habit.bestStreak && newStreak >= 3)
                                                 if (isMilestone) {
-                                                    celebrationMessage = "🔥 $newStreak-Day Streak! ${habit.title}"
+                                                    celebrationMessage = LanguageService.getLocalizedString(
+                                                        context,
+                                                        R.string.goals_streak_toast,
+                                                        newStreak,
+                                                        habit.title
+                                                    )
                                                     showCelebration = true
                                                 }
                                             }
@@ -452,7 +464,7 @@ fun GoalsHabitsScreen(
                                     ) {
                                         Icon(
                                             imageVector = if (isDoneToday) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                                            contentDescription = "Toggle Habit",
+                                            contentDescription = stringResource(R.string.goals_toggle_habit_cd),
                                             tint = if (isDoneToday) readableHabitColor else readableHabitColor.copy(alpha = 0.7f),
                                             modifier = Modifier
                                                 .size(30.dp)
@@ -472,7 +484,7 @@ fun GoalsHabitsScreen(
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f, fill = false)
                                             )
@@ -484,7 +496,7 @@ fun GoalsHabitsScreen(
                                                     shape = RoundedCornerShape(6.dp)
                                                 ) {
                                                     Text(
-                                                        text = "DONE TODAY 🔥",
+                                                        text = stringResource(R.string.goals_done_today),
                                                         fontSize = 9.sp,
                                                         fontWeight = FontWeight.ExtraBold,
                                                         color = habitThemeColor.contrastingInk(),
@@ -498,7 +510,7 @@ fun GoalsHabitsScreen(
                                                     shape = RoundedCornerShape(6.dp)
                                                 ) {
                                                     Text(
-                                                        text = "TO DO",
+                                                        text = stringResource(R.string.goals_to_do),
                                                         fontSize = 9.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         color = readableHabitColor,
@@ -527,7 +539,7 @@ fun GoalsHabitsScreen(
                                                 )
                                             }
                                             Text(
-                                                text = "${habit.targetDaysPerWeek} days/wk • ${habit.frequency}",
+                                                text = stringResource(R.string.goals_days_per_week_freq, habit.targetDaysPerWeek, habit.frequency),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 fontSize = 11.5.sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -549,7 +561,7 @@ fun GoalsHabitsScreen(
                                             )
                                         }
                                         Text(
-                                            text = "Best: ${habit.bestStreak}",
+                                            text = stringResource(R.string.goals_best_streak_val, habit.bestStreak),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontSize = 10.5.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -563,7 +575,7 @@ fun GoalsHabitsScreen(
                                         ) {
                                             Icon(
                                                 Icons.Default.MoreVert,
-                                                contentDescription = "Options",
+                                                contentDescription = stringResource(R.string.action_options),
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -574,7 +586,7 @@ fun GoalsHabitsScreen(
                                             onDismissRequest = { habitContextMenuTarget = null }
                                         ) {
                                             DropdownMenuItem(
-                                                text = { Text("View Trend & Calendar") },
+                                                text = { Text(stringResource(R.string.goals_view_trend_cal)) },
                                                 leadingIcon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
                                                 onClick = {
                                                     habitContextMenuTarget = null
@@ -582,7 +594,7 @@ fun GoalsHabitsScreen(
                                                 }
                                             )
                                             DropdownMenuItem(
-                                                text = { Text("Delete Habit", color = financeColors.expense) },
+                                                text = { Text(stringResource(R.string.goals_delete_habit), color = financeColors.expense) },
                                                 leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = financeColors.expense) },
                                                 onClick = {
                                                     habitContextMenuTarget = null
@@ -604,10 +616,10 @@ fun GoalsHabitsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = if (habit.description.isNotBlank()) habit.description else "Tap for description, monthly trend & day ticking",
+                                        text = if (habit.description.isNotBlank()) habit.description else stringResource(R.string.goals_habit_tap_hint),
                                         fontSize = 11.5.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -617,7 +629,7 @@ fun GoalsHabitsScreen(
                                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Text(
-                                            text = "Trend",
+                                            text = stringResource(R.string.goals_trend),
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = readableHabitColor
@@ -675,10 +687,10 @@ fun GoalsHabitsScreen(
     goalToDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { goalToDelete = null },
-            title = { Text("Delete Milestone?", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
+            title = { Text(stringResource(R.string.goals_delete_milestone_title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 Text(
-                    text = "Are you sure you want to delete '${target.title}' along with its sub-tasks and trend history?",
+                    text = stringResource(R.string.goals_delete_milestone_body, target.title),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
@@ -693,12 +705,12 @@ fun GoalsHabitsScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Delete", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_delete), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { goalToDelete = null }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -708,10 +720,10 @@ fun GoalsHabitsScreen(
     habitToDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { habitToDelete = null },
-            title = { Text("Delete Habit?", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
+            title = { Text(stringResource(R.string.goals_delete_habit_title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 Text(
-                    text = "Are you sure you want to delete '${target.title}'? All streak history will be permanently removed.",
+                    text = stringResource(R.string.goals_delete_habit_body, target.title),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
@@ -726,12 +738,12 @@ fun GoalsHabitsScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Delete", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_delete), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { habitToDelete = null }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -743,7 +755,7 @@ fun GoalsHabitsScreen(
             onDismissRequest = { viewModel.dismissAddMilestoneOrGoal() },
             title = {
                 Text(
-                    text = "Create New Item",
+                    text = stringResource(R.string.goals_create_new_title),
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp,
                     color = MaterialTheme.colorScheme.onSurface
@@ -782,8 +794,8 @@ fun GoalsHabitsScreen(
                                 Icon(Icons.Default.Flag, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
                             }
                             Column {
-                                Text("New Milestone", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-                                Text("Life milestone, career target, or major achievement", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.goals_new_milestone), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                                Text(stringResource(R.string.goals_new_milestone_sub), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -816,8 +828,8 @@ fun GoalsHabitsScreen(
                                 Icon(Icons.Default.Savings, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
                             }
                             Column {
-                                Text("New Goal", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-                                Text("Savings target, emergency fund, or investment fund", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.goals_new_goal), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                                Text(stringResource(R.string.goals_new_goal_sub), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -850,8 +862,8 @@ fun GoalsHabitsScreen(
                                     Icon(Icons.Default.SelfImprovement, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
                                 }
                                 Column {
-                                    Text("New Habit", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-                                    Text("Daily or weekly positive lifestyle habit", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(stringResource(R.string.goals_new_habit), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(stringResource(R.string.goals_new_habit_sub), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -861,7 +873,7 @@ fun GoalsHabitsScreen(
             confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { viewModel.dismissAddMilestoneOrGoal() }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -881,7 +893,7 @@ fun GoalsHabitsScreen(
             onDismissRequest = { showAddGoalDialog = false },
             title = {
                 Text(
-                    text = if (defaultGoalTypeForAdd == "LIFE_GOAL") "Set Life Milestone" else "Set Financial Goal",
+                    text = stringResource(if (defaultGoalTypeForAdd == "LIFE_GOAL") R.string.goals_set_milestone else R.string.goals_set_goal),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -895,7 +907,7 @@ fun GoalsHabitsScreen(
                         OutlinedTextField(
                             value = goalTitle,
                             onValueChange = { goalTitle = it },
-                            label = { Text("Milestone / Goal Title") },
+                            label = { Text(stringResource(R.string.goals_title_label)) },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -903,7 +915,7 @@ fun GoalsHabitsScreen(
                         OutlinedTextField(
                             value = targetStr,
                             onValueChange = { targetStr = it },
-                            label = { Text("Target Amount") },
+                            label = { Text(stringResource(R.string.goals_target_amount)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -912,39 +924,50 @@ fun GoalsHabitsScreen(
                         OutlinedTextField(
                             value = initialStr,
                             onValueChange = { initialStr = it },
-                            label = { Text("Initial Deposit Amount (optional)") },
+                            label = { Text(stringResource(R.string.goals_initial_deposit)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
 
                     item {
-                        Text("Goal Type", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.goals_type_label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             listOf("SAVINGS", "INVESTMENT", "LIFE_GOAL").forEach { t ->
+                                val typeLabel = when (t) {
+                                    "SAVINGS" -> stringResource(R.string.entry_group_savings)
+                                    "INVESTMENT" -> stringResource(R.string.entry_group_investments)
+                                    "LIFE_GOAL" -> stringResource(R.string.nav_milestones)
+                                    else -> t.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() }
+                                }
                                 FilterChip(
                                     selected = goalType == t,
                                     onClick = { goalType = t },
-                                    label = { Text(t.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() }, fontSize = 11.sp) }
+                                    label = { Text(typeLabel, fontSize = 11.sp) }
                                 )
                             }
                         }
                     }
 
                     item {
-                        Text("Horizon Period", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.goals_horizon_label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             listOf("MONTHLY", "YEARLY", "LONG_TERM").forEach { p ->
+                                val periodLabel = when (p) {
+                                    "MONTHLY" -> stringResource(R.string.label_monthly)
+                                    "YEARLY" -> stringResource(R.string.label_year)
+                                    else -> p.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() }
+                                }
                                 FilterChip(
                                     selected = goalPeriod == p,
                                     onClick = { goalPeriod = p },
-                                    label = { Text(p.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 11.sp) }
+                                    label = { Text(periodLabel, fontSize = 11.sp) }
                                 )
                             }
                         }
@@ -953,8 +976,8 @@ fun GoalsHabitsScreen(
                     if (accounts.isNotEmpty()) {
                         item {
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text("Link to Account (Optional)", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                            Text("Account additions & withdrawals will record trends in goal tracker", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.goals_link_account_opt), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                            Text(stringResource(R.string.goals_link_account_hint), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         item {
                             Row(
@@ -970,7 +993,7 @@ fun GoalsHabitsScreen(
                                     colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("None (Standalone Goal)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.goals_standalone), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         items(accounts, key = { it.id }) { acc ->
@@ -1012,7 +1035,7 @@ fun GoalsHabitsScreen(
                         OutlinedTextField(
                             value = notes,
                             onValueChange = { notes = it },
-                            label = { Text("Strategy / Vault Notes") },
+                            label = { Text(stringResource(R.string.goals_strategy_notes)) },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -1041,11 +1064,11 @@ fun GoalsHabitsScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Register Milestone", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.goals_register_btn), color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddGoalDialog = false }) { Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                TextButton(onClick = { showAddGoalDialog = false }) { Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         )
     }
@@ -1062,7 +1085,7 @@ fun GoalsHabitsScreen(
 
         AlertDialog(
             onDismissRequest = { goalToEdit = null },
-            title = { Text("Edit & Update Milestone Data", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
+            title = { Text(stringResource(R.string.goals_edit_dialog_title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth(),
@@ -1072,7 +1095,7 @@ fun GoalsHabitsScreen(
                         OutlinedTextField(
                             value = editTitle,
                             onValueChange = { editTitle = it },
-                            label = { Text("Milestone Title") },
+                            label = { Text(stringResource(R.string.goals_milestone_title_label)) },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -1080,7 +1103,7 @@ fun GoalsHabitsScreen(
                         OutlinedTextField(
                             value = editTargetStr,
                             onValueChange = { editTargetStr = it },
-                            label = { Text("Target Goal Amount") },
+                            label = { Text(stringResource(R.string.goals_target_goal_amount)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1089,39 +1112,50 @@ fun GoalsHabitsScreen(
                         OutlinedTextField(
                             value = editCurrentStr,
                             onValueChange = { editCurrentStr = it },
-                            label = { Text("Current Accumulated Amount") },
+                            label = { Text(stringResource(R.string.goals_current_accumulated)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
 
                     item {
-                        Text("Milestone Type", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.goals_milestone_type), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             listOf("SAVINGS", "INVESTMENT", "LIFE_GOAL").forEach { t ->
+                                val typeLabel = when (t) {
+                                    "SAVINGS" -> stringResource(R.string.entry_group_savings)
+                                    "INVESTMENT" -> stringResource(R.string.entry_group_investments)
+                                    "LIFE_GOAL" -> stringResource(R.string.nav_milestones)
+                                    else -> t.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() }
+                                }
                                 FilterChip(
                                     selected = editType == t,
                                     onClick = { editType = t },
-                                    label = { Text(t.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() }, fontSize = 11.sp) }
+                                    label = { Text(typeLabel, fontSize = 11.sp) }
                                 )
                             }
                         }
                     }
 
                     item {
-                        Text("Time Horizon", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.goals_time_horizon), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             listOf("MONTHLY", "YEARLY", "LONG_TERM").forEach { p ->
+                                val periodLabel = when (p) {
+                                    "MONTHLY" -> stringResource(R.string.label_monthly)
+                                    "YEARLY" -> stringResource(R.string.label_year)
+                                    else -> p.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() }
+                                }
                                 FilterChip(
                                     selected = editPeriod == p,
                                     onClick = { editPeriod = p },
-                                    label = { Text(p.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 11.sp) }
+                                    label = { Text(periodLabel, fontSize = 11.sp) }
                                 )
                             }
                         }
@@ -1130,7 +1164,7 @@ fun GoalsHabitsScreen(
                     if (accounts.isNotEmpty()) {
                         item {
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text("Linked Account:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                            Text(stringResource(R.string.goals_linked_account_label), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                         }
                         item {
                             Row(
@@ -1146,7 +1180,7 @@ fun GoalsHabitsScreen(
                                     colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("None (Standalone Goal)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.goals_standalone), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         items(accounts, key = { it.id }) { acc ->
@@ -1188,7 +1222,7 @@ fun GoalsHabitsScreen(
                         OutlinedTextField(
                             value = editNotes,
                             onValueChange = { editNotes = it },
-                            label = { Text("Notes & Execution Plan") },
+                            label = { Text(stringResource(R.string.goals_notes_plan)) },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -1220,11 +1254,11 @@ fun GoalsHabitsScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Save Changes", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_save_changes), color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { goalToEdit = null }) { Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                TextButton(onClick = { goalToEdit = null }) { Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         )
     }
@@ -1235,18 +1269,18 @@ fun GoalsHabitsScreen(
 
         AlertDialog(
             onDismissRequest = { goalToContribute = null },
-            title = { Text("Contribute to '${targetGoal.title}'", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
+            title = { Text(stringResource(R.string.goals_contribute_title, targetGoal.title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Enter amount to deposit into this milestone's accumulated balance:",
+                        stringResource(R.string.goals_contribute_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = contribStr,
                         onValueChange = { contribStr = it },
-                        label = { Text("Deposit Amount") },
+                        label = { Text(stringResource(R.string.goals_deposit_amount)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1265,11 +1299,11 @@ fun GoalsHabitsScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Deposit Funds", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.goals_deposit_funds), color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { goalToContribute = null }) { Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                TextButton(onClick = { goalToContribute = null }) { Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         )
     }
@@ -1289,7 +1323,7 @@ fun GoalsHabitsScreen(
 
         AlertDialog(
             onDismissRequest = { showAddHabitDialog = false },
-            title = { Text("Track New Habit & Lifestyle", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
+            title = { Text(stringResource(R.string.goals_new_habit_dialog_title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -1298,7 +1332,7 @@ fun GoalsHabitsScreen(
                     OutlinedTextField(
                         value = habitTitle,
                         onValueChange = { habitTitle = it },
-                        label = { Text("Habit Title (e.g. Bible Study, Exercise)") },
+                        label = { Text(stringResource(R.string.goals_habit_title_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1306,12 +1340,12 @@ fun GoalsHabitsScreen(
                     OutlinedTextField(
                         value = habitDescription,
                         onValueChange = { habitDescription = it },
-                        label = { Text("Description & Motivation") },
+                        label = { Text(stringResource(R.string.goals_habit_desc_label)) },
                         maxLines = 3,
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Text("Category", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.label_category), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1332,14 +1366,14 @@ fun GoalsHabitsScreen(
                         OutlinedTextField(
                             value = frequency,
                             onValueChange = { frequency = it },
-                            label = { Text("Frequency") },
+                            label = { Text(stringResource(R.string.goals_habit_freq_label)) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
                             value = repsLabel,
                             onValueChange = { repsLabel = it },
-                            label = { Text("Reps / Target") },
+                            label = { Text(stringResource(R.string.goals_habit_reps_label)) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -1348,12 +1382,12 @@ fun GoalsHabitsScreen(
                     OutlinedTextField(
                         value = timeOfDay,
                         onValueChange = { timeOfDay = it },
-                        label = { Text("Time of Day (e.g. ANYTIME, MORNING)") },
+                        label = { Text(stringResource(R.string.goals_habit_time_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Text("Habit Theme Color", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.goals_habit_color_label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1381,7 +1415,7 @@ fun GoalsHabitsScreen(
                         }
                     }
 
-                    Text("Target Frequency: $targetDays days per week", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.goals_habit_target_days, targetDays), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Slider(
                         value = targetDays.toFloat(),
                         onValueChange = { targetDays = it.toInt() },
@@ -1412,11 +1446,11 @@ fun GoalsHabitsScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Start Habit Streak", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.goals_start_habit_btn), color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddHabitDialog = false }) { Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                TextButton(onClick = { showAddHabitDialog = false }) { Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         )
     }

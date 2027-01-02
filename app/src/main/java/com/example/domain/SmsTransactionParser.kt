@@ -1531,7 +1531,9 @@ object SmsTransactionParser {
                 it.group.equals("Cash", ignoreCase = true) ||
                 it.group.equals("Taslimu", ignoreCase = true) ||
                 it.name.equals("Cash", ignoreCase = true) ||
-                it.name.equals("Fedha Mkononi", ignoreCase = true)
+                it.name.equals("Pesa Mkononi", ignoreCase = true) ||
+                it.name.equals("Fedha Mkononi", ignoreCase = true) ||
+                it.name.equals("Pesa Taslimu", ignoreCase = true)
         } ?: ownAccounts.firstOrNull {
             it.name.contains("cash", ignoreCase = true) || it.name.contains("mkononi", ignoreCase = true)
         }

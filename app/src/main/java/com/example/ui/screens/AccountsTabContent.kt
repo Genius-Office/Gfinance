@@ -9,13 +9,11 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -25,21 +23,22 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.AccountEntity
 import com.example.domain.CurrencyService
+import com.example.domain.LanguageService
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
-import java.util.Locale
 
 private fun formatAccountCurrencyAmount(amount: Double, currency: String): String {
     return if (CurrencyService.isTshCurrency(currency)) {
@@ -97,8 +96,9 @@ fun AccountsTabContent(
     }
 
     // Group accounts by their group, preserving user custom group order
-    val groupedAccounts = remember(displayAccounts, accountGroupOrder) {
-        val rawGroups = displayAccounts.groupBy { it.group.ifBlank { "Other Accounts" } }
+    val otherAccountsGroupLabel = stringResource(R.string.accounts_other_group)
+    val groupedAccounts = remember(displayAccounts, accountGroupOrder, otherAccountsGroupLabel) {
+        val rawGroups = displayAccounts.groupBy { it.group.ifBlank { otherAccountsGroupLabel } }
         rawGroups.toList().sortedWith(Comparator { g1, g2 ->
             val idx1 = accountGroupOrder.indexOfFirst { it.equals(g1.first, ignoreCase = true) }
             val idx2 = accountGroupOrder.indexOfFirst { it.equals(g2.first, ignoreCase = true) }
@@ -138,7 +138,7 @@ fun AccountsTabContent(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = "Assets",
+                        text = stringResource(R.string.accounts_assets),
                         color = SlateGrey400,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -161,7 +161,7 @@ fun AccountsTabContent(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = "Liabilities",
+                        text = stringResource(R.string.accounts_liabilities),
                         color = SlateGrey400,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -184,7 +184,7 @@ fun AccountsTabContent(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = "Total",
+                        text = stringResource(R.string.label_total),
                         color = SlateGrey400,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -230,7 +230,10 @@ fun AccountsTabContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Default.SwapVert,
                             contentDescription = null,
@@ -239,10 +242,12 @@ fun AccountsTabContent(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Reorder Mode • Move groups or accounts",
+                            text = stringResource(R.string.accounts_reorder_banner),
                             color = Color.White,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -256,7 +261,7 @@ fun AccountsTabContent(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
-                        Text("Done", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+                        Text(stringResource(R.string.action_done), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = PureWhite)
                     }
                 }
             }
@@ -271,7 +276,7 @@ fun AccountsTabContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "${accounts.size} Accounts • ${groupedAccounts.size} Groups",
+                text = stringResource(R.string.accounts_summary_counts, accounts.size, groupedAccounts.size),
                 color = SlateGrey400,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
@@ -290,7 +295,7 @@ fun AccountsTabContent(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = "Add New Account",
+                        contentDescription = stringResource(R.string.accounts_add_new),
                         tint = MintAccent,
                         modifier = Modifier.size(21.dp)
                     )
@@ -301,14 +306,18 @@ fun AccountsTabContent(
                     onClick = {
                         isReorderMode = !isReorderMode
                         if (isReorderMode) {
-                            Toast.makeText(context, "Reorder mode enabled. Tap arrows to rearrange items.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                LanguageService.getLocalizedString(context, R.string.accounts_reorder_hint),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     },
                     modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
                         imageVector = if (isReorderMode) Icons.Default.Check else Icons.Default.SwapVert,
-                        contentDescription = "Reorder Accounts",
+                        contentDescription = stringResource(R.string.accounts_reorder_btn),
                         tint = if (isReorderMode) MintAccent else SlateGrey400,
                         modifier = Modifier.size(20.dp)
                     )
@@ -321,7 +330,7 @@ fun AccountsTabContent(
                 ) {
                     Icon(
                         imageVector = Icons.Default.BarChart,
-                        contentDescription = "Total Statistics",
+                        contentDescription = stringResource(R.string.accounts_total_stats),
                         tint = SlateGrey400,
                         modifier = Modifier.size(20.dp)
                     )
@@ -335,7 +344,7 @@ fun AccountsTabContent(
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
-                            contentDescription = "Accounts Menu",
+                            contentDescription = stringResource(R.string.accounts_menu_cd),
                             tint = SlateGrey400,
                             modifier = Modifier.size(20.dp)
                         )
@@ -346,7 +355,7 @@ fun AccountsTabContent(
                         onDismissRequest = { showOptionsMenu = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Add New Account") },
+                            text = { Text(stringResource(R.string.accounts_add_new)) },
                             leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                             onClick = {
                                 showOptionsMenu = false
@@ -354,7 +363,7 @@ fun AccountsTabContent(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text(if (showHiddenAccounts) "Hide Inactive/Hidden Accounts" else "Show All Hidden Accounts") },
+                            text = { Text(stringResource(if (showHiddenAccounts) R.string.accounts_hide_hidden else R.string.accounts_show_hidden_menu)) },
                             leadingIcon = {
                                 Icon(
                                     if (showHiddenAccounts) Icons.Default.VisibilityOff else Icons.Default.Visibility,
@@ -368,7 +377,7 @@ fun AccountsTabContent(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text(if (isReorderMode) "Exit Reorder Mode" else "Reorder Accounts & Groups") },
+                            text = { Text(stringResource(if (isReorderMode) R.string.accounts_exit_reorder else R.string.accounts_reorder_groups)) },
                             leadingIcon = { Icon(Icons.Default.SwapVert, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                             onClick = {
                                 isReorderMode = !isReorderMode
@@ -412,18 +421,14 @@ fun AccountsTabContent(
                                 modifier = Modifier.size(40.dp)
                             )
                             Text(
-                                text = if (hasHidden) "All Accounts Are Hidden" else "No Accounts Yet",
+                                text = stringResource(if (hasHidden) R.string.accounts_all_hidden_title else R.string.accounts_empty_title),
                                 color = Color.White,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                text = if (hasHidden) {
-                                    "Unhide existing accounts or create a new account to track balances."
-                                } else {
-                                    "Add your cash, mobile money, or bank accounts to start tracking wealth."
-                                },
+                                text = stringResource(if (hasHidden) R.string.accounts_all_hidden_sub else R.string.accounts_empty_sub),
                                 color = SlateGrey400,
                                 fontSize = 13.sp,
                                 textAlign = TextAlign.Center
@@ -442,7 +447,7 @@ fun AccountsTabContent(
                                 ) {
                                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Add New Account", fontWeight = FontWeight.SemiBold)
+                                    Text(stringResource(R.string.accounts_add_new), fontWeight = FontWeight.SemiBold, maxLines = 2)
                                 }
                                 if (hasHidden && !showHiddenAccounts) {
                                     OutlinedButton(
@@ -450,7 +455,7 @@ fun AccountsTabContent(
                                         shape = RoundedCornerShape(10.dp),
                                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MintAccent)
                                     ) {
-                                        Text("Show Hidden Accounts", fontWeight = FontWeight.SemiBold)
+                                        Text(stringResource(R.string.accounts_show_hidden_btn), fontWeight = FontWeight.SemiBold, maxLines = 2)
                                     }
                                 }
                             }
@@ -475,7 +480,11 @@ fun AccountsTabContent(
                                 onClick = {},
                                 onLongClick = {
                                     isReorderMode = true
-                                    Toast.makeText(context, "Reorder mode active", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        LanguageService.getLocalizedString(context, R.string.accounts_reorder_hint),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             )
                     ) {
@@ -498,7 +507,7 @@ fun AccountsTabContent(
                                     ) {
                                         Icon(
                                             Icons.Default.KeyboardArrowUp,
-                                            contentDescription = "Move group up",
+                                            contentDescription = stringResource(R.string.accounts_move_group_up),
                                             tint = if (groupIndex > 0) Color.White else Color.DarkGray,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -510,7 +519,7 @@ fun AccountsTabContent(
                                     ) {
                                         Icon(
                                             Icons.Default.KeyboardArrowDown,
-                                            contentDescription = "Move group down",
+                                            contentDescription = stringResource(R.string.accounts_move_group_down),
                                             tint = if (groupIndex < groupNames.size - 1) Color.White else Color.DarkGray,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -555,7 +564,11 @@ fun AccountsTabContent(
                                     onClick = { onSelectAccount(acc) },
                                     onLongClick = {
                                         isReorderMode = true
-                                        Toast.makeText(context, "Reorder mode active for ${acc.name}", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            context,
+                                            LanguageService.getLocalizedString(context, R.string.accounts_reorder_hint),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 )
                                 .testTag("account_item_${acc.id}")
@@ -580,7 +593,7 @@ fun AccountsTabContent(
                                         ) {
                                             Icon(
                                                 Icons.Default.KeyboardArrowUp,
-                                                contentDescription = "Move account up",
+                                                contentDescription = stringResource(R.string.accounts_move_acc_up),
                                                 tint = if (accIndexInGroup > 0) MintAccent else SlateGrey600,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -592,7 +605,7 @@ fun AccountsTabContent(
                                         ) {
                                             Icon(
                                                 Icons.Default.KeyboardArrowDown,
-                                                contentDescription = "Move account down",
+                                                contentDescription = stringResource(R.string.accounts_move_acc_down),
                                                 tint = if (accIndexInGroup < accList.size - 1) MintAccent else SlateGrey600,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -603,7 +616,7 @@ fun AccountsTabContent(
                                     if (acc.isHidden) {
                                         Icon(
                                             imageVector = Icons.Default.VisibilityOff,
-                                            contentDescription = "Hidden Account",
+                                            contentDescription = stringResource(R.string.accounts_hidden_badge),
                                             tint = SlateGrey400,
                                             modifier = Modifier.size(13.dp)
                                         )
@@ -623,7 +636,7 @@ fun AccountsTabContent(
                                     if (acc.isExcludedFromWealth) {
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "(Excluded)",
+                                            text = stringResource(R.string.accounts_excluded_badge),
                                             color = SlateGrey400,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Medium,
@@ -659,7 +672,7 @@ fun AccountsTabContent(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.MoreVert,
-                                            contentDescription = "Account Settings",
+                                            contentDescription = stringResource(R.string.accounts_settings_cd),
                                             tint = SlateGrey400,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -701,7 +714,7 @@ fun AccountsTabContent(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(
-                        text = "Current Balance: ${formatAccountCurrencyAmount(acc.currentBalance, acc.currency)}",
+                        text = stringResource(R.string.accounts_current_balance_val, formatAccountCurrencyAmount(acc.currentBalance, acc.currency)),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
@@ -717,12 +730,15 @@ fun AccountsTabContent(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Include in Total Assets",
+                                text = stringResource(R.string.accounts_include_assets),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = if (!acc.isExcludedFromWealth) "Contributes to overall Assets calculation" else "Excluded from Total Assets calculation",
+                                text = stringResource(
+                                    if (!acc.isExcludedFromWealth) R.string.accounts_include_assets_sub
+                                    else R.string.accounts_excluded_badge
+                                ),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -746,12 +762,12 @@ fun AccountsTabContent(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (acc.isHidden) "Account is Hidden" else "Account is Visible",
+                                text = stringResource(if (acc.isHidden) R.string.accounts_is_hidden else R.string.accounts_is_visible),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = if (acc.isHidden) "Tap to unhide and restore to overview" else "Hide from normal accounts overview",
+                                text = stringResource(if (acc.isHidden) R.string.accounts_tap_unhide else R.string.acc_detail_visible_sub),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -779,13 +795,13 @@ fun AccountsTabContent(
                     ) {
                         Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("View Full Account Details & Statements")
+                        Text(stringResource(R.string.accounts_view_full_details), maxLines = 2)
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { accountToManage = null }) {
-                    Text("Close")
+                    Text(stringResource(R.string.action_close))
                 }
             }
         )
@@ -802,7 +818,7 @@ fun AccountsTabContent(
 
         AlertDialog(
             onDismissRequest = { showAddAccountDialog = false },
-            title = { Text("Add New Account", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.accounts_add_new), fontWeight = FontWeight.Bold) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -811,13 +827,13 @@ fun AccountsTabContent(
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it },
-                        label = { Text("Account Name") },
-                        placeholder = { Text("e.g. M-PESA, Cash Daily, CRDB...") },
+                        label = { Text(stringResource(R.string.accounts_name_label)) },
+                        placeholder = { Text(stringResource(R.string.accounts_name_placeholder)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Text("Select Account Group:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.label_group), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         availableGroups.chunked(2).forEach { rowGroups ->
                             Row(
@@ -845,7 +861,7 @@ fun AccountsTabContent(
                                 filtered.substring(0, dotIdx + 1) + filtered.substring(dotIdx + 1).replace(".", "")
                             } else filtered
                         },
-                        label = { Text("Initial Balance ($baseCurrency)") },
+                        label = { Text(stringResource(R.string.accounts_initial_balance, baseCurrency)) },
                         placeholder = { Text("0") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -873,12 +889,12 @@ fun AccountsTabContent(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Create Account", color = PureWhite)
+                    Text(stringResource(R.string.accounts_create_btn), color = PureWhite)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showAddAccountDialog = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )

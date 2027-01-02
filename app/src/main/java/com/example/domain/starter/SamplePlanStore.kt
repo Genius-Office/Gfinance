@@ -298,7 +298,7 @@ object SamplePlanCatalog {
             fromAccountId = StarterCatalog.ID_ACC_CASH,
             toAccountId = null,
             accountLabelEn = "Cash in Hand",
-            accountLabelSw = "Fedha Mkononi"
+            accountLabelSw = "Pesa Mkononi"
         ),
         SampleRecord(
             id = "sample_tx_groceries",

@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -13,7 +12,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -33,21 +31,39 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.BudgetEntity
 import com.example.data.local.TransactionEntity
+import com.example.domain.AppLanguage
 import com.example.domain.BudgetEvaluator
 import com.example.domain.BudgetHistoryItem
 import com.example.domain.CurrencyService
+import com.example.domain.LanguageService
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
+
+private fun formatLocalizedMonthKey(
+    monthKey: String,
+    pattern: String,
+    language: AppLanguage,
+    fallback: String
+): String {
+    return try {
+        val parsed = SimpleDateFormat("yyyy-MM", Locale.US).parse(monthKey) ?: return fallback
+        LanguageService.formatLocalizedDate(parsed.time, pattern, language)
+    } catch (_: Exception) {
+        fallback
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +85,7 @@ fun BudgetHistoryScreen(
     val transactions by viewModel.transactions.collectAsState()
     val budgets by viewModel.budgets.collectAsState()
     val baseCurrency by viewModel.baseCurrency.collectAsState()
+    val currentLanguage by viewModel.currentLanguage.collectAsState()
     val currencySymbol = CurrencyService.getSymbol(baseCurrency)
 
     val currentBudget = remember(budgets, budget.id) {
@@ -79,7 +96,6 @@ fun BudgetHistoryScreen(
     var showEditLimitDialog by remember { mutableStateOf(false) }
     var selectedMonthForTransactions by remember { mutableStateOf<String?>(null) }
     var selectedTxForDetail by remember { mutableStateOf<TransactionEntity?>(null) }
-    val entryDateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US) }
 
     // Multi-month history for this category & subcategory
     val historyList = remember(transactions, currentBudget, baseCurrency, selectedTimeFrameMonths) {
@@ -132,7 +148,7 @@ fun BudgetHistoryScreen(
                             text = if (currentBudget.subcategory.isNotBlank())
                                 "${currentBudget.category} • ${currentBudget.subcategory}"
                             else
-                                "${currentBudget.category} Budget",
+                                stringResource(R.string.budget_hist_title, currentBudget.category),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
@@ -140,7 +156,7 @@ fun BudgetHistoryScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Historical Trend & Monthly Evaluation",
+                            text = stringResource(R.string.budget_hist_subtitle),
                             style = MaterialTheme.typography.labelSmall,
                             color = SlateGrey400
                         )
@@ -153,7 +169,7 @@ fun BudgetHistoryScreen(
                     ) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.action_back),
                             tint = Color.White
                         )
                     }
@@ -163,7 +179,7 @@ fun BudgetHistoryScreen(
                         onClick = { showEditLimitDialog = true },
                         modifier = Modifier.testTag("edit_budget_limit_button")
                     ) {
-                        Icon(Icons.Default.Tune, contentDescription = "Edit Budget Cap", tint = MintAccent)
+                        Icon(Icons.Default.Tune, contentDescription = stringResource(R.string.budget_hist_edit_cap_cd), tint = MintAccent)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -201,7 +217,7 @@ fun BudgetHistoryScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "CURRENT MONTH STATUS",
+                                    text = stringResource(R.string.budget_hist_current_status),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MintAccent,
                                     letterSpacing = 1.sp,
@@ -209,9 +225,9 @@ fun BudgetHistoryScreen(
                                 )
                                 Text(
                                     text = if (currentBudget.subcategory.isNotBlank())
-                                        "Specific Subcategory: ${currentBudget.subcategory}"
+                                        stringResource(R.string.budget_hist_specific_sub, currentBudget.subcategory)
                                     else
-                                        "Entire Category: ${currentBudget.category}",
+                                        stringResource(R.string.budget_hist_entire_cat, currentBudget.category),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = SlateGrey400
                                 )
@@ -224,7 +240,9 @@ fun BudgetHistoryScreen(
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
-                                    text = if (isExceeded) "OVER LIMIT ($pct%)" else if (isWarning) "WARNING ($pct%)" else "ON TRACK ($pct%)",
+                                    text = if (isExceeded) stringResource(R.string.budget_hist_over_limit, pct)
+                                    else if (isWarning) stringResource(R.string.budget_hist_warning_pct, pct)
+                                    else stringResource(R.string.budget_hist_on_track_pct, pct),
                                     color = statusPillColor.contrastingInk(),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -240,7 +258,7 @@ fun BudgetHistoryScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column {
-                                Text("Spent This Month", color = SlateGrey400, fontSize = 11.sp)
+                                Text(stringResource(R.string.budget_hist_spent_month), color = SlateGrey400, fontSize = 11.sp)
                                 Text(
                                     text = CurrencyService.formatDisplayAmount(currentSpent, baseCurrency, withSuffixSlashEquals = true),
                                     color = PureWhite,
@@ -250,7 +268,7 @@ fun BudgetHistoryScreen(
                             }
 
                             Column(horizontalAlignment = Alignment.End) {
-                                Text("Monthly Budget Limit", color = SlateGrey400, fontSize = 11.sp)
+                                Text(stringResource(R.string.budget_hist_monthly_limit), color = SlateGrey400, fontSize = 11.sp)
                                 Text(
                                     text = CurrencyService.formatDisplayAmount(currentLimit, baseCurrency, withSuffixSlashEquals = true),
                                     color = MintAccent,
@@ -281,13 +299,16 @@ fun BudgetHistoryScreen(
                         ) {
                             val remaining = (currentLimit - currentSpent).coerceAtLeast(0.0)
                             Text(
-                                text = "Remaining: ${CurrencyService.formatDisplayAmount(remaining, baseCurrency, withSuffixSlashEquals = true)}",
+                                text = stringResource(
+                                    R.string.budget_hist_remaining_val,
+                                    CurrencyService.formatDisplayAmount(remaining, baseCurrency, withSuffixSlashEquals = true)
+                                ),
                                 color = if (isExceeded) ExpenseRed else MintAccent,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Alert Threshold: ${currentBudget.alertThresholdPercent}%",
+                                text = stringResource(R.string.budget_hist_threshold_val, currentBudget.alertThresholdPercent),
                                 color = SlateGrey400,
                                 fontSize = 11.sp
                             )
@@ -305,7 +326,7 @@ fun BudgetHistoryScreen(
                         ) {
                             Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Adjust Monthly Budget Cap", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.budget_hist_adjust_cap), fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -324,7 +345,7 @@ fun BudgetHistoryScreen(
                             Icon(Icons.Default.Insights, contentDescription = null, tint = MintAccent, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Budget Evaluation & Changes",
+                                text = stringResource(R.string.budget_hist_eval_changes),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
@@ -349,7 +370,7 @@ fun BudgetHistoryScreen(
                                 modifier = Modifier.weight(1f).padding(vertical = 4.dp)
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
-                                    Text("Average Spent", fontSize = 10.sp, color = SlateGrey400)
+                                    Text(stringResource(R.string.budget_hist_avg_spent), fontSize = 10.sp, color = SlateGrey400, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     Text(
                                         text = CurrencyService.formatDisplayAmount(avgSpent, baseCurrency),
                                         fontSize = 13.sp,
@@ -365,7 +386,7 @@ fun BudgetHistoryScreen(
                                 modifier = Modifier.weight(1f).padding(vertical = 4.dp)
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
-                                    Text("MoM Variance", fontSize = 10.sp, color = SlateGrey400)
+                                    Text(stringResource(R.string.budget_hist_mom_variance), fontSize = 10.sp, color = SlateGrey400, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     Text(
                                         text = if (momChange >= 0) "+${CurrencyService.formatDisplayAmount(momChange, baseCurrency)}"
                                         else CurrencyService.formatDisplayAmount(momChange, baseCurrency),
@@ -381,11 +402,14 @@ fun BudgetHistoryScreen(
 
                         Text(
                             text = if (currentSpent > currentLimit) {
-                                "Monthly spending has exceeded the established budget limit by ${CurrencyService.formatDisplayAmount(currentSpent - currentLimit, baseCurrency)}. Consider adjusting your cap or reigning in non-essential expenses."
+                                stringResource(
+                                    R.string.budget_hist_msg_exceeded,
+                                    CurrencyService.formatDisplayAmount(currentSpent - currentLimit, baseCurrency)
+                                )
                             } else if (currentSpent >= currentLimit * (currentBudget.alertThresholdPercent / 100.0)) {
-                                "Approaching warning alert threshold (${currentBudget.alertThresholdPercent}%). Current utilization is at $pct% of monthly ceiling."
+                                stringResource(R.string.budget_hist_msg_warning, currentBudget.alertThresholdPercent, pct)
                             } else {
-                                "Budget is performing optimally. Spending is consistent with historical trends at $pct% capacity."
+                                stringResource(R.string.budget_hist_msg_ok, pct)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFCBD5E1),
@@ -410,10 +434,13 @@ fun BudgetHistoryScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Spending vs Budget Trend",
+                                text = stringResource(R.string.budget_hist_trend_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 6.dp)
                             )
 
                             // Time frame picker
@@ -454,17 +481,17 @@ fun BudgetHistoryScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(modifier = Modifier.size(10.dp).background(ForestGreenLight, RoundedCornerShape(2.dp)))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Within Cap", fontSize = 10.sp, color = SlateGrey400)
+                                Text(stringResource(R.string.budget_hist_within_cap), fontSize = 10.sp, color = SlateGrey400)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(modifier = Modifier.size(10.dp).background(ExpenseRed, RoundedCornerShape(2.dp)))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Exceeded Cap", fontSize = 10.sp, color = SlateGrey400)
+                                Text(stringResource(R.string.budget_hist_exceeded_cap), fontSize = 10.sp, color = SlateGrey400)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(modifier = Modifier.width(14.dp).height(2.dp).background(Color(0xFFE2E8F0)))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Budget Limit Line", fontSize = 10.sp, color = SlateGrey400)
+                                Text(stringResource(R.string.budget_hist_limit_line), fontSize = 10.sp, color = SlateGrey400)
                             }
                         }
 
@@ -474,6 +501,7 @@ fun BudgetHistoryScreen(
                         ProperBudgetBarChart(
                             history = historyList,
                             currencySymbol = currencySymbol,
+                            currentLanguage = currentLanguage,
                             onSelectMonth = { monthKey ->
                                 selectedMonthForTransactions = if (selectedMonthForTransactions == monthKey) null else monthKey
                             },
@@ -486,7 +514,7 @@ fun BudgetHistoryScreen(
 
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Tap any bar to inspect actual entries made during that month.",
+                            text = stringResource(R.string.budget_hist_tap_bar),
                             fontSize = 11.sp,
                             color = SlateGrey400,
                             modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -503,18 +531,26 @@ fun BudgetHistoryScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (selectedMonthForTransactions != null)
-                            "Entries in $selectedMonthForTransactions"
-                        else
-                            "Monthly History Log (${historyList.size} Months)",
+                        text = if (selectedMonthForTransactions != null) {
+                            val displayMonth = formatLocalizedMonthKey(
+                                selectedMonthForTransactions!!,
+                                "MMMM yyyy",
+                                currentLanguage,
+                                selectedMonthForTransactions!!
+                            )
+                            stringResource(R.string.budget_hist_entries_in, displayMonth)
+                        } else {
+                            stringResource(R.string.budget_hist_monthly_log, historyList.size)
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = Color.White,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
 
                     if (selectedMonthForTransactions != null) {
                         TextButton(onClick = { selectedMonthForTransactions = null }) {
-                            Text("Show All Months", color = MintAccent, fontSize = 12.sp)
+                            Text(stringResource(R.string.budget_hist_show_all_months), color = MintAccent, fontSize = 12.sp)
                         }
                     }
                 }
@@ -529,7 +565,7 @@ fun BudgetHistoryScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Box(modifier = Modifier.padding(24.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                Text("No individual transactions recorded for this month.", color = SlateGrey400, fontSize = 13.sp)
+                                Text(stringResource(R.string.budget_hist_no_tx_month), color = SlateGrey400, fontSize = 13.sp)
                             }
                         }
                     }
@@ -558,8 +594,9 @@ fun BudgetHistoryScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
+                                    val formattedDate = LanguageService.formatLocalizedDate(tx.dateMillis, "dd MMM yyyy, hh:mm a", currentLanguage)
                                     Text(
-                                        text = "${tx.category}${if (tx.subcategory.isNotBlank()) " • ${tx.subcategory}" else ""} • ${entryDateFormat.format(Date(tx.dateMillis))}",
+                                        text = "${tx.category}${if (tx.subcategory.isNotBlank()) " • ${tx.subcategory}" else ""} • $formattedDate",
                                         fontSize = 11.sp,
                                         color = SlateGrey400,
                                         maxLines = 1,
@@ -590,6 +627,9 @@ fun BudgetHistoryScreen(
             } else {
                 // All months list
                 items(historyList.reversed(), key = { it.monthKey }) { item ->
+                    val localizedMonthName = remember(item.monthKey, item.monthName, currentLanguage) {
+                        formatLocalizedMonthKey(item.monthKey, "MMMM yyyy", currentLanguage, item.monthName)
+                    }
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -607,7 +647,7 @@ fun BudgetHistoryScreen(
                         ) {
                             Column {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(item.monthName, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+                                    Text(localizedMonthName, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
                                     if (item.transactionCount > 0) {
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Surface(
@@ -615,7 +655,7 @@ fun BudgetHistoryScreen(
                                             color = SlateGrey800
                                         ) {
                                             Text(
-                                                text = "${item.transactionCount} entries",
+                                                text = pluralStringResource(R.plurals.count_entries, item.transactionCount, item.transactionCount),
                                                 fontSize = 10.sp,
                                                 color = SlateGrey300,
                                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
@@ -625,7 +665,10 @@ fun BudgetHistoryScreen(
                                 }
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    "Limit: ${CurrencyService.formatDisplayAmount(item.limit, baseCurrency, withSuffixSlashEquals = true)}",
+                                    stringResource(
+                                        R.string.budget_hist_limit_val,
+                                        CurrencyService.formatDisplayAmount(item.limit, baseCurrency, withSuffixSlashEquals = true)
+                                    ),
                                     color = Color(0xFFCBD5E1),
                                     fontSize = 12.sp
                                 )
@@ -633,7 +676,10 @@ fun BudgetHistoryScreen(
 
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    "Spent: ${CurrencyService.formatDisplayAmount(item.spent, baseCurrency, withSuffixSlashEquals = true)}",
+                                    stringResource(
+                                        R.string.budget_hist_spent_val,
+                                        CurrencyService.formatDisplayAmount(item.spent, baseCurrency, withSuffixSlashEquals = true)
+                                    ),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     color = if (item.isWithinBudget) MintAccent else ExpenseRed
@@ -644,7 +690,8 @@ fun BudgetHistoryScreen(
                                     shape = RoundedCornerShape(4.dp)
                                 ) {
                                     Text(
-                                        text = if (item.isWithinBudget) "${item.utilizationPercent}% Within Cap" else "${item.utilizationPercent}% Exceeded",
+                                        text = if (item.isWithinBudget) stringResource(R.string.budget_hist_within_pct, item.utilizationPercent)
+                                        else stringResource(R.string.budget_hist_exceeded_pct, item.utilizationPercent),
                                         color = if (item.isWithinBudget) MintAccent else ExpenseRed,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
@@ -661,6 +708,7 @@ fun BudgetHistoryScreen(
 
     // Transaction Detail Dialog when tapping a drill-down row
     selectedTxForDetail?.let { tx ->
+        val txDateFormatted = LanguageService.formatLocalizedDate(tx.dateMillis, "dd MMM yyyy, hh:mm a", currentLanguage)
         AlertDialog(
             onDismissRequest = { selectedTxForDetail = null },
             title = {
@@ -680,16 +728,26 @@ fun BudgetHistoryScreen(
                         fontSize = 16.sp
                     )
                     HorizontalDivider()
-                    Text("Category: ${tx.category}${if (tx.subcategory.isNotBlank()) " • ${tx.subcategory}" else ""}", fontSize = 13.sp)
-                    Text("Date: ${entryDateFormat.format(Date(tx.dateMillis))}", fontSize = 13.sp)
+                    Text(
+                        stringResource(
+                            R.string.acc_detail_category_val,
+                            "${tx.category}${if (tx.subcategory.isNotBlank()) " • ${tx.subcategory}" else ""}"
+                        ),
+                        fontSize = 13.sp
+                    )
+                    Text(stringResource(R.string.acc_detail_date_val, txDateFormatted), fontSize = 13.sp)
                     if (tx.notes.isNotBlank()) {
-                        Text("Notes: ${tx.notes}", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            stringResource(R.string.acc_detail_notes_val, tx.notes),
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { selectedTxForDetail = null }) {
-                    Text("Close")
+                    Text(stringResource(R.string.action_close))
                 }
             }
         )
@@ -707,19 +765,20 @@ fun BudgetHistoryScreen(
             )
         }
         var newThreshold by remember { mutableIntStateOf(currentBudget.alertThresholdPercent) }
+        val budgetTargetLabel = "${currentBudget.category}${if (currentBudget.subcategory.isNotBlank()) " • ${currentBudget.subcategory}" else ""}"
 
         AlertDialog(
             onDismissRequest = { showEditLimitDialog = false },
             title = {
                 Text(
-                    text = "Adjust Monthly Budget Cap",
+                    text = stringResource(R.string.budget_hist_adjust_cap),
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Modify the monthly cap and alert warning threshold for '${currentBudget.category}${if (currentBudget.subcategory.isNotBlank()) " • ${currentBudget.subcategory}" else ""}'.",
+                        text = stringResource(R.string.budget_hist_modify_desc, budgetTargetLabel),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -732,12 +791,12 @@ fun BudgetHistoryScreen(
                                 filtered.substring(0, dotIdx + 1) + filtered.substring(dotIdx + 1).replace(".", "")
                             } else filtered
                         },
-                        label = { Text("Monthly Limit ($baseCurrency)") },
+                        label = { Text(stringResource(R.string.budget_hist_limit_input, baseCurrency)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text("Warning Threshold: $newThreshold%", style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.budget_hist_warning_threshold_val, newThreshold), style = MaterialTheme.typography.labelSmall)
                     Slider(
                         value = newThreshold.toFloat(),
                         onValueChange = { newThreshold = it.toInt() },
@@ -765,12 +824,12 @@ fun BudgetHistoryScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Save Changes")
+                    Text(stringResource(R.string.action_save_changes))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showEditLimitDialog = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )
@@ -783,7 +842,8 @@ fun ProperBudgetBarChart(
     currencySymbol: String,
     onSelectMonth: (String) -> Unit,
     selectedMonthKey: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    currentLanguage: AppLanguage = AppLanguage.ENGLISH
 ) {
     if (history.isEmpty()) return
 
@@ -955,7 +1015,7 @@ fun ProperBudgetBarChart(
             }
 
             // Month Label at bottom
-            val rawMonth = item.monthName.substringBefore(" ")
+            val rawMonth = formatLocalizedMonthKey(item.monthKey, "MMM", currentLanguage, item.monthName.substringBefore(" "))
             val shortMonth = if (isDenseMode) rawMonth.take(1) else rawMonth.take(3)
             drawContext.canvas.nativeCanvas.drawText(
                 shortMonth,

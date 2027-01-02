@@ -45,7 +45,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.fragment.app.FragmentActivity
+import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.ui.res.stringResource
 import com.example.domain.AppLanguage
 import com.example.domain.CategoryRegistry
 import com.example.domain.AppMode
@@ -106,7 +107,7 @@ data class PendingDeepLink(
     val token: Long = System.nanoTime()
 )
 
-class MainActivity : FragmentActivity() {
+class MainActivity : AppCompatActivity() {
 
     private val viewModel: FinanceViewModel by viewModels()
     private val _pendingDeepLink = MutableStateFlow<PendingDeepLink?>(null)
@@ -507,7 +508,7 @@ fun MainAppScaffold(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Filled.EventNote,
-                                                contentDescription = LanguageService.getString("nav_journal", currentLanguage),
+                                                contentDescription = LanguageService.getNavLabel(context, "nav_journal", short = false, language = currentLanguage),
                                                 tint = if (currentScreen == Screen.Journal) {
                                                     MaterialTheme.colorScheme.primary
                                                 } else {
@@ -524,7 +525,7 @@ fun MainAppScaffold(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.AutoAwesome,
-                                                contentDescription = LanguageService.getString("nav_advisory", currentLanguage),
+                                                contentDescription = LanguageService.getNavLabel(context, "nav_advisory", short = false, language = currentLanguage),
                                                 tint = if (currentScreen == Screen.Advisory) {
                                                     MaterialTheme.colorScheme.primary
                                                 } else {
@@ -540,7 +541,7 @@ fun MainAppScaffold(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                                                contentDescription = "Help & User Guide",
+                                                contentDescription = stringResource(R.string.cd_help_guide),
                                                 tint = MaterialTheme.colorScheme.primary
                                             )
                                         }
@@ -552,7 +553,7 @@ fun MainAppScaffold(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Tune,
-                                                contentDescription = "Customization & Sort Options",
+                                                contentDescription = stringResource(R.string.cd_sort_customize),
                                                 tint = MaterialTheme.colorScheme.primary
                                             )
                                         }
@@ -581,7 +582,7 @@ fun MainAppScaffold(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Add,
-                                    contentDescription = if (currentScreen == Screen.GoalsHabits) "Add Milestone or Goal" else "New Entry",
+                                    contentDescription = if (currentScreen == Screen.GoalsHabits) stringResource(R.string.cd_add_milestone_goal) else stringResource(R.string.cd_new_entry),
                                     modifier = Modifier.size(28.dp)
                                 )
                             }
@@ -589,14 +590,15 @@ fun MainAppScaffold(
                     },
                     bottomBar = {
                         val tabCount = primaryNavScreens.size
+                        val useShortLabels = tabCount >= 6
                         fun screenLabelFor(screen: Screen): String = when (screen) {
-                            Screen.Home -> LanguageService.getString("nav_dashboard", currentLanguage)
-                            Screen.Transactions -> LanguageService.getString("nav_records", currentLanguage)
-                            Screen.Budgets -> LanguageService.getString("nav_budgets", currentLanguage)
-                            Screen.GoalsHabits -> LanguageService.getString("nav_milestones", currentLanguage)
-                            Screen.Journal -> LanguageService.getString("nav_journal", currentLanguage)
-                            Screen.Advisory -> LanguageService.getString("nav_advisory", currentLanguage)
-                            Screen.Settings -> LanguageService.getString("nav_settings", currentLanguage)
+                            Screen.Home -> LanguageService.getNavLabel(context, "nav_dashboard", short = useShortLabels, language = currentLanguage)
+                            Screen.Transactions -> LanguageService.getNavLabel(context, "nav_records", short = useShortLabels, language = currentLanguage)
+                            Screen.Budgets -> LanguageService.getNavLabel(context, "nav_budgets", short = useShortLabels, language = currentLanguage)
+                            Screen.GoalsHabits -> LanguageService.getNavLabel(context, "nav_milestones", short = useShortLabels, language = currentLanguage)
+                            Screen.Journal -> LanguageService.getNavLabel(context, "nav_journal", short = useShortLabels, language = currentLanguage)
+                            Screen.Advisory -> LanguageService.getNavLabel(context, "nav_advisory", short = useShortLabels, language = currentLanguage)
+                            Screen.Settings -> LanguageService.getNavLabel(context, "nav_settings", short = useShortLabels, language = currentLanguage)
                         }
                         fun destFor(screen: Screen): AppDestination = when (screen) {
                             Screen.Home -> AppDestination.Home()
@@ -870,7 +872,7 @@ fun MainAppScaffold(
                 val toAcc = qeAccounts.find { it.id == toAccountId }
                 val finalTitle = title.ifBlank {
                     if (type == "TRANSFER" && fromAcc != null && toAcc != null) {
-                        "Transfer: ${fromAcc.name} → ${toAcc.name}"
+                        LanguageService.getLocalizedString(context, R.string.label_transfer_title, fromAcc.name, toAcc.name, language = currentLanguage)
                     } else {
                         description.ifBlank { note.ifBlank { category } }
                     }
@@ -956,14 +958,14 @@ private fun LostDeviceCloudRecoveryDialog(
         },
         title = {
             Text(
-                text = "Welcome to GFinance",
+                text = stringResource(R.string.welcome_dialog_title),
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
         },
         text = {
             Text(
-                text = "Lost or replaced your previous device? Sign in with Google Drive to securely detect and restore your encrypted cloud backup, or start fresh right away.",
+                text = stringResource(R.string.welcome_dialog_body),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         },
@@ -975,12 +977,12 @@ private fun LostDeviceCloudRecoveryDialog(
                     contentColor = PureWhite
                 )
             ) {
-                Text("Restore from Cloud")
+                Text(stringResource(R.string.welcome_restore_cloud))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Start Fresh", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.welcome_start_fresh), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )

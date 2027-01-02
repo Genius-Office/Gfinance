@@ -10,7 +10,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -27,7 +26,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
@@ -48,16 +46,20 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import com.example.ui.theme.ChartColorPalettes
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.TransactionEntity
+import com.example.domain.AnalyticsPeriodKind
+import com.example.domain.AppLanguage
 import com.example.domain.CurrencyService
+import com.example.domain.LanguageService
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
 import java.text.SimpleDateFormat
@@ -101,18 +103,44 @@ fun CategoryAnalyticsScreen(
     val accounts by viewModel.accounts.collectAsState()
     val baseCurrency by viewModel.baseCurrency.collectAsState()
     val analyticsPeriod by viewModel.analyticsPeriodState.collectAsState()
+    val currentLanguage by viewModel.currentLanguage.collectAsState()
 
     // Respect the shared evaluator period (Day, Week, Month, Last 3 months, Year, Custom) AND account/type filters!
     var periodDropdownExpanded by remember { mutableStateOf(false) }
     val selectedMonthYear = remember(analyticsPeriod.anchorMillis) {
         Calendar.getInstance().apply { timeInMillis = analyticsPeriod.anchorMillis }
     }
-    val monthYearFormat = remember { SimpleDateFormat("MMM yyyy", Locale.US) }
-    val fullMonthYearFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.US) }
-    val shortMonthFormat = remember { SimpleDateFormat("MMM", Locale.US) }
-    val dateGroupFormat = remember { SimpleDateFormat("dd EEE MM.yyyy", Locale.US) }
-    val detailDateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US) }
+    val dateLocale = remember(currentLanguage) {
+        if (currentLanguage == AppLanguage.SWAHILI) Locale.forLanguageTag("sw-TZ") else Locale.US
+    }
+    val fullMonthYearFormat = remember(dateLocale) { SimpleDateFormat("MMMM yyyy", dateLocale) }
+    val shortMonthFormat = remember(dateLocale) { SimpleDateFormat("MMM", dateLocale) }
+    val dateGroupFormat = remember(dateLocale) { SimpleDateFormat("dd EEE MM.yyyy", dateLocale) }
+    val detailDateFormat = remember(dateLocale) { SimpleDateFormat("dd MMM yyyy, hh:mm a", dateLocale) }
     var selectedTxForDetail by remember { mutableStateOf<TransactionEntity?>(null) }
+
+    val (periodStartMillis, periodEndMillis) = remember(analyticsPeriod) { analyticsPeriod.resolveBounds() }
+    val periodCompactText = remember(analyticsPeriod, currentLanguage) {
+        when (analyticsPeriod.kind) {
+            AnalyticsPeriodKind.DAY -> LanguageService.formatLocalizedDate(periodStartMillis, "d MMM yyyy", currentLanguage)
+            AnalyticsPeriodKind.WEEK, AnalyticsPeriodKind.LAST_3_MONTHS, AnalyticsPeriodKind.CUSTOM ->
+                "${LanguageService.formatLocalizedDate(periodStartMillis, "d MMM yyyy", currentLanguage)} – ${LanguageService.formatLocalizedDate(periodEndMillis, "d MMM yyyy", currentLanguage)}"
+            AnalyticsPeriodKind.MONTH -> LanguageService.formatLocalizedDate(periodStartMillis, "MMMM yyyy", currentLanguage)
+            AnalyticsPeriodKind.YEAR -> LanguageService.formatLocalizedDate(periodStartMillis, "yyyy", currentLanguage)
+        }
+    }
+    val periodBannerText = run {
+        val startStr = LanguageService.formatLocalizedDate(periodStartMillis, "d MMM yyyy", currentLanguage)
+        val endStr = LanguageService.formatLocalizedDate(periodEndMillis, "d MMM yyyy", currentLanguage)
+        when (analyticsPeriod.kind) {
+            AnalyticsPeriodKind.DAY -> "${stringResource(R.string.label_daily)}: $startStr"
+            AnalyticsPeriodKind.WEEK -> "${stringResource(R.string.label_weekly)}: $startStr – $endStr"
+            AnalyticsPeriodKind.MONTH -> "${LanguageService.formatLocalizedDate(periodStartMillis, "MMMM yyyy", currentLanguage)}: $startStr – $endStr"
+            AnalyticsPeriodKind.LAST_3_MONTHS -> "3M: $startStr – $endStr"
+            AnalyticsPeriodKind.YEAR -> "${stringResource(R.string.label_year)} ${LanguageService.formatLocalizedDate(periodStartMillis, "yyyy", currentLanguage)}: $startStr – $endStr"
+            AnalyticsPeriodKind.CUSTOM -> "${stringResource(R.string.label_custom)}: $startStr – $endStr"
+        }
+    }
 
     val curYear = selectedMonthYear.get(Calendar.YEAR)
     val curMonth = selectedMonthYear.get(Calendar.MONTH)
@@ -220,7 +248,10 @@ fun CategoryAnalyticsScreen(
     val anchorYear = baseAnchorCal.get(Calendar.YEAR)
     val anchorMonth = baseAnchorCal.get(Calendar.MONTH)
 
-    val monthlyHistory = remember(transactions, categoryName, selectedSubcategoryFilter, baseCurrency, isIncomeCategory) {
+    val monthlyHistory = remember(
+        transactions, categoryName, selectedSubcategoryFilter, baseCurrency, isIncomeCategory,
+        shortMonthFormat, fullMonthYearFormat
+    ) {
         val list = mutableListOf<AnalyticsTrendPoint>()
         val startOffset = -12 // 12 backward months
         val endOffset = 5    // 5 front months
@@ -290,7 +321,7 @@ fun CategoryAnalyticsScreen(
     }
 
     // Group entries by date
-    val groupedEntries = remember(entriesToDisplay) {
+    val groupedEntries = remember(entriesToDisplay, dateGroupFormat) {
         val cal = Calendar.getInstance()
         entriesToDisplay.groupBy { tx ->
             cal.timeInMillis = tx.dateMillis
@@ -328,11 +359,19 @@ fun CategoryAnalyticsScreen(
                                 },
                                 modifier = Modifier.size(34.dp).testTag("category_period_prev")
                             ) {
-                                Icon(Icons.Default.ChevronLeft, contentDescription = "Previous", tint = Color.LightGray)
+                                Icon(Icons.Default.ChevronLeft, contentDescription = stringResource(R.string.action_previous), tint = Color.LightGray)
                             }
                             Box {
+                                val currentPeriodKindLabel = when (analyticsPeriod.kind) {
+                                    AnalyticsPeriodKind.DAY -> stringResource(R.string.label_daily)
+                                    AnalyticsPeriodKind.WEEK -> stringResource(R.string.label_weekly)
+                                    AnalyticsPeriodKind.MONTH -> stringResource(R.string.label_month)
+                                    AnalyticsPeriodKind.LAST_3_MONTHS -> "3M"
+                                    AnalyticsPeriodKind.YEAR -> stringResource(R.string.label_year)
+                                    AnalyticsPeriodKind.CUSTOM -> stringResource(R.string.label_custom)
+                                }
                                 Text(
-                                    text = analyticsPeriod.kind.shortLabel,
+                                    text = currentPeriodKindLabel,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MintAccent,
@@ -347,9 +386,17 @@ fun CategoryAnalyticsScreen(
                                     expanded = periodDropdownExpanded,
                                     onDismissRequest = { periodDropdownExpanded = false }
                                 ) {
-                                    com.example.domain.AnalyticsPeriodKind.entries.filter { it != com.example.domain.AnalyticsPeriodKind.CUSTOM }.forEach { kind ->
+                                    AnalyticsPeriodKind.entries.filter { it != AnalyticsPeriodKind.CUSTOM }.forEach { kind ->
+                                        val kindLabel = when (kind) {
+                                            AnalyticsPeriodKind.DAY -> stringResource(R.string.label_daily)
+                                            AnalyticsPeriodKind.WEEK -> stringResource(R.string.label_weekly)
+                                            AnalyticsPeriodKind.MONTH -> stringResource(R.string.label_month)
+                                            AnalyticsPeriodKind.LAST_3_MONTHS -> "3M"
+                                            AnalyticsPeriodKind.YEAR -> stringResource(R.string.label_year)
+                                            AnalyticsPeriodKind.CUSTOM -> stringResource(R.string.label_custom)
+                                        }
                                         DropdownMenuItem(
-                                            text = { Text(kind.label, fontWeight = if (analyticsPeriod.kind == kind) FontWeight.Bold else FontWeight.Normal) },
+                                            text = { Text(kindLabel, fontWeight = if (analyticsPeriod.kind == kind) FontWeight.Bold else FontWeight.Normal) },
                                             onClick = {
                                                 viewModel.setAnalyticsPeriodKind(kind)
                                                 periodDropdownExpanded = false
@@ -366,14 +413,14 @@ fun CategoryAnalyticsScreen(
                                 },
                                 modifier = Modifier.size(34.dp).testTag("category_period_next")
                             ) {
-                                Icon(Icons.Default.ChevronRight, contentDescription = "Next", tint = Color.LightGray)
+                                Icon(Icons.Default.ChevronRight, contentDescription = stringResource(R.string.action_next), tint = Color.LightGray)
                             }
                         }
                     }
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = Color.White)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -404,18 +451,20 @@ fun CategoryAnalyticsScreen(
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = analyticsPeriod.detailBannerLabel(),
+                            text = periodBannerText,
                             color = MintAccent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
                         if (filteredAccountName != null || selectedSubcategoryFilter != null) {
+                            val typeLabel = stringResource(if (isIncomeCategory) R.string.cat_analytics_type_income else R.string.cat_analytics_type_expense)
+                            val accPart = filteredAccountName?.let { stringResource(R.string.cat_analytics_account_val, it) }
+                            val subPart = selectedSubcategoryFilter?.let {
+                                val subDisp = if (it == "General") stringResource(R.string.label_general) else it
+                                stringResource(R.string.cat_analytics_sub_val, subDisp)
+                            }
                             Text(
-                                text = buildList {
-                                    add(if (isIncomeCategory) "Type: Income" else "Type: Expenses")
-                                    if (filteredAccountName != null) add("Account: $filteredAccountName")
-                                    if (selectedSubcategoryFilter != null) add("Sub-category: $selectedSubcategoryFilter")
-                                }.joinToString(" · "),
+                                text = listOfNotNull(typeLabel, accPart, subPart).joinToString(" · "),
                                 color = Color(0xFFCBD5E1),
                                 fontSize = 11.sp
                             )
@@ -453,7 +502,7 @@ fun CategoryAnalyticsScreen(
                                 )
                             }
                             Text(
-                                text = analyticsPeriod.compactLabel(),
+                                text = periodCompactText,
                                 color = Color(0xFF94A3B8),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
@@ -471,7 +520,7 @@ fun CategoryAnalyticsScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = if (isIncomeCategory) "Total Income" else "Total",
+                                    text = stringResource(if (isIncomeCategory) R.string.home_total_income else R.string.label_total),
                                     color = Color(0xFF94A3B8),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Medium
@@ -503,7 +552,7 @@ fun CategoryAnalyticsScreen(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "contribution",
+                                        text = stringResource(R.string.cat_analytics_contribution),
                                         color = Color(0xFFCBD5E1),
                                         fontSize = 11.sp
                                     )
@@ -531,7 +580,7 @@ fun CategoryAnalyticsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Subcategory",
+                                text = stringResource(R.string.label_subcategory),
                                 color = Color(0xFF94A3B8),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -545,7 +594,7 @@ fun CategoryAnalyticsScreen(
                                     modifier = Modifier.padding(end = 24.dp)
                                 )
                                 Text(
-                                    text = "Amount",
+                                    text = stringResource(R.string.label_amount),
                                     color = Color(0xFF94A3B8),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -579,7 +628,7 @@ fun CategoryAnalyticsScreen(
                                         .background(catColor, CircleShape)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("All", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(stringResource(R.string.type_all), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("100%", color = SlateGrey400, fontSize = 12.sp, modifier = Modifier.padding(end = 16.dp))
@@ -597,6 +646,7 @@ fun CategoryAnalyticsScreen(
                         // Individual subcategories
                         subcategoryTotals.forEach { (subName, pct, amt) ->
                             val isSelected = selectedSubcategoryFilter == subName
+                            val subDisplayName = if (subName == "General") stringResource(R.string.label_general) else subName
                             val subColor = remember(categoryName, subName, isIncomeCategory) {
                                 ChartColorPalettes.getColorForSubcategory(categoryName, subName, isIncomeCategory).ensureDarkSurfaceReadable()
                             }
@@ -619,7 +669,7 @@ fun CategoryAnalyticsScreen(
                                             .background(subColor, CircleShape)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text(subName, color = Color.White, fontSize = 13.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
+                                    Text(subDisplayName, color = Color.White, fontSize = 13.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("$pct%", color = SlateGrey400, fontSize = 12.sp, modifier = Modifier.padding(end = 16.dp))
@@ -650,13 +700,15 @@ fun CategoryAnalyticsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (isIncomeCategory) "Income Tracker (Multi-Month Trend)" else "Expense Tracker (Multi-Month Trend)",
+                            text = stringResource(if (isIncomeCategory) R.string.cat_analytics_income_tracker else R.string.cat_analytics_expense_tracker),
                             color = Color.LightGray,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f).padding(end = 6.dp)
                         )
                         Text(
-                            text = "Tap points to inspect",
+                            text = stringResource(R.string.cat_analytics_tap_points),
                             color = Color(0xFF90CAF9),
                             fontSize = 10.5.sp
                         )
@@ -705,7 +757,7 @@ fun CategoryAnalyticsScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            "No entries in ${analyticsPeriod.detailBannerLabel()}.",
+                            stringResource(R.string.cat_analytics_no_entries, periodBannerText),
                             color = SlateGrey400,
                             fontSize = 13.sp,
                             textAlign = TextAlign.Center
@@ -796,7 +848,7 @@ fun CategoryAnalyticsScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = if (tx.subcategory.isNotBlank()) tx.subcategory else "General",
+                                        text = if (tx.subcategory.isNotBlank()) tx.subcategory else stringResource(R.string.label_general),
                                         color = Color(0xFFCBD5E1),
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Medium,
@@ -807,8 +859,19 @@ fun CategoryAnalyticsScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Column(modifier = Modifier.weight(0.42f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
+                                        val rowDisplayTitle = if (
+                                            tx.type.equals("TRANSFER", ignoreCase = true) &&
+                                            (tx.title.startsWith("Transfer:", ignoreCase = true) || tx.title.startsWith("Hamisha", ignoreCase = true))
+                                        ) {
+                                            val fromA = tx.fromAccountId?.let { id -> accounts.find { it.id == id } }
+                                            val toA = tx.toAccountId?.let { id -> accounts.find { it.id == id } }
+                                            if (fromA != null && toA != null) stringResource(R.string.label_transfer_title, fromA.name, toA.name)
+                                            else tx.title
+                                        } else {
+                                            tx.title
+                                        }
                                         Text(
-                                            text = tx.title,
+                                            text = rowDisplayTitle,
                                             color = Color.White,
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 12.5.sp,
@@ -828,7 +891,7 @@ fun CategoryAnalyticsScreen(
                                         }
                                     }
                                     Text(
-                                        text = acc?.name ?: "Unassigned",
+                                        text = acc?.name ?: stringResource(R.string.label_unassigned),
                                         color = SlateGrey400,
                                         fontSize = 10.sp,
                                         maxLines = 1,
@@ -861,12 +924,28 @@ fun CategoryAnalyticsScreen(
         } else {
             tx.fromAccountId ?: tx.toAccountId
         }
-        val accName = accounts.find { it.id == accId }?.name ?: "Unassigned"
+        val accName = accounts.find { it.id == accId }?.name ?: stringResource(R.string.label_unassigned)
+        val detailDisplayTitle = if (
+            tx.type.equals("TRANSFER", ignoreCase = true) &&
+            (tx.title.startsWith("Transfer:", ignoreCase = true) || tx.title.startsWith("Hamisha", ignoreCase = true))
+        ) {
+            val fromA = tx.fromAccountId?.let { id -> accounts.find { it.id == id } }
+            val toA = tx.toAccountId?.let { id -> accounts.find { it.id == id } }
+            if (fromA != null && toA != null) stringResource(R.string.label_transfer_title, fromA.name, toA.name)
+            else tx.title.ifBlank { tx.category }
+        } else {
+            tx.title.ifBlank { tx.category }
+        }
+        val txTypeLabel = when {
+            tx.type.equals("INCOME", ignoreCase = true) -> stringResource(R.string.type_income)
+            tx.type.equals("TRANSFER", ignoreCase = true) -> stringResource(R.string.type_transfer)
+            else -> stringResource(R.string.type_expense)
+        }
         AlertDialog(
             onDismissRequest = { selectedTxForDetail = null },
             title = {
                 Text(
-                    text = tx.title.ifBlank { tx.category },
+                    text = detailDisplayTitle,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -875,23 +954,29 @@ fun CategoryAnalyticsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "${tx.type.uppercase(Locale.US)} • ${CurrencyService.format(tx.amount, tx.currency)}",
+                        text = "$txTypeLabel • ${CurrencyService.format(tx.amount, tx.currency)}",
                         fontWeight = FontWeight.Bold,
                         color = if (tx.type.equals("INCOME", ignoreCase = true)) ForestGreenPrimary else ExpenseRed,
                         fontSize = 15.sp
                     )
                     HorizontalDivider()
-                    Text("Category: ${tx.category}${if (tx.subcategory.isNotBlank()) " • ${tx.subcategory}" else ""}", fontSize = 13.sp)
-                    Text("Account: $accName", fontSize = 13.sp)
-                    Text("Date: ${detailDateFormat.format(Date(tx.dateMillis))}", fontSize = 13.sp)
+                    Text(
+                        stringResource(
+                            R.string.acc_detail_category_val,
+                            if (tx.subcategory.isNotBlank()) "${tx.category} • ${tx.subcategory}" else tx.category
+                        ),
+                        fontSize = 13.sp
+                    )
+                    Text(stringResource(R.string.cat_analytics_account_val, accName), fontSize = 13.sp)
+                    Text(stringResource(R.string.acc_detail_date_val, detailDateFormat.format(Date(tx.dateMillis))), fontSize = 13.sp)
                     if (tx.notes.isNotBlank()) {
-                        Text("Notes: ${tx.notes}", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.acc_detail_notes_val, tx.notes), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { selectedTxForDetail = null }) {
-                    Text("Close")
+                    Text(stringResource(R.string.action_close))
                 }
             }
         )
@@ -1018,11 +1103,11 @@ fun MultiMonthTrendLineChart(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.ChevronLeft,
-                        contentDescription = "Scroll backward months",
+                        contentDescription = stringResource(R.string.acc_stats_scroll_back),
                         tint = Color.LightGray,
                         modifier = Modifier.size(15.dp)
                     )
-                    Text("Back", fontSize = 10.5.sp, color = Color.LightGray, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    Text(stringResource(R.string.action_back), fontSize = 10.5.sp, color = Color.LightGray, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
             }
 
@@ -1041,7 +1126,7 @@ fun MultiMonthTrendLineChart(
                     }
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-                Text("Today", fontSize = 10.5.sp, color = PureWhite, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                Text(stringResource(R.string.label_today), fontSize = 10.5.sp, color = PureWhite, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
 
             Surface(
@@ -1056,10 +1141,10 @@ fun MultiMonthTrendLineChart(
                     .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Next", fontSize = 10.5.sp, color = Color.LightGray, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    Text(stringResource(R.string.action_next), fontSize = 10.5.sp, color = Color.LightGray, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
-                        contentDescription = "Scroll front months",
+                        contentDescription = stringResource(R.string.acc_stats_scroll_forward),
                         tint = Color.LightGray,
                         modifier = Modifier.size(15.dp)
                     )
@@ -1069,7 +1154,7 @@ fun MultiMonthTrendLineChart(
             Spacer(modifier = Modifier.weight(1f))
 
             Text(
-                text = "Swipe ↔",
+                text = stringResource(R.string.acc_stats_swipe),
                 fontSize = 10.sp,
                 color = SlateGrey400,
                 fontWeight = FontWeight.Medium,
@@ -1340,7 +1425,7 @@ fun MultiMonthTrendLineChart(
                             ) {
                                 Icon(
                                     Icons.Default.Close,
-                                    contentDescription = "Close",
+                                    contentDescription = stringResource(R.string.action_close),
                                     tint = SlateGrey400,
                                     modifier = Modifier.size(12.dp)
                                 )

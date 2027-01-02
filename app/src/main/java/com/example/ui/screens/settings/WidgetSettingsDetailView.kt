@@ -25,11 +25,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.domain.*
 import com.example.ui.FinanceViewModel
 import com.example.ui.screens.QuickEntryDialog
@@ -112,7 +114,7 @@ fun WidgetSettingsDetailView(
                 val toAcc = accounts.find { it.id == toAccountId }
                 val finalTitle = title.ifBlank {
                     if (type == "TRANSFER" && fromAcc != null && toAcc != null) {
-                        "Transfer: ${fromAcc.name} → ${toAcc.name}"
+                        LanguageService.getLocalizedString(context, R.string.label_transfer_title, fromAcc.name, toAcc.name)
                     } else {
                         description.ifBlank { note.ifBlank { category } }
                     }
@@ -130,7 +132,11 @@ fun WidgetSettingsDetailView(
                     toAccountId = if (type == "INCOME") fromAccountId else if (type == "TRANSFER") toAccountId else null
                 )
                 showTestQuickEntryDialog = false
-                Toast.makeText(context, "Entry recorded via Quick Entry!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    LanguageService.getLocalizedString(context, R.string.widget_entry_recorded),
+                    Toast.LENGTH_SHORT
+                ).show()
             },
             onDismiss = { showTestQuickEntryDialog = false }
         )
@@ -165,14 +171,14 @@ fun WidgetSettingsDetailView(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Screen Floating Widget",
+                                text = stringResource(R.string.widget_floating_title),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
                                 color = colorScheme.onSurface
                             )
                             if (!isPro) {
                                 Text(
-                                    text = "Tap button to test instant transaction entry popup",
+                                    text = stringResource(R.string.widget_tap_test_sub),
                                     fontSize = 11.5.sp,
                                     color = colorScheme.onSurfaceVariant
                                 )
@@ -184,7 +190,7 @@ fun WidgetSettingsDetailView(
                             color = colorScheme.primaryContainer
                         ) {
                             Text(
-                                text = "${widgetConfig.transparencyPercent}% OPAQUE",
+                                text = stringResource(R.string.widget_opaque_badge, widgetConfig.transparencyPercent),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = colorScheme.onPrimaryContainer,
@@ -212,7 +218,7 @@ fun WidgetSettingsDetailView(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Surface(shape = CircleShape, color = PureWhite.copy(alpha = 0.2f), modifier = Modifier.size(16.dp)) {}
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("GFinance Screen", color = PureWhite.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.widget_screen_preview), color = PureWhite.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
@@ -241,7 +247,7 @@ fun WidgetSettingsDetailView(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = currentIconItem.icon,
-                                        contentDescription = "Test Quick Entry",
+                                        contentDescription = stringResource(R.string.widget_test_btn),
                                         tint = currentThemeColor.contrastingInk(),
                                         modifier = Modifier.size((widgetConfig.buttonSize.sizeDp * 0.45).dp)
                                     )
@@ -268,7 +274,7 @@ fun WidgetSettingsDetailView(
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Test Quick Entry", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(R.string.widget_test_btn), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
 
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -279,12 +285,24 @@ fun WidgetSettingsDetailView(
                                         val myProvider = ComponentName(context, QuickEntryWidgetProvider::class.java)
                                         if (appWidgetManager != null && appWidgetManager.isRequestPinAppWidgetSupported) {
                                             appWidgetManager.requestPinAppWidget(myProvider, null, null)
-                                            Toast.makeText(context, "Pinning GFinance Quick Entry Widget to Home Screen...", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(
+                                                context,
+                                                LanguageService.getLocalizedString(context, R.string.widget_pinning_toast),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
                                         } else {
-                                            Toast.makeText(context, "Add widget via your home screen launcher menu", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(
+                                                context,
+                                                LanguageService.getLocalizedString(context, R.string.widget_add_via_launcher),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
                                         }
                                     } catch (_: Exception) {
-                                        Toast.makeText(context, "Add widget via your home screen launcher menu", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            context,
+                                            LanguageService.getLocalizedString(context, R.string.widget_add_via_launcher),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 },
                                 shape = RoundedCornerShape(10.dp),
@@ -296,7 +314,7 @@ fun WidgetSettingsDetailView(
                             ) {
                                 Icon(Icons.Default.AddHome, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Pin to Home", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(R.string.widget_pin_btn), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -317,7 +335,7 @@ fun WidgetSettingsDetailView(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
-                        text = "Structure & Transparency",
+                        text = stringResource(R.string.widget_structure_header),
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                         color = colorScheme.onSurface
@@ -331,13 +349,17 @@ fun WidgetSettingsDetailView(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Widget Transparency",
+                                text = stringResource(R.string.widget_transparency_label),
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.5.sp,
                                 color = colorScheme.onSurface
                             )
                             Text(
-                                text = "${widgetConfig.transparencyPercent}% Opacity (${100 - widgetConfig.transparencyPercent}% Transparent)",
+                                text = stringResource(
+                                    R.string.widget_opacity_val,
+                                    widgetConfig.transparencyPercent,
+                                    100 - widgetConfig.transparencyPercent
+                                ),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = colorScheme.primary
@@ -359,7 +381,7 @@ fun WidgetSettingsDetailView(
 
                         if (!isPro) {
                             Text(
-                                text = "Adjust the slider to make the floating button semi-transparent or fully solid on your screen.",
+                                text = stringResource(R.string.widget_slider_desc),
                                 fontSize = 11.sp,
                                 color = colorScheme.onSurfaceVariant
                             )
@@ -372,12 +394,11 @@ fun WidgetSettingsDetailView(
                     val activeHexString = remember(widgetConfig.resolvedColorHex) {
                         String.format("#%06X", (widgetConfig.resolvedColorHex and 0x00FFFFFFL))
                     }
-                    val activeColorLabel = remember(widgetConfig.colorTheme, activeHexString) {
-                        if (widgetConfig.colorTheme == WidgetGreenColor.CUSTOM) {
-                            "Custom ($activeHexString)"
-                        } else {
-                            "${widgetConfig.colorTheme.displayName} • $activeHexString"
-                        }
+                    val customLabel = stringResource(R.string.label_custom)
+                    val activeColorLabel = if (widgetConfig.colorTheme == WidgetGreenColor.CUSTOM) {
+                        "$customLabel ($activeHexString)"
+                    } else {
+                        "${widgetConfig.colorTheme.displayName} • $activeHexString"
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -387,7 +408,7 @@ fun WidgetSettingsDetailView(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Widget Color & Style",
+                                text = stringResource(R.string.widget_color_style),
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.5.sp,
                                 color = colorScheme.onSurface
@@ -434,7 +455,7 @@ fun WidgetSettingsDetailView(
                                         WidgetGreenColor.EMERALD -> "Emerald"
                                         WidgetGreenColor.DEEP_JADE -> "Deep Jade"
                                         WidgetGreenColor.NEON_MINT -> "Mint"
-                                        WidgetGreenColor.CUSTOM -> "Custom"
+                                        WidgetGreenColor.CUSTOM -> customLabel
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
@@ -469,7 +490,7 @@ fun WidgetSettingsDetailView(
                                                 if (isSelected) {
                                                     Icon(
                                                         imageVector = Icons.Default.Check,
-                                                        contentDescription = "Selected $shortLabel",
+                                                        contentDescription = stringResource(R.string.label_selected),
                                                         tint = swatchColor.contrastingInk(),
                                                         modifier = Modifier.size(13.dp)
                                                     )
@@ -534,14 +555,14 @@ fun WidgetSettingsDetailView(
                                     ) {
                                         Icon(
                                             imageVector = if (isCustomSelected) Icons.Default.Check else Icons.Default.Palette,
-                                            contentDescription = "Custom Color",
+                                            contentDescription = stringResource(R.string.widget_custom_color),
                                             tint = customSwatchColor.contrastingInk(),
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
                                     Column {
                                         Text(
-                                            text = "Customize Favorite Color",
+                                            text = stringResource(R.string.widget_customize_fav_color),
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = if (isCustomSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface
@@ -557,7 +578,7 @@ fun WidgetSettingsDetailView(
                                 }
                                 Icon(
                                     imageVector = if (showCustomColorPicker) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    contentDescription = if (showCustomColorPicker) "Hide custom color picker" else "Show custom color picker",
+                                    contentDescription = stringResource(if (showCustomColorPicker) R.string.action_collapse else R.string.action_expand),
                                     tint = if (isCustomSelected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant
                                 )
                             }
@@ -580,7 +601,7 @@ fun WidgetSettingsDetailView(
                     // Button Size
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Button Size",
+                            text = stringResource(R.string.widget_button_size),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.5.sp,
                             color = colorScheme.onSurface
@@ -624,7 +645,7 @@ fun WidgetSettingsDetailView(
                     HorizontalDivider(color = financeColors.cardBorder)
 
                     Text(
-                        text = "This quick entry button appears on your device home screen widget outside the app only.",
+                        text = stringResource(R.string.qe_settings_subtitle),
                         fontSize = 12.sp,
                         color = colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth()
@@ -651,7 +672,7 @@ fun WidgetSettingsDetailView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Widget Icon Structure",
+                            text = stringResource(R.string.widget_icon_structure),
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             color = colorScheme.onSurface
@@ -661,14 +682,6 @@ fun WidgetSettingsDetailView(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = colorScheme.primary
-                        )
-                    }
-
-                    if (!isPro) {
-                        Text(
-                            text = "Select an icon representing your primary usage structure — Finance or Lifestyle:",
-                            fontSize = 11.5.sp,
-                            color = colorScheme.onSurfaceVariant
                         )
                     }
 
@@ -684,12 +697,12 @@ fun WidgetSettingsDetailView(
                         Tab(
                             selected = selectedIconTab == 0,
                             onClick = { selectedIconTab = 0 },
-                            text = { Text("💰 Finance (${financeIcons.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
+                            text = { Text(stringResource(R.string.widget_tab_finance, financeIcons.size), fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
                         )
                         Tab(
                             selected = selectedIconTab == 1,
                             onClick = { selectedIconTab = 1 },
-                            text = { Text("🌟 Lifestyle (${lifestyleIcons.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
+                            text = { Text(stringResource(R.string.widget_tab_lifestyle, lifestyleIcons.size), fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
                         )
                     }
 
@@ -772,7 +785,7 @@ fun WidgetSettingsDetailView(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
-                        text = "Default Pre-selections",
+                        text = stringResource(R.string.widget_defaults_title),
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                         color = colorScheme.onSurface
@@ -780,7 +793,7 @@ fun WidgetSettingsDetailView(
 
                     if (!isPro) {
                         Text(
-                            text = "Set what is automatically pre-selected when you tap the floating widget for fastest 1-second entry:",
+                            text = stringResource(R.string.widget_defaults_desc),
                             fontSize = 11.5.sp,
                             color = colorScheme.onSurfaceVariant
                         )
@@ -788,12 +801,15 @@ fun WidgetSettingsDetailView(
 
                     // Default Entry Type (Expense vs Income)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Default Entry Type:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.widget_default_type), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            listOf("EXPENSE" to "Expense", "INCOME" to "Income").forEach { (typeKey, typeLabel) ->
+                            listOf(
+                                "EXPENSE" to stringResource(R.string.type_expense),
+                                "INCOME" to stringResource(R.string.type_income)
+                            ).forEach { (typeKey, typeLabel) ->
                                 val isSelected = widgetConfig.defaultEntryType == typeKey
                                 val activeBg = if (typeKey == "EXPENSE") financeColors.expenseContainer else financeColors.positiveContainer
                                 val activeColor = if (typeKey == "EXPENSE") financeColors.expense else financeColors.positive
@@ -827,7 +843,7 @@ fun WidgetSettingsDetailView(
 
                     // Default Account Selector
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Default Account:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.widget_default_account), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -868,7 +884,7 @@ fun WidgetSettingsDetailView(
 
                     // Default Category Selector
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Default Category:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.widget_default_category), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
                         val categoriesForType = if (widgetConfig.defaultEntryType == "EXPENSE") expenseCategories else incomeCategories
                         Row(
                             modifier = Modifier
@@ -916,14 +932,14 @@ fun WidgetSettingsDetailView(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Quick Amount Presets",
+                                text = stringResource(R.string.widget_quick_presets_title),
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.5.sp,
                                 color = colorScheme.onSurface
                             )
                             if (!isPro) {
                                 Text(
-                                    text = "Show +1,000, +5,000, +10,000 preset chips inside the popup",
+                                    text = stringResource(R.string.widget_quick_presets_sub),
                                     fontSize = 11.sp,
                                     color = colorScheme.onSurfaceVariant
                                 )
@@ -954,13 +970,13 @@ fun WidgetSettingsDetailView(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Default Note",
+                                    text = stringResource(R.string.widget_default_note_title),
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.5.sp,
                                     color = colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Automatically appear in every new Quick Entry transaction",
+                                    text = stringResource(R.string.widget_default_note_sub),
                                     fontSize = 11.sp,
                                     color = colorScheme.onSurfaceVariant
                                 )
@@ -981,7 +997,7 @@ fun WidgetSettingsDetailView(
                                 onValueChange = { newNote ->
                                     viewModel.updateWidgetConfig { copy(defaultNote = newNote) }
                                 },
-                                placeholder = { Text("e.g. Daily Expense") },
+                                placeholder = { Text(stringResource(R.string.widget_default_note_hint)) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
@@ -995,7 +1011,7 @@ fun WidgetSettingsDetailView(
                                 )
                             )
                             Text(
-                                text = "☑ Uses this default note for new entries (editable per entry)",
+                                text = "☑ ${stringResource(R.string.widget_default_note_active)}",
                                 fontSize = 11.sp,
                                 color = colorScheme.primary,
                                 fontWeight = FontWeight.Medium
@@ -1022,7 +1038,7 @@ fun WidgetSettingsDetailView(
                         Icon(Icons.Default.Widgets, contentDescription = null, tint = colorScheme.primary, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "How to add on your Phone's Home Screen",
+                            text = stringResource(R.string.widget_howto_title),
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                             color = colorScheme.onSurface
@@ -1030,10 +1046,7 @@ fun WidgetSettingsDetailView(
                     }
 
                     Text(
-                        text = "1. Long press on any empty space on your Android home screen launcher.\n" +
-                            "2. Tap 'Widgets' from the popup menu.\n" +
-                            "3. Scroll to 'GFinance' and drag the floating button onto your screen.\n" +
-                            "4. Whenever you tap the floating widget on your home screen, it pops up the quick entry dialog instantly without opening the full application!",
+                        text = stringResource(R.string.widget_howto_steps),
                         fontSize = 12.sp,
                         color = colorScheme.onSurfaceVariant,
                         lineHeight = 18.sp
@@ -1115,7 +1128,7 @@ private fun WidgetCustomColorPicker(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = iconVector,
-                            contentDescription = "Custom color preview",
+                            contentDescription = stringResource(R.string.widget_custom_color),
                             tint = previewColor.contrastingInk(),
                             modifier = Modifier.size(22.dp)
                         )
@@ -1141,7 +1154,7 @@ private fun WidgetCustomColorPicker(
                             hexError = digits.isNotEmpty()
                         }
                     },
-                    label = { Text("Hex Color") },
+                    label = { Text(stringResource(R.string.widget_hex_color)) },
                     placeholder = { Text("#0F2540") },
                     isError = hexError,
                     singleLine = true,
@@ -1154,7 +1167,7 @@ private fun WidgetCustomColorPicker(
             // Quick favorite color swatches
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Quick Favorite Colors",
+                    text = stringResource(R.string.widget_fav_colors),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colorScheme.onSurfaceVariant
@@ -1165,7 +1178,7 @@ private fun WidgetCustomColorPicker(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    favoriteSwatches.forEach { (hex, label) ->
+                    favoriteSwatches.forEach { (hex, _) ->
                         val swatch = Color(hex)
                         val isMatch = (opaqueHex and 0x00FFFFFFL) == (hex and 0x00FFFFFFL)
                         Box(
@@ -1194,7 +1207,7 @@ private fun WidgetCustomColorPicker(
                                 if (isMatch) {
                                     Icon(
                                         imageVector = Icons.Default.Check,
-                                        contentDescription = "Selected $label",
+                                        contentDescription = stringResource(R.string.label_selected),
                                         tint = swatch.contrastingInk(),
                                         modifier = Modifier.size(16.dp)
                                     )

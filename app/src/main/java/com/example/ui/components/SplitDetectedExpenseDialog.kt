@@ -18,15 +18,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.data.local.TransactionEntity
 import com.example.domain.CategoryRegistry
 import com.example.domain.CurrencyService
+import com.example.domain.LanguageService
 import com.example.ui.SplitExpenseItem
 import java.util.UUID
 import kotlin.math.abs
@@ -106,13 +109,15 @@ fun SplitDetectedExpenseDialog(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Split Detected Expense",
+                            text = stringResource(R.string.split_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Total to split: ${CurrencyService.format(transaction.amount, transaction.currency)} (any fee stays separate)",
+                            text = stringResource(R.string.split_total_info, CurrencyService.format(transaction.amount, transaction.currency)),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -153,7 +158,7 @@ fun SplitDetectedExpenseDialog(
                                             }
                                             errorMessage = null
                                         },
-                                        label = { Text("Amount") },
+                                        label = { Text(stringResource(R.string.label_amount)) },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         modifier = Modifier
@@ -167,7 +172,7 @@ fun SplitDetectedExpenseDialog(
                                                 it[index] = row.copy(description = text)
                                             }
                                         },
-                                        label = { Text("Description") },
+                                        label = { Text(stringResource(R.string.label_description)) },
                                         singleLine = true,
                                         modifier = Modifier
                                             .weight(0.58f)
@@ -182,7 +187,7 @@ fun SplitDetectedExpenseDialog(
                                         ) {
                                             Icon(
                                                 Icons.Default.DeleteOutline,
-                                                contentDescription = "Remove split ${index + 1}",
+                                                contentDescription = stringResource(R.string.split_remove_cd, index + 1),
                                                 tint = MaterialTheme.colorScheme.error
                                             )
                                         }
@@ -203,14 +208,14 @@ fun SplitDetectedExpenseDialog(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = row.category.ifBlank { "Select category" },
+                                                text = row.category.ifBlank { stringResource(R.string.split_pick_category) },
                                                 style = MaterialTheme.typography.bodySmall,
                                                 fontWeight = FontWeight.Medium,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f)
                                             )
-                                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Pick category")
+                                            Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.split_pick_category))
                                         }
                                     }
                                     DropdownMenu(
@@ -252,7 +257,7 @@ fun SplitDetectedExpenseDialog(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Add Split Item")
+                        Text(stringResource(R.string.split_add_item), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
 
@@ -271,7 +276,7 @@ fun SplitDetectedExpenseDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (isBalanced) "Balanced" else "Remaining",
+                            text = if (isBalanced) stringResource(R.string.split_balanced) else stringResource(R.string.split_remaining),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = if (isBalanced) MaterialTheme.colorScheme.onPrimaryContainer
@@ -305,12 +310,16 @@ fun SplitDetectedExpenseDialog(
                             .weight(1f)
                             .heightIn(min = 48.dp)
                     ) {
-                        Text("Cancel")
+                        Text(stringResource(R.string.action_cancel), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     Button(
                         onClick = {
                             if (!isBalanced) {
-                                errorMessage = "Split amounts must all be positive and sum to ${CurrencyService.format(transaction.amount, transaction.currency)}."
+                                errorMessage = LanguageService.getLocalizedString(
+                                    context,
+                                    R.string.split_validation_err,
+                                    CurrencyService.format(transaction.amount, transaction.currency)
+                                )
                                 return@Button
                             }
                             onConfirmSplit(
@@ -329,7 +338,7 @@ fun SplitDetectedExpenseDialog(
                             .heightIn(min = 48.dp)
                             .testTag("split_confirm_button")
                     ) {
-                        Text("Save Split")
+                        Text(stringResource(R.string.split_save_btn), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

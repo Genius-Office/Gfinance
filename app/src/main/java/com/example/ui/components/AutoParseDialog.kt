@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.data.local.AccountEntity
 import com.example.domain.CurrencyService
 import com.example.domain.SmsDetectionResult
@@ -131,23 +133,25 @@ fun AutoParseDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Smart SMS Parser",
+                            text = stringResource(R.string.auto_parse_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.minimumInteractiveComponentSize()) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = stringResource(R.string.action_close),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
                 Text(
-                    text = "Paste or share any SMS receipt. Parsed on-device using GFinance's transaction rules.",
+                    text = stringResource(R.string.auto_parse_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 6.dp)
@@ -161,8 +165,8 @@ fun AutoParseDialog(
                             applyParsed(parseFunction(rawInputText, it, initialReceivedAtMillis))
                         }
                     },
-                    label = { Text("Sender ID (optional)") },
-                    placeholder = { Text("e.g. MPESA, CRDB, SELCOM, MIXX BY YAS") },
+                    label = { Text(stringResource(R.string.auto_parse_sender_label)) },
+                    placeholder = { Text(stringResource(R.string.auto_parse_sender_hint)) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -179,8 +183,8 @@ fun AutoParseDialog(
                             applyParsed(parseFunction(it, senderInput, initialReceivedAtMillis))
                         }
                     },
-                    label = { Text("Pasted/Shared Text or SMS") },
-                    placeholder = { Text("e.g. Confirmed. Tsh 15,000 paid to SHOPPERS...") },
+                    label = { Text(stringResource(R.string.auto_parse_text_label)) },
+                    placeholder = { Text(stringResource(R.string.auto_parse_text_hint)) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(104.dp)
@@ -212,16 +216,16 @@ fun AutoParseDialog(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(
                                     imageVector = if (isRed) Icons.Default.Flag else Icons.Default.CheckCircle,
-                                    contentDescription = if (isRed) "Needs check" else "Verified",
+                                    contentDescription = if (isRed) stringResource(R.string.label_needs_check) else stringResource(R.string.label_verified),
                                     tint = bannerTint,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     text = when {
-                                        isIgnored -> "Ignored: ${res.reason}"
-                                        res.action == SmsParseAction.MERGE -> "Will merge with existing #${res.mergeWithId}"
-                                        res.needsCheck -> "Needs Check — review highlighted details"
-                                        else -> "High confidence (${(res.confidence * 100).toInt()}%) — ready to save"
+                                        isIgnored -> stringResource(R.string.auto_parse_ignored, res.reason)
+                                        res.action == SmsParseAction.MERGE -> stringResource(R.string.auto_parse_will_merge, res.mergeWithId ?: 0L)
+                                        res.needsCheck -> stringResource(R.string.auto_parse_needs_check_hint)
+                                        else -> stringResource(R.string.auto_parse_high_conf, (res.confidence * 100).toInt())
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -238,7 +242,7 @@ fun AutoParseDialog(
                             }
                             if (res.balanceGap != null && abs(res.balanceGap) > 0.01) {
                                 Text(
-                                    text = "Balance gap detected: ${CurrencyService.format(res.balanceGap, res.currency)}",
+                                    text = stringResource(R.string.auto_parse_balance_gap, CurrencyService.format(res.balanceGap, res.currency)),
                                     style = MaterialTheme.typography.bodySmall,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -247,17 +251,20 @@ fun AutoParseDialog(
                             }
                             if (res.possibleDuplicateOf != null) {
                                 Text(
-                                    text = "Possible duplicate of entry #${res.possibleDuplicateOf}",
+                                    text = stringResource(R.string.records_possible_duplicate, res.possibleDuplicateOf),
                                     style = MaterialTheme.typography.bodySmall,
                                     fontSize = 11.sp,
                                     color = bannerTint
                                 )
                             }
                             if (res.referenceCode.isNotBlank() || res.provider.isNotBlank()) {
+                                val refDisplay = res.referenceCode.takeIf { it.isNotBlank() }?.let {
+                                    stringResource(R.string.label_ref_code, it)
+                                }
                                 Text(
                                     text = listOfNotNull(
                                         res.provider.takeIf { it.isNotBlank() },
-                                        res.referenceCode.takeIf { it.isNotBlank() }?.let { "Ref: $it" }
+                                        refDisplay
                                     ).joinToString(" • "),
                                     fontSize = 10.5.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -271,7 +278,7 @@ fun AutoParseDialog(
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
-                        label = { Text("Title / Counterparty") },
+                        label = { Text(stringResource(R.string.auto_parse_counterparty)) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("auto_parse_title"),
@@ -293,7 +300,7 @@ fun AutoParseDialog(
                                     filtered.substring(0, dotIdx + 1) + filtered.substring(dotIdx + 1).replace(".", "")
                                 } else filtered
                             },
-                            label = { Text("Amount") },
+                            label = { Text(stringResource(R.string.label_amount)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier
                                 .weight(1.2f)
@@ -309,7 +316,7 @@ fun AutoParseDialog(
                                     filtered.substring(0, dotIdx + 1) + filtered.substring(dotIdx + 1).replace(".", "")
                                 } else filtered
                             },
-                            label = { Text("Fee") },
+                            label = { Text(stringResource(R.string.label_fees)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(0.9f),
                             singleLine = true
@@ -317,7 +324,7 @@ fun AutoParseDialog(
                         OutlinedTextField(
                             value = currency,
                             onValueChange = { currency = it.uppercase(Locale.ROOT) },
-                            label = { Text("Curr") },
+                            label = { Text(stringResource(R.string.auto_parse_curr)) },
                             modifier = Modifier
                                 .width(78.dp)
                                 .testTag("auto_parse_currency"),
@@ -328,7 +335,7 @@ fun AutoParseDialog(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "Transaction Type",
+                        text = stringResource(R.string.auto_parse_tx_type),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -369,11 +376,18 @@ fun AutoParseDialog(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
                                 ) {
+                                    val typeLabel = when (t) {
+                                        "INCOME" -> stringResource(R.string.type_income)
+                                        "EXPENSE" -> stringResource(R.string.type_expense)
+                                        else -> stringResource(R.string.type_transfer)
+                                    }
                                     Text(
-                                        text = t.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() },
+                                        text = typeLabel,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = chipContent
+                                        color = chipContent,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -385,7 +399,11 @@ fun AutoParseDialog(
                         Spacer(modifier = Modifier.height(8.dp))
                         if (type == "TRANSFER" || type == "EXPENSE") {
                             Text(
-                                text = if (type == "TRANSFER") "From Account" else "Paying Account",
+                                text = if (type == "TRANSFER") {
+                                    "${stringResource(R.string.label_from)} ${stringResource(R.string.label_account)}"
+                                } else {
+                                    stringResource(R.string.label_paying_account)
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -406,7 +424,11 @@ fun AutoParseDialog(
                         }
                         if (type == "TRANSFER" || type == "INCOME") {
                             Text(
-                                text = if (type == "TRANSFER") "To Account" else "Receiving Account",
+                                text = if (type == "TRANSFER") {
+                                    stringResource(R.string.label_to_account)
+                                } else {
+                                    stringResource(R.string.label_receiving_account)
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -430,7 +452,7 @@ fun AutoParseDialog(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "Category: $category",
+                        text = stringResource(R.string.acc_detail_category_val, category),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -452,7 +474,7 @@ fun AutoParseDialog(
                     OutlinedTextField(
                         value = notes,
                         onValueChange = { notes = it },
-                        label = { Text("Note / Service") },
+                        label = { Text(stringResource(R.string.auto_parse_note_service)) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -467,7 +489,7 @@ fun AutoParseDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text("Cancel")
+                        Text(stringResource(R.string.action_cancel))
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     val parsedAmt = amountStr.toDoubleOrNull() ?: 0.0
@@ -501,7 +523,7 @@ fun AutoParseDialog(
                     ) {
                         Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Save & Verify")
+                        Text(stringResource(R.string.auto_parse_save_verify))
                     }
                 }
             }

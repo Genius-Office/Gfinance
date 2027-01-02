@@ -104,6 +104,7 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.fragment.ktx)
+  implementation(libs.androidx.appcompat)
   implementation(libs.androidx.biometric)
   // implementation(libs.coil.compose)
   implementation(libs.converter.moshi)

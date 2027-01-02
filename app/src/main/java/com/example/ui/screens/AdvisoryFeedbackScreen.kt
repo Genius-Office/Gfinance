@@ -36,15 +36,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.local.AccountEntity
-import com.example.data.local.TransactionEntity
+import com.example.R
 import com.example.domain.AppLanguage
 import com.example.domain.CategoryRegistry
 import com.example.domain.CurrencyService
+import com.example.domain.LanguageService
 import com.example.domain.advisory.*
 import com.example.ui.FinanceViewModel
 import com.example.ui.components.GracedFooter
@@ -53,8 +55,6 @@ import com.example.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -239,7 +239,7 @@ fun AdvisoryFeedbackScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = if (isSwahili) "Mshauri wa Fedha AI" else "GFinance AI Advisor",
+                                text = stringResource(R.string.adv_title),
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 15.sp,
                                 color = PureWhite,
@@ -248,9 +248,9 @@ fun AdvisoryFeedbackScreen(
                             )
                             Text(
                                 text = if (settings.hasConsentedToCloudAi && settings.aiEnabled) {
-                                    "Gemini AI Logic • ${settings.toneMode.label}"
+                                    "Gemini AI • ${settings.toneMode.label}"
                                 } else {
-                                    "On-Device Grounded Mode • ${settings.answerStyle.label}"
+                                    "${stringResource(R.string.adv_use_on_device)} • ${settings.answerStyle.label}"
                                 },
                                 fontSize = 10.5.sp,
                                 color = MintAccent
@@ -266,19 +266,19 @@ fun AdvisoryFeedbackScreen(
                             },
                             modifier = Modifier.size(36.dp).testTag("advisory_routine_button")
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.PlaylistAddCheck, contentDescription = "Daily Routine Check-In", tint = MintAccent, modifier = Modifier.size(20.dp))
+                            Icon(Icons.AutoMirrored.Filled.PlaylistAddCheck, contentDescription = stringResource(R.string.adv_checkin_cd), tint = MintAccent, modifier = Modifier.size(20.dp))
                         }
                         IconButton(
                             onClick = { showHistoryDialog = true },
                             modifier = Modifier.size(36.dp).testTag("advisory_history_button")
                         ) {
-                            Icon(Icons.Default.History, contentDescription = "Chat History", tint = PureWhite, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.History, contentDescription = stringResource(R.string.adv_history_cd), tint = PureWhite, modifier = Modifier.size(20.dp))
                         }
                         IconButton(
                             onClick = { showPrivacySettingsDialog = true },
                             modifier = Modifier.size(36.dp).testTag("advisory_settings_button")
                         ) {
-                            Icon(Icons.Default.Tune, contentDescription = "AI Privacy & Settings", tint = PureWhite, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.Tune, contentDescription = stringResource(R.string.adv_privacy_cd), tint = PureWhite, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
@@ -291,19 +291,19 @@ fun AdvisoryFeedbackScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     SnapshotMiniMetric(
-                        label = if (isSwahili) "Mapato" else "Income",
+                        label = stringResource(R.string.type_income),
                         value = CurrencyService.format(snapshot.totalIncome, baseCurrency),
                         valueColor = IncomeBlueDarkSurface,
                         modifier = Modifier.weight(1f)
                     )
                     SnapshotMiniMetric(
-                        label = if (isSwahili) "Matumizi" else "Spending",
+                        label = stringResource(R.string.type_expenses),
                         value = CurrencyService.format(snapshot.totalExpenses, baseCurrency),
                         valueColor = ExpenseRedDarkSurface,
                         modifier = Modifier.weight(1f)
                     )
                     SnapshotMiniMetric(
-                        label = if (isSwahili) "Salio" else "Balance",
+                        label = stringResource(R.string.label_balance),
                         value = CurrencyService.format(snapshot.netBalance, baseCurrency),
                         valueColor = if (snapshot.netBalance >= 0) MintAccent else ExpenseRedDarkSurface,
                         modifier = Modifier.weight(1f)
@@ -328,7 +328,7 @@ fun AdvisoryFeedbackScreen(
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
                             Text(
-                                text = if (isSwahili) "Mazungumzo AI" else "AI Chat",
+                                text = stringResource(R.string.adv_tab_chat),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = PureWhite,
@@ -347,7 +347,7 @@ fun AdvisoryFeedbackScreen(
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
                             Text(
-                                text = if (isSwahili) "Ripoti & Maoni" else "Overview & Feedback",
+                                text = stringResource(R.string.adv_tab_overview),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = PureWhite,
@@ -418,7 +418,7 @@ fun AdvisoryFeedbackScreen(
                             Icon(Icons.Default.Security, contentDescription = null, tint = colorScheme.onPrimaryContainer, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Running on-device. Enable Gemini AI via Firebase AI Logic?",
+                                text = stringResource(R.string.adv_on_device_banner),
                                 fontSize = 11.5.sp,
                                 color = colorScheme.onPrimaryContainer,
                                 fontWeight = FontWeight.Medium
@@ -428,11 +428,14 @@ fun AdvisoryFeedbackScreen(
                             onClick = { showConsentDialog = true },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
-                            Text("Review & Consent", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = colorScheme.primary)
+                            Text(stringResource(R.string.adv_review_consent_btn), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = colorScheme.primary)
                         }
                     }
                 }
             }
+
+            val dietPrompt = stringResource(R.string.adv_prompt_diet)
+            val skipPrompt = stringResource(R.string.action_skip)
 
             // Middle Chat Feed
             LazyColumn(
@@ -447,20 +450,19 @@ fun AdvisoryFeedbackScreen(
                 if (messages.isEmpty()) {
                     item(key = "welcome_card") {
                         AdvisoryWelcomeCard(
-                            isSwahili = isSwahili,
                             dataQuality = dataQuality,
                             alerts = proactiveAlerts,
                             onRunDeepReview = {
                                 viewModel.sendAdvisoryMessage(
-                                    if (isSwahili) "Nieleze kwa ufupi lishe yangu" else "Explain simply my diet",
+                                    dietPrompt,
                                     deepReviewRequested = true
                                 )
                             },
                             onStartRoutine = { viewModel.startDailyRoutineCheckIn() },
                             onOpenDataQualityEntries = {
                                 evidenceDialogState = Triple(
-                                    "Entries Needing Better Details",
-                                    "${dataQuality.vagueEntries} vague entries out of ${dataQuality.totalEntries}",
+                                    LanguageService.getLocalizedString(context, R.string.adv_vague_entries_title),
+                                    LanguageService.getLocalizedString(context, R.string.adv_vague_entries_sub, dataQuality.vagueEntries, dataQuality.totalEntries),
                                     dataQuality.vagueEntryIds
                                 )
                             },
@@ -514,16 +516,16 @@ fun AdvisoryFeedbackScreen(
                                 val rounded = (avg / 500.0).toInt().coerceAtLeast(1) * 500
                                 AssistChip(
                                     onClick = { viewModel.sendAdvisoryMessage(rounded.toString()) },
-                                    label = { Text("Usual: ${CurrencyService.format(rounded.toDouble(), baseCurrency)}", fontSize = 11.sp) }
+                                    label = { Text(stringResource(R.string.adv_usual_amt, CurrencyService.format(rounded.toDouble(), baseCurrency)), fontSize = 11.sp) }
                                 )
                             }
                             AssistChip(
-                                onClick = { viewModel.sendAdvisoryMessage(if (isSwahili) "Hapana" else "Skip") },
-                                label = { Text(if (isSwahili) "Ruka (Hapana)" else "Skip", fontSize = 11.sp) }
+                                onClick = { viewModel.sendAdvisoryMessage(skipPrompt) },
+                                label = { Text(stringResource(R.string.action_skip), fontSize = 11.sp) }
                             )
                             AssistChip(
                                 onClick = { viewModel.finishRoutineCheckInEarly() },
-                                label = { Text(if (isSwahili) "Maliza & Thibitisha" else "Finish & Confirm", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                label = { Text(stringResource(R.string.adv_finish_confirm), fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                             )
                         }
                     } else {
@@ -538,12 +540,12 @@ fun AdvisoryFeedbackScreen(
                             AssistChip(
                                 onClick = {
                                     viewModel.sendAdvisoryMessage(
-                                        if (isSwahili) "Nieleze kwa ufupi lishe yangu" else "Explain simply my diet",
+                                        dietPrompt,
                                         deepReviewRequested = true
                                     )
                                 },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.ManageSearch, contentDescription = null, modifier = Modifier.size(15.dp), tint = colorScheme.primary) },
-                                label = { Text(if (isSwahili) "Uchambuzi wa Kina" else "Deep Review", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                label = { Text(stringResource(R.string.adv_deep_review), fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                                 modifier = Modifier.testTag("advisory_deep_review_button")
                             )
                             suggestedChips.forEach { chip ->
@@ -567,9 +569,9 @@ fun AdvisoryFeedbackScreen(
                             placeholder = {
                                 Text(
                                     text = if (activeRoutine != null) {
-                                        if (isSwahili) "Andika kiasi (mf. 3000) au Hapana..." else "Enter amount (e.g. 3000) or Skip..."
+                                        stringResource(R.string.adv_checkin_input_hint)
                                     } else {
-                                        if (isSwahili) "Uliza au rekodi (mf. Nimenunua mboga 4,000)..." else "Ask anything or log (e.g. Bought groceries 12,000)..."
+                                        stringResource(R.string.adv_chat_input_hint)
                                     },
                                     fontSize = 12.sp,
                                     maxLines = 1,
@@ -590,17 +592,17 @@ fun AdvisoryFeedbackScreen(
                                 try {
                                     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (isSwahili) "sw-TZ" else Locale.getDefault().toLanguageTag())
-                                        putExtra(RecognizerIntent.EXTRA_PROMPT, if (isSwahili) "Ongea na Mshauri wa GFinance..." else "Speak to GFinance AI Advisor...")
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (currentLanguage == AppLanguage.SWAHILI) "sw-TZ" else Locale.getDefault().toLanguageTag())
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, LanguageService.getLocalizedString(context, R.string.adv_voice_prompt))
                                     }
                                     voiceLauncher.launch(intent)
                                 } catch (_: Exception) {
-                                    Toast.makeText(context, "Voice input is not available on this device.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, LanguageService.getLocalizedString(context, R.string.adv_voice_unavailable), Toast.LENGTH_SHORT).show()
                                 }
                             },
                             modifier = Modifier.size(40.dp).testTag("advisory_voice_button")
                         ) {
-                            Icon(Icons.Default.Mic, contentDescription = "Voice Input", tint = colorScheme.primary)
+                            Icon(Icons.Default.Mic, contentDescription = stringResource(R.string.adv_voice_cd), tint = colorScheme.primary)
                         }
 
                         if (isGenerating) {
@@ -609,7 +611,7 @@ fun AdvisoryFeedbackScreen(
                                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = CrimsonExpense, contentColor = PureWhite),
                                 modifier = Modifier.size(42.dp).testTag("advisory_stop_button")
                             ) {
-                                Icon(Icons.Default.Stop, contentDescription = "Stop generating", modifier = Modifier.size(20.dp))
+                                Icon(Icons.Default.Stop, contentDescription = stringResource(R.string.adv_stop_cd), modifier = Modifier.size(20.dp))
                             }
                         } else {
                             FilledIconButton(
@@ -624,7 +626,7 @@ fun AdvisoryFeedbackScreen(
                                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = ForestGreenPrimary, contentColor = PureWhite),
                                 modifier = Modifier.size(42.dp).testTag("advisory_send_button")
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", modifier = Modifier.size(19.dp))
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.adv_send_cd), modifier = Modifier.size(19.dp))
                             }
                         }
                     }
@@ -641,6 +643,7 @@ fun AdvisoryFeedbackScreen(
                 feedbackList = feedbackList,
                 dataQuality = dataQuality,
                 alerts = proactiveAlerts,
+                currentLanguage = currentLanguage,
                 onNavigateToTarget = onNavigateToTarget,
                 modifier = Modifier.weight(1f)
             )
@@ -739,7 +742,6 @@ private fun SnapshotMiniMetric(
 
 @Composable
 private fun AdvisoryWelcomeCard(
-    isSwahili: Boolean,
     dataQuality: DataQualityReport,
     alerts: List<AdvisoryAlertItem>,
     onRunDeepReview: () -> Unit,
@@ -759,17 +761,13 @@ private fun AdvisoryWelcomeCard(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = if (isSwahili) "Karibu! Niulize chochote kuhusu fedha zako" else "Ask me anything about your money",
+                    text = stringResource(R.string.adv_welcome_title),
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 16.sp,
                     color = colorScheme.onSurface
                 )
                 Text(
-                    text = if (isSwahili) {
-                        "GFinance huhesabu takwimu zote kutoka kwenye rekodi zako halisi, na mimi nakueleza kwa lugha rahisi — naweza pia kukuandalia rasimu za miamala, kuchambua lishe yako, na kufanya ukaguzi wa matumizi ya siku."
-                    } else {
-                        "GFinance calculates every number directly from your database, and I explain it simply — plus I can run a Diet Deep Review, draft entries from chat, run What-If goal projections, or guide your daily expense check-in."
-                    },
+                    text = stringResource(R.string.adv_welcome_body),
                     fontSize = 12.sp,
                     color = colorScheme.onSurfaceVariant,
                     lineHeight = 17.sp
@@ -792,9 +790,18 @@ private fun AdvisoryWelcomeCard(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.AutoMirrored.Filled.FactCheck, contentDescription = null, tint = colorScheme.primary, modifier = Modifier.size(18.dp))
                             Column {
-                                Text("Data Quality Score: ${dataQuality.scorePercent}%", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = colorScheme.onSurface)
                                 Text(
-                                    text = if (dataQuality.vagueEntries > 0) "${dataQuality.vagueEntries} entries have vague titles — tap to review" else "Great item descriptions across ${dataQuality.totalEntries} records!",
+                                    text = stringResource(R.string.adv_data_quality_score, dataQuality.scorePercent),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (dataQuality.vagueEntries > 0) {
+                                        stringResource(R.string.adv_vague_tap_review, dataQuality.vagueEntries)
+                                    } else {
+                                        stringResource(R.string.adv_great_descriptions, dataQuality.totalEntries)
+                                    },
                                     fontSize = 10.5.sp,
                                     color = colorScheme.onSurfaceVariant
                                 )
@@ -812,7 +819,7 @@ private fun AdvisoryWelcomeCard(
                     ) {
                         Icon(Icons.Default.Restaurant, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isSwahili) "Lishe Yangu" else "Explain My Diet", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.adv_quick_diet), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
                         onClick = onStartRoutine,
@@ -821,7 +828,7 @@ private fun AdvisoryWelcomeCard(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.PlaylistAddCheck, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isSwahili) "Ukaguzi wa Leo" else "Daily Check-In", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.adv_quick_checkin), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -901,9 +908,9 @@ private fun AdvisoryMessageBubble(
                             Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = colorScheme.primary, modifier = Modifier.size(14.dp))
                             Text(
                                 text = when {
-                                    message.isDeepReview -> "Deep Review"
+                                    message.isDeepReview -> stringResource(R.string.adv_deep_review)
                                     message.poweredByCloudGemini -> "Gemini AI"
-                                    else -> "GFinance Advisor"
+                                    else -> stringResource(R.string.adv_title)
                                 },
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
@@ -917,7 +924,7 @@ private fun AdvisoryMessageBubble(
                 }
 
                 Text(
-                    text = message.text.ifBlank { if (message.isStreaming) "Analyzing your records..." else "" },
+                    text = message.text.ifBlank { if (message.isStreaming) stringResource(R.string.adv_analyzing) else "" },
                     fontSize = 13.sp,
                     color = if (isUser) PureWhite else colorScheme.onSurface,
                     lineHeight = 19.sp
@@ -925,6 +932,8 @@ private fun AdvisoryMessageBubble(
 
                 // Evidence Chip (Section 1: Evidence with every insight + open matching entries!)
                 message.evidence?.let { ev ->
+                    val evCountText = pluralStringResource(R.plurals.count_entries, ev.entryCount, ev.entryCount)
+                    val evTitle = stringResource(R.string.adv_evidence_val, ev.periodLabel)
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = colorScheme.primaryContainer,
@@ -932,8 +941,8 @@ private fun AdvisoryMessageBubble(
                             .clip(RoundedCornerShape(8.dp))
                             .clickable {
                                 onOpenEvidence(
-                                    "Evidence: ${ev.periodLabel}",
-                                    "${ev.entryCount} entries${if (ev.description.isNotBlank()) " • ${ev.description}" else ""}",
+                                    evTitle,
+                                    "$evCountText${if (ev.description.isNotBlank()) " • ${ev.description}" else ""}",
                                     ev.transactionIds
                                 )
                             }
@@ -945,7 +954,7 @@ private fun AdvisoryMessageBubble(
                         ) {
                             Icon(Icons.Default.Visibility, contentDescription = null, tint = colorScheme.onPrimaryContainer, modifier = Modifier.size(14.dp))
                             Text(
-                                text = "${ev.periodLabel} • ${ev.entryCount} entries • Tap to inspect",
+                                text = stringResource(R.string.adv_tap_inspect, ev.periodLabel, evCountText),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colorScheme.onPrimaryContainer
@@ -961,6 +970,7 @@ private fun AdvisoryMessageBubble(
                         message.chartSlices.forEach { slice ->
                             val fraction = (slice.amount / maxAmt).toFloat().coerceIn(0.06f, 1f)
                             val barColor = runCatching { Color(android.graphics.Color.parseColor(slice.colorHex)) }.getOrDefault(colorScheme.primary)
+                            val sliceCountText = pluralStringResource(R.plurals.count_entries, slice.count, slice.count)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -968,7 +978,7 @@ private fun AdvisoryMessageBubble(
                                     .clickable {
                                         onOpenEvidence(
                                             slice.label,
-                                            "${slice.count} entries • ${CurrencyService.format(slice.amount, baseCurrency)} (${slice.percentage}%)",
+                                            "$sliceCountText • ${CurrencyService.format(slice.amount, baseCurrency)} (${slice.percentage}%)",
                                             slice.transactionIds
                                         )
                                     }
@@ -1002,6 +1012,7 @@ private fun AdvisoryMessageBubble(
                 // Deep Review Audit List (Counted / Unclear + 1-tap Remove & Recalculate!)
                 if (message.deepReviewItems.isNotEmpty()) {
                     var expandedAudit by remember { mutableStateOf(false) }
+                    val groupLabel = stringResource(R.string.label_group)
                     HorizontalDivider(color = financeColors.cardBorder)
                     Row(
                         modifier = Modifier
@@ -1011,7 +1022,12 @@ private fun AdvisoryMessageBubble(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Audit items (${message.deepReviewItems.size} counted, ${message.deepReviewItems.count { it.isUnclear }} unclear, ${message.leftOutCount} left out)",
+                            text = stringResource(
+                                R.string.adv_audit_items,
+                                message.deepReviewItems.size,
+                                message.deepReviewItems.count { it.isUnclear },
+                                message.leftOutCount
+                            ),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = colorScheme.primary
@@ -1028,7 +1044,7 @@ private fun AdvisoryMessageBubble(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "${item.title} (${item.groupLabel})${if (item.isGroupRecorded) " [Group]" else ""}",
+                                            text = "${item.title} (${item.groupLabel})${if (item.isGroupRecorded) " [$groupLabel]" else ""}",
                                             fontSize = 11.sp,
                                             color = if (item.isUnclear) financeColors.warning else colorScheme.onSurface,
                                             maxLines = 1,
@@ -1040,7 +1056,7 @@ private fun AdvisoryMessageBubble(
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                         modifier = Modifier.height(26.dp)
                                     ) {
-                                        Text("Remove", fontSize = 10.5.sp, color = financeColors.expense, fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.next_exp_remove), fontSize = 10.5.sp, color = financeColors.expense, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -1056,10 +1072,10 @@ private fun AdvisoryMessageBubble(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("What-If: ${w.scenarioLabel}", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = financeColors.positive)
-                            Text("Monthly savings unlocked: ${CurrencyService.format(w.projectedMonthlySavings, w.currency)}/mo", fontSize = 11.5.sp, color = colorScheme.onSurface)
+                            Text(stringResource(R.string.adv_what_if, w.scenarioLabel), fontWeight = FontWeight.Bold, fontSize = 12.sp, color = financeColors.positive)
+                            Text(stringResource(R.string.adv_monthly_savings_unlocked, CurrencyService.format(w.projectedMonthlySavings, w.currency)), fontSize = 11.5.sp, color = colorScheme.onSurface)
                             if (w.goalTitle != null && w.newMonthsToGoal != null) {
-                                Text("Goal '${w.goalTitle}': ~${w.newMonthsToGoal} months", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurface)
+                                Text(stringResource(R.string.adv_goal_new_months, w.goalTitle, w.newMonthsToGoal), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurface)
                             }
                         }
                     }
@@ -1067,6 +1083,11 @@ private fun AdvisoryMessageBubble(
 
                 // Draft Entry Approval Cards (Save / Edit / Cancel)
                 message.draftEntries.forEach { draft ->
+                    val localizedType = when (draft.type.uppercase()) {
+                        "INCOME" -> stringResource(R.string.type_income)
+                        "TRANSFER" -> stringResource(R.string.type_transfer)
+                        else -> stringResource(R.string.type_expense)
+                    }
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = colorScheme.surfaceVariant,
@@ -1077,7 +1098,7 @@ private fun AdvisoryMessageBubble(
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                     if (draft.isUncertain) {
-                                        Icon(Icons.Default.Error, contentDescription = "Uncertain entry", tint = financeColors.expense, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Error, contentDescription = stringResource(R.string.adv_uncertain_entry), tint = financeColors.expense, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
                                     }
                                     Text(draft.title, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1085,37 +1106,37 @@ private fun AdvisoryMessageBubble(
                                 Text(CurrencyService.format(draft.amount, draft.currency), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = if (draft.type == "INCOME") financeColors.income else financeColors.expense)
                             }
                             Text(
-                                text = "${draft.type} • ${draft.category}${if (draft.subcategory.isNotBlank()) " / ${draft.subcategory}" else ""} • ${draft.accountName}",
+                                text = "$localizedType • ${draft.category}${if (draft.subcategory.isNotBlank()) " / ${draft.subcategory}" else ""} • ${draft.accountName}",
                                 fontSize = 11.sp,
                                 color = colorScheme.onSurfaceVariant
                             )
                             if (draft.estimatedFee > 0.0) {
-                                Text("Estimated tariff fee: ${CurrencyService.format(draft.estimatedFee, draft.currency)}", fontSize = 10.5.sp, color = financeColors.warning)
+                                Text(stringResource(R.string.adv_est_tariff_fee, CurrencyService.format(draft.estimatedFee, draft.currency)), fontSize = 10.5.sp, color = financeColors.warning)
                             }
                             draft.duplicateWarning?.let { warn ->
                                 Text("⚠ $warn", fontSize = 10.5.sp, color = financeColors.expense, fontWeight = FontWeight.SemiBold)
                             }
 
                             when {
-                                draft.isSaved -> Text("✓ Saved to Records", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = financeColors.positive)
-                                draft.isCancelled -> Text("Cancelled", fontSize = 11.5.sp, color = colorScheme.onSurfaceVariant)
+                                draft.isSaved -> Text(stringResource(R.string.adv_saved_to_records), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = financeColors.positive)
+                                draft.isCancelled -> Text(stringResource(R.string.adv_cancelled), fontSize = 11.5.sp, color = colorScheme.onSurfaceVariant)
                                 else -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Button(
                                         onClick = { onApproveDraftEntry(draft) },
                                         colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary, contentColor = PureWhite),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                         modifier = Modifier.height(32.dp)
-                                    ) { Text("Save", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+                                    ) { Text(stringResource(R.string.action_save), fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
                                     OutlinedButton(
                                         onClick = { onEditDraftEntry(draft) },
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                         modifier = Modifier.height(32.dp)
-                                    ) { Text("Edit", fontSize = 11.5.sp) }
+                                    ) { Text(stringResource(R.string.action_edit), fontSize = 11.5.sp) }
                                     TextButton(
                                         onClick = { onCancelDraftEntry(draft.draftId) },
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                         modifier = Modifier.height(32.dp)
-                                    ) { Text("Cancel", fontSize = 11.5.sp, color = financeColors.expense) }
+                                    ) { Text(stringResource(R.string.action_cancel), fontSize = 11.5.sp, color = financeColors.expense) }
                                 }
                             }
                         }
@@ -1124,6 +1145,12 @@ private fun AdvisoryMessageBubble(
 
                 // Draft Goal / Budget / Milestone / Challenge Cards
                 message.draftPlans.forEach { plan ->
+                    val planActionLabel = when (plan.kind) {
+                        DraftPlanKind.GOAL -> stringResource(R.string.goals_new_goal)
+                        DraftPlanKind.BUDGET -> stringResource(R.string.budget_set_budget)
+                        DraftPlanKind.MILESTONE -> stringResource(R.string.goals_new_milestone)
+                        DraftPlanKind.CHALLENGE -> stringResource(R.string.adv_approve_btn)
+                    }
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = colorScheme.secondaryContainer.copy(alpha = 0.6f),
@@ -1137,21 +1164,21 @@ private fun AdvisoryMessageBubble(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(plan.title, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = colorScheme.onSurface)
                                 Text(
-                                    text = "Target: ${CurrencyService.format(plan.targetAmount, plan.currency)}${if (plan.notes.isNotBlank()) " • ${plan.notes}" else ""}",
+                                    text = "${stringResource(R.string.tracker_target_val, CurrencyService.format(plan.targetAmount, plan.currency))}${if (plan.notes.isNotBlank()) " • ${plan.notes}" else ""}",
                                     fontSize = 11.sp,
                                     color = colorScheme.onSurfaceVariant
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             if (plan.isSaved) {
-                                Text("✓ Added", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = financeColors.positive)
+                                Text(stringResource(R.string.adv_added_badge), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = financeColors.positive)
                             } else {
                                 Button(
                                     onClick = { onApproveDraftPlan(plan) },
                                     colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = PureWhite),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier.height(32.dp)
-                                ) { Text(plan.kind.label, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                ) { Text(planActionLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                             }
                         }
                     }
@@ -1160,7 +1187,7 @@ private fun AdvisoryMessageBubble(
                 // Vague-Entry Category Suggestions (User approves individually!)
                 if (message.vagueSuggestions.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Suggested categories for vague entries:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.adv_suggested_cats), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colorScheme.onSurfaceVariant)
                         message.vagueSuggestions.forEach { s ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1176,13 +1203,13 @@ private fun AdvisoryMessageBubble(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 if (s.isApplied) {
-                                    Text("✓ Done", fontSize = 10.5.sp, color = financeColors.positive, fontWeight = FontWeight.Bold)
+                                    Text("✓ ${stringResource(R.string.action_done)}", fontSize = 10.5.sp, color = financeColors.positive, fontWeight = FontWeight.Bold)
                                 } else {
                                     TextButton(
                                         onClick = { onApplyVagueSuggestion(s) },
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                         modifier = Modifier.height(26.dp)
-                                    ) { Text("Approve", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+                                    ) { Text(stringResource(R.string.adv_approve_btn), fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
                                 }
                             }
                         }
@@ -1197,19 +1224,19 @@ private fun AdvisoryMessageBubble(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Customize Advisor Tone", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = colorScheme.onSurface)
+                            Text(stringResource(R.string.adv_customize_tone), fontWeight = FontWeight.Bold, fontSize = 12.sp, color = colorScheme.onSurface)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = { onRespondToneUpgrade(true, prompt.proposedTone) },
                                     colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary, contentColor = PureWhite),
                                     modifier = Modifier.height(32.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
-                                ) { Text("Yes, ${prompt.proposedTone.label}", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                ) { Text("${stringResource(R.string.action_confirm)}: ${prompt.proposedTone.label}", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { onRespondToneUpgrade(false, AdvisorToneMode.FORMAL) },
                                     modifier = Modifier.height(32.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
-                                ) { Text("Stay Formal", fontSize = 11.sp) }
+                                ) { Text(stringResource(R.string.adv_stay_formal), fontSize = 11.sp) }
                             }
                         }
                     }
@@ -1266,7 +1293,7 @@ private fun AdvisoryMessageBubble(
                             IconButton(onClick = { onRateMessage(1) }, modifier = Modifier.size(28.dp)) {
                                 Icon(
                                     Icons.Default.ThumbUp,
-                                    contentDescription = "Helpful",
+                                    contentDescription = stringResource(R.string.adv_helpful_cd),
                                     tint = if (message.feedbackRating == 1) financeColors.positive else colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(15.dp)
                                 )
@@ -1274,7 +1301,7 @@ private fun AdvisoryMessageBubble(
                             IconButton(onClick = { onRateMessage(-1) }, modifier = Modifier.size(28.dp)) {
                                 Icon(
                                     Icons.Default.ThumbDown,
-                                    contentDescription = "Needs improvement",
+                                    contentDescription = stringResource(R.string.adv_needs_improvement_cd),
                                     tint = if (message.feedbackRating == -1) financeColors.expense else colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(15.dp)
                                 )
@@ -1296,11 +1323,11 @@ private fun AdvisoryOverviewAndFeedbackTab(
     feedbackList: List<com.example.data.local.UserFeedbackEntity>,
     dataQuality: DataQualityReport,
     alerts: List<AdvisoryAlertItem>,
+    currentLanguage: AppLanguage,
     onNavigateToTarget: (AdvisoryAppTarget) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val financeColors = LocalFinanceColors.current
-    val dateFormat = remember { SimpleDateFormat("MMM dd, yyyy", Locale.US) }
     var feedbackType by remember { mutableStateOf("FEATURE_REQUEST") }
     var ratingInt by remember { mutableIntStateOf(5) }
     var feedbackMessage by remember { mutableStateOf("") }
@@ -1329,24 +1356,24 @@ private fun AdvisoryOverviewAndFeedbackTab(
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("50/30/20 & ON-DEVICE SYNTHESIS", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MintAccent)
+                        Text(stringResource(R.string.adv_synthesis_header), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MintAccent)
                         IconButton(onClick = { viewModel.refreshAiReport() }, modifier = Modifier.size(28.dp).testTag("refresh_ai_report_button")) {
                             if (isGenerating) CircularProgressIndicator(color = MintAccent, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            else Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = MintAccent, modifier = Modifier.size(18.dp))
+                            else Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.adv_refresh_cd), tint = MintAccent, modifier = Modifier.size(18.dp))
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = aiReport?.summaryOverview ?: "Calculating on-device financial ratios...",
+                        text = aiReport?.summaryOverview ?: stringResource(R.string.adv_calculating_ratios),
                         style = MaterialTheme.typography.bodyMedium,
                         color = PureWhite,
                         lineHeight = 20.sp
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Needs: ${aiReport?.needsRatio ?: 50}%", fontSize = 11.5.sp, color = PureWhite)
-                        Text("Wants: ${aiReport?.wantsRatio ?: 30}%", fontSize = 11.5.sp, color = PureWhite)
-                        Text("Savings: ${aiReport?.savingsRatio ?: 20}%", fontSize = 11.5.sp, color = MintAccent, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.adv_needs_pct, aiReport?.needsRatio ?: 50), fontSize = 11.5.sp, color = PureWhite)
+                        Text(stringResource(R.string.adv_wants_pct, aiReport?.wantsRatio ?: 30), fontSize = 11.5.sp, color = PureWhite)
+                        Text(stringResource(R.string.adv_savings_pct, aiReport?.savingsRatio ?: 20), fontSize = 11.5.sp, color = MintAccent, fontWeight = FontWeight.Bold)
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))) {
@@ -1376,7 +1403,7 @@ private fun AdvisoryOverviewAndFeedbackTab(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.AutoMirrored.Filled.FactCheck, contentDescription = null, tint = colorScheme.primary, modifier = Modifier.size(18.dp))
                             Text(
-                                text = "Data Quality Score",
+                                text = stringResource(R.string.adv_data_quality_title),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.5.sp,
                                 color = colorScheme.onSurface
@@ -1397,9 +1424,9 @@ private fun AdvisoryOverviewAndFeedbackTab(
                     }
                     Text(
                         text = if (dataQuality.vagueEntries > 0) {
-                            "${dataQuality.vagueEntries} of ${dataQuality.totalEntries} records have vague titles. Adding item names helps AI give sharper spending insights."
+                            stringResource(R.string.adv_vague_entries_sub, dataQuality.vagueEntries, dataQuality.totalEntries)
                         } else {
-                            "Great item descriptions across ${dataQuality.totalEntries} financial records!"
+                            stringResource(R.string.adv_great_descriptions, dataQuality.totalEntries)
                         },
                         fontSize = 12.sp,
                         color = colorScheme.onSurfaceVariant,
@@ -1408,7 +1435,7 @@ private fun AdvisoryOverviewAndFeedbackTab(
                     if (alerts.isNotEmpty()) {
                         HorizontalDivider(color = financeColors.cardBorder)
                         Text(
-                            text = "Active Alerts (${alerts.size})",
+                            text = stringResource(R.string.adv_active_alerts, alerts.size),
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             color = colorScheme.onSurface
@@ -1473,12 +1500,12 @@ private fun AdvisoryOverviewAndFeedbackTab(
                 border = BorderStroke(1.dp, financeColors.cardBorder)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("User Feedback & Satisfaction", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.adv_feedback_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Rating: ", fontSize = 13.sp)
+                        Text("${stringResource(R.string.adv_rating_label)} ", fontSize = 13.sp)
                         (1..5).forEach { star ->
                             IconButton(onClick = { ratingInt = star }, modifier = Modifier.size(30.dp)) {
-                                Icon(if (star <= ratingInt) Icons.Default.Star else Icons.Default.StarBorder, contentDescription = "$star Stars", tint = GracedGold)
+                                Icon(if (star <= ratingInt) Icons.Default.Star else Icons.Default.StarBorder, contentDescription = stringResource(R.string.adv_stars_cd, star), tint = GracedGold)
                             }
                         }
                     }
@@ -1494,7 +1521,7 @@ private fun AdvisoryOverviewAndFeedbackTab(
                     OutlinedTextField(
                         value = feedbackMessage,
                         onValueChange = { feedbackMessage = it },
-                        label = { Text("Your Feedback or Request") },
+                        label = { Text(stringResource(R.string.adv_feedback_hint)) },
                         modifier = Modifier.fillMaxWidth().height(85.dp).testTag("feedback_message_input")
                     )
                     Button(
@@ -1510,15 +1537,16 @@ private fun AdvisoryOverviewAndFeedbackTab(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Log User Feedback")
+                        Text(stringResource(R.string.adv_log_feedback_btn))
                     }
                     AnimatedVisibility(visible = showSubmittedBanner, enter = fadeIn(), exit = fadeOut()) {
-                        Text("✓ Feedback logged! Thank you.", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = financeColors.positive)
+                        Text(stringResource(R.string.adv_feedback_logged), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = financeColors.positive)
                     }
                     if (feedbackList.isNotEmpty()) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         feedbackList.take(3).forEach { fb ->
-                            Text("${fb.feedbackType} (${fb.rating}★) • ${dateFormat.format(Date(fb.timestampMillis))}: ${fb.message}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val formattedDate = LanguageService.formatLocalizedDate(fb.timestampMillis, "MMM dd, yyyy", currentLanguage)
+                            Text("${fb.feedbackType} (${fb.rating}★) • $formattedDate: ${fb.message}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

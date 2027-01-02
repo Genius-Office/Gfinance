@@ -13,7 +13,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -35,7 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -44,21 +45,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.local.AccountEntity
-import com.example.data.local.GoalEntity
+import com.example.R
 import com.example.data.local.JournalNoteEntity
 import com.example.domain.CurrencyService
 import com.example.domain.DateCountdownUtil
+import com.example.domain.LanguageService
 import com.example.ui.FinanceViewModel
 import com.example.ui.JournalSortOption
 import com.example.ui.components.GracedFooter
 import com.example.ui.components.JournalSortCustomizationDialog
 import com.example.ui.theme.*
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ceil
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -75,6 +75,8 @@ fun JournalRemindersScreen(
     val accounts by viewModel.accounts.collectAsState()
     val nextExpenses by viewModel.nextExpenses.collectAsState()
     val baseCurrency by viewModel.baseCurrency.collectAsState()
+    val currentLanguage by viewModel.currentLanguage.collectAsState()
+    val context = LocalContext.current
     val currencySymbol = CurrencyService.getSymbol(baseCurrency)
     val financeColors = LocalFinanceColors.current
     val animationsEnabled = LocalAnimationsEnabled.current
@@ -82,7 +84,10 @@ fun JournalRemindersScreen(
     val coroutineScope = rememberCoroutineScope()
 
     // Live spotlight metrics for current month's Next Expenses
-    val currentMonthUpper = remember { SimpleDateFormat("MMMM", Locale.US).format(Date()).uppercase(Locale.US) }
+    val currentMonthUpper = remember(currentLanguage) {
+        LanguageService.formatLocalizedDate(System.currentTimeMillis(), "MMMM", currentLanguage)
+            .uppercase(LanguageService.localeFor(currentLanguage))
+    }
     val spotlightNumberFormatter = remember {
         NumberFormat.getNumberInstance(Locale.US).apply {
             maximumFractionDigits = 0
@@ -125,12 +130,14 @@ fun JournalRemindersScreen(
     val liveNextExpensesTotal = remember(currentMonthNextExpenses) {
         currentMonthNextExpenses.sumOf { it.amount }
     }
-    val liveNextExpensesPreview = remember(currentMonthNextExpenses) {
-        if (currentMonthNextExpenses.isEmpty()) {
-            "No upcoming expenses planned for this month"
+    val liveNextExpensesPreview = if (currentMonthNextExpenses.isEmpty()) {
+        stringResource(R.string.planner_no_upcoming_month)
+    } else {
+        val preview = currentMonthNextExpenses.take(3).joinToString(" • ") { it.title }
+        if (currentMonthNextExpenses.size > 3) {
+            "$preview ${stringResource(R.string.visual_more_items, currentMonthNextExpenses.size - 3)}"
         } else {
-            val preview = currentMonthNextExpenses.take(3).joinToString(" • ") { it.title }
-            if (currentMonthNextExpenses.size > 3) "$preview +${currentMonthNextExpenses.size - 3} more" else preview
+            preview
         }
     }
 
@@ -164,9 +171,6 @@ fun JournalRemindersScreen(
         if (pinnedRuleId != null) notes.find { it.id == pinnedRuleId } else null
     }
 
-    val dateFormat = remember { SimpleDateFormat("MMM dd, yyyy", Locale.US) }
-    val now = System.currentTimeMillis()
-
     // Filter notes based on active filter
     val filteredNotes = notes.filter { note ->
         when (selectedTagFilter) {
@@ -180,15 +184,15 @@ fun JournalRemindersScreen(
     val sortOption by viewModel.journalSortOption.collectAsState()
     val sortedNotes = remember(filteredNotes, sortOption) {
         when (sortOption) {
-            com.example.ui.JournalSortOption.DEFAULT -> filteredNotes
-            com.example.ui.JournalSortOption.TYPE -> filteredNotes.sortedBy { it.tag }
-            com.example.ui.JournalSortOption.DATE_DESC -> filteredNotes.sortedByDescending { it.timestampMillis }
-            com.example.ui.JournalSortOption.DATE_ASC -> filteredNotes.sortedBy { it.timestampMillis }
-            com.example.ui.JournalSortOption.DAYS_LEFT_ASC -> filteredNotes.sortedWith(compareBy(nullsLast()) { it.dueDateMillis })
-            com.example.ui.JournalSortOption.DAYS_LEFT_DESC -> filteredNotes.sortedWith(compareByDescending(nullsLast()) { it.dueDateMillis })
-            com.example.ui.JournalSortOption.AMOUNT_DESC -> filteredNotes.sortedByDescending { it.reminderAmount ?: 0.0 }
-            com.example.ui.JournalSortOption.AMOUNT_ASC -> filteredNotes.sortedBy { it.reminderAmount ?: 0.0 }
-            com.example.ui.JournalSortOption.TITLE_AZ -> filteredNotes.sortedBy { it.title.lowercase(Locale.ROOT) }
+            JournalSortOption.DEFAULT -> filteredNotes
+            JournalSortOption.TYPE -> filteredNotes.sortedBy { it.tag }
+            JournalSortOption.DATE_DESC -> filteredNotes.sortedByDescending { it.timestampMillis }
+            JournalSortOption.DATE_ASC -> filteredNotes.sortedBy { it.timestampMillis }
+            JournalSortOption.DAYS_LEFT_ASC -> filteredNotes.sortedWith(compareBy(nullsLast()) { it.dueDateMillis })
+            JournalSortOption.DAYS_LEFT_DESC -> filteredNotes.sortedWith(compareByDescending(nullsLast()) { it.dueDateMillis })
+            JournalSortOption.AMOUNT_DESC -> filteredNotes.sortedByDescending { it.reminderAmount ?: 0.0 }
+            JournalSortOption.AMOUNT_ASC -> filteredNotes.sortedBy { it.reminderAmount ?: 0.0 }
+            JournalSortOption.TITLE_AZ -> filteredNotes.sortedBy { it.title.lowercase(Locale.ROOT) }
         }
     }
 
@@ -206,8 +210,8 @@ fun JournalRemindersScreen(
                 },
                 containerColor = ForestGreenPrimary,
                 contentColor = PureWhite,
-                icon = { Icon(Icons.Default.Add, contentDescription = "Add Plan") },
-                text = { Text("Add Plan", fontWeight = FontWeight.SemiBold) },
+                icon = { Icon(Icons.Default.Add, contentDescription = stringResource(R.string.planner_add_plan)) },
+                text = { Text(stringResource(R.string.planner_add_plan), fontWeight = FontWeight.SemiBold) },
                 modifier = Modifier.testTag("add_journal_note_fab")
             )
         },
@@ -286,12 +290,12 @@ fun JournalRemindersScreen(
                         tags.forEach { tag ->
                             val isSelected = selectedTagFilter == tag
                             val labelText = when (tag) {
-                                "ALL" -> "All Active"
-                                "NEXT_EXPENSE" -> "Next Expenses"
-                                "REMINDER" -> "Reminders"
-                                "NOTE" -> "Notes"
-                                "RULE" -> "Rules"
-                                "COMPLETED" -> "Completed"
+                                "ALL" -> stringResource(R.string.planner_tab_all_active)
+                                "NEXT_EXPENSE" -> stringResource(R.string.planner_tab_next_expenses)
+                                "REMINDER" -> stringResource(R.string.planner_tab_reminders)
+                                "NOTE" -> stringResource(R.string.planner_tab_notes)
+                                "RULE" -> stringResource(R.string.planner_tab_rules)
+                                "COMPLETED" -> stringResource(R.string.planner_tab_completed)
                                 else -> tag
                             }
 
@@ -353,7 +357,7 @@ fun JournalRemindersScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Tune,
-                            contentDescription = "Customization & Sort Options",
+                            contentDescription = stringResource(R.string.cd_sort_customize),
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(20.dp)
                         )
@@ -419,7 +423,7 @@ fun JournalRemindersScreen(
                                                 )
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
-                                                    text = "NEXT EXPENSES • $currentMonthUpper",
+                                                    text = stringResource(R.string.planner_next_exp_banner, currentMonthUpper),
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = Color(0xFF93C5FD)
@@ -436,7 +440,7 @@ fun JournalRemindersScreen(
                                             )
                                             if (com.example.domain.LocalAppMode.current == com.example.domain.AppMode.LEARNER) {
                                                 Text(
-                                                    text = "Tap to view calendar and upcoming expenses",
+                                                    text = stringResource(R.string.planner_tap_calendar),
                                                     fontSize = 11.sp,
                                                     color = Color(0xFF94A3B8)
                                                 )
@@ -458,7 +462,11 @@ fun JournalRemindersScreen(
                                                 color = Color(0xFF1E3A8A)
                                             ) {
                                                 Text(
-                                                    text = if (currentMonthNextExpenses.isEmpty()) "Add Plan →" else "View Plans →",
+                                                    text = if (currentMonthNextExpenses.isEmpty()) {
+                                                        stringResource(R.string.planner_add_plan_arrow)
+                                                    } else {
+                                                        stringResource(R.string.planner_view_plans_arrow)
+                                                    },
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = Color(0xFF93C5FD),
@@ -495,7 +503,11 @@ fun JournalRemindersScreen(
                                             )
                                             Spacer(modifier = Modifier.height(8.dp))
                                             Text(
-                                                text = if (selectedTagFilter == "COMPLETED") "No completed activities yet" else "No entries in this category",
+                                                text = if (selectedTagFilter == "COMPLETED") {
+                                                    stringResource(R.string.planner_no_completed)
+                                                } else {
+                                                    stringResource(R.string.planner_no_entries_cat)
+                                                },
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.Medium
@@ -522,8 +534,15 @@ fun JournalRemindersScreen(
                                             coroutineScope.launch {
                                                 snackbarHostState.currentSnackbarData?.dismiss()
                                                 val result = snackbarHostState.showSnackbar(
-                                                    message = "Deleted '${deletedNote.title}'",
-                                                    actionLabel = "Undo",
+                                                    message = LanguageService.getLocalizedString(
+                                                        context,
+                                                        R.string.records_deleted_toast,
+                                                        deletedNote.title
+                                                    ),
+                                                    actionLabel = LanguageService.getLocalizedString(
+                                                        context,
+                                                        R.string.action_undo
+                                                    ),
                                                     duration = SnackbarDuration.Short
                                                 )
                                                 if (result == SnackbarResult.ActionPerformed) {
@@ -560,14 +579,14 @@ fun JournalRemindersScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
                                                 Text(
-                                                    text = "Delete",
+                                                    text = stringResource(R.string.action_delete),
                                                     color = PureWhite,
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 13.sp
                                                 )
                                                 Icon(
                                                     imageVector = Icons.Default.DeleteOutline,
-                                                    contentDescription = "Delete",
+                                                    contentDescription = stringResource(R.string.action_delete),
                                                     tint = PureWhite
                                                 )
                                             }
@@ -657,8 +676,20 @@ fun JournalRemindersScreen(
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                     Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        val displayTag = when (item.tag) {
+                                                            "REMINDER" -> stringResource(R.string.planner_type_reminder)
+                                                            "NOTE" -> stringResource(R.string.planner_type_note)
+                                                            "RULE" -> stringResource(R.string.planner_type_rule)
+                                                            "NEXT_EXPENSE" -> stringResource(R.string.planner_type_next_expense)
+                                                            else -> item.tag
+                                                        }
+                                                        val formattedDate = LanguageService.formatLocalizedDate(
+                                                            item.timestampMillis,
+                                                            "MMM dd, yyyy",
+                                                            currentLanguage
+                                                        )
                                                         Text(
-                                                            text = "${item.tag} • ${dateFormat.format(Date(item.timestampMillis))}",
+                                                            text = "$displayTag • $formattedDate",
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = if (useDarkReminderSurface) SlateGrey300 else MaterialTheme.colorScheme.onSurfaceVariant,
                                                             fontWeight = if (useDarkReminderSurface) FontWeight.SemiBold else FontWeight.Normal
@@ -670,7 +701,7 @@ fun JournalRemindersScreen(
                                                                 color = MaterialTheme.colorScheme.primaryContainer
                                                             ) {
                                                                 Text(
-                                                                    text = "📌 Pinned",
+                                                                    text = stringResource(R.string.planner_pinned_badge),
                                                                     fontSize = 10.sp,
                                                                     fontWeight = FontWeight.Bold,
                                                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -702,14 +733,18 @@ fun JournalRemindersScreen(
                                                             verticalArrangement = Arrangement.Center
                                                         ) {
                                                             Text(
-                                                                text = "${daysRemaining}d",
+                                                                text = stringResource(R.string.home_days_short, daysRemaining),
                                                                 color = if (isDueOrOverdue) ExpenseRed else Color.Black,
                                                                 fontWeight = FontWeight.ExtraBold,
                                                                 fontSize = 12.sp,
                                                                 lineHeight = 13.sp
                                                             )
                                                             Text(
-                                                                text = if (isDueOrOverdue) "DUE" else "LEFT",
+                                                                text = if (isDueOrOverdue) {
+                                                                    stringResource(R.string.home_due_badge)
+                                                                } else {
+                                                                    stringResource(R.string.home_left_badge)
+                                                                },
                                                                 color = if (isDueOrOverdue) ExpenseRed else Color.Black,
                                                                 fontWeight = FontWeight.Bold,
                                                                 fontSize = 7.5.sp,
@@ -724,7 +759,8 @@ fun JournalRemindersScreen(
                                                     shape = RoundedCornerShape(6.dp)
                                                 ) {
                                                     Text(
-                                                        text = "COMPLETED",
+                                                        text = stringResource(R.string.planner_tab_completed)
+                                                            .uppercase(LanguageService.localeFor(currentLanguage)),
                                                         style = MaterialTheme.typography.labelSmall,
                                                         fontWeight = FontWeight.Bold,
                                                         color = PureWhite,
@@ -765,7 +801,7 @@ fun JournalRemindersScreen(
                                                     )
                                                     Spacer(modifier = Modifier.width(4.dp))
                                                     Text(
-                                                        text = "Linked Goal: ${linkedGoal.title} (Tap to update progress)",
+                                                        text = stringResource(R.string.planner_linked_goal_tap, linkedGoal.title),
                                                         fontSize = 11.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         color = if (useDarkReminderSurface) Color.White else MaterialTheme.colorScheme.onSecondaryContainer
@@ -787,8 +823,17 @@ fun JournalRemindersScreen(
                                             // Details / Due date / Amount
                                             Column(modifier = Modifier.weight(1f)) {
                                                 if (item.reminderAmount != null && item.reminderAmount > 0) {
+                                                    val localizedType = if (item.activityType == "INCOME") {
+                                                        stringResource(R.string.type_income)
+                                                    } else {
+                                                        stringResource(R.string.type_expense)
+                                                    }
                                                     Text(
-                                                        text = "Amount: $currencySymbol${String.format(Locale.US, "%,.2f", item.reminderAmount)} (${item.activityType})",
+                                                        text = stringResource(
+                                                            R.string.planner_amount_type,
+                                                            "$currencySymbol${String.format(Locale.US, "%,.2f", item.reminderAmount)}",
+                                                            localizedType
+                                                        ),
                                                         style = MaterialTheme.typography.bodySmall,
                                                         fontWeight = FontWeight.Bold,
                                                         color = if (item.activityType == "INCOME") {
@@ -799,8 +844,24 @@ fun JournalRemindersScreen(
                                                     )
                                                 }
                                                 if (item.dueDateMillis != null) {
+                                                    val formattedDeadline = LanguageService.formatLocalizedDate(
+                                                        item.dueDateMillis,
+                                                        "MMM dd, yyyy",
+                                                        currentLanguage
+                                                    )
+                                                    val countdownLabel = when {
+                                                        daysRemaining == null -> ""
+                                                        daysRemaining > 1 -> stringResource(R.string.next_exp_days_remaining_full, daysRemaining)
+                                                        daysRemaining == 1 -> stringResource(R.string.next_exp_tomorrow_full)
+                                                        daysRemaining == 0 -> stringResource(R.string.next_exp_due_today)
+                                                        else -> stringResource(R.string.next_exp_overdue_days, abs(daysRemaining))
+                                                    }
                                                     Text(
-                                                        text = "Deadline: ${DateCountdownUtil.formatDeadline(item.dueDateMillis)} (${DateCountdownUtil.formatCountdownLabel(item.dueDateMillis)})",
+                                                        text = stringResource(
+                                                            R.string.home_deadline_label,
+                                                            formattedDeadline,
+                                                            countdownLabel
+                                                        ),
                                                         style = MaterialTheme.typography.bodySmall,
                                                         fontWeight = FontWeight.Bold,
                                                         color = if (useDarkReminderSurface) Color.White else if (isDueOrOverdue && !item.isCompleted) financeColors.expense else MaterialTheme.colorScheme.onSurfaceVariant
@@ -832,7 +893,12 @@ fun JournalRemindersScreen(
                                                             tint = PureWhite
                                                         )
                                                         Spacer(modifier = Modifier.width(4.dp))
-                                                        Text("Complete", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+                                                        Text(
+                                                            stringResource(R.string.planner_complete_btn),
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = PureWhite
+                                                        )
                                                     }
                                                 }
 
@@ -844,7 +910,7 @@ fun JournalRemindersScreen(
                                                     ) {
                                                         Icon(
                                                             Icons.Default.MoreVert,
-                                                            contentDescription = "Options",
+                                                            contentDescription = stringResource(R.string.action_options),
                                                             tint = if (useDarkReminderSurface) SlateGrey300 else MaterialTheme.colorScheme.onSurfaceVariant,
                                                             modifier = Modifier.size(18.dp)
                                                         )
@@ -855,7 +921,15 @@ fun JournalRemindersScreen(
                                                         onDismissRequest = { noteToContextMenu = null }
                                                     ) {
                                                         DropdownMenuItem(
-                                                            text = { Text(if (item.tag == "RULE") "Edit Rule" else "Edit Entry") },
+                                                            text = {
+                                                                Text(
+                                                                    if (item.tag == "RULE") {
+                                                                        stringResource(R.string.planner_edit_rule)
+                                                                    } else {
+                                                                        stringResource(R.string.planner_edit_entry)
+                                                                    }
+                                                                )
+                                                            },
                                                             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                                             onClick = {
                                                                 val target = item
@@ -868,7 +942,15 @@ fun JournalRemindersScreen(
                                                         if (item.tag == "RULE") {
                                                             val isPinned = pinnedRuleId == item.id
                                                             DropdownMenuItem(
-                                                                text = { Text(if (isPinned) "Unpin Rule" else "Pin Rule") },
+                                                                text = {
+                                                                    Text(
+                                                                        if (isPinned) {
+                                                                            stringResource(R.string.planner_unpin_rule)
+                                                                        } else {
+                                                                            stringResource(R.string.planner_pin_rule)
+                                                                        }
+                                                                    )
+                                                                },
                                                                 leadingIcon = {
                                                                     Icon(
                                                                         imageVector = if (isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
@@ -893,7 +975,7 @@ fun JournalRemindersScreen(
                                                             )
 
                                                             DropdownMenuItem(
-                                                                text = { Text("Duplicate") },
+                                                                text = { Text(stringResource(R.string.planner_duplicate)) },
                                                                 leadingIcon = {
                                                                     Icon(Icons.Default.ContentCopy, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                                                 },
@@ -908,7 +990,7 @@ fun JournalRemindersScreen(
 
                                                         if (linkedGoal != null) {
                                                             DropdownMenuItem(
-                                                                text = { Text("Update Goal Progress") },
+                                                                text = { Text(stringResource(R.string.planner_update_goal_progress)) },
                                                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                                                 onClick = {
                                                                     noteToContextMenu = null
@@ -919,7 +1001,7 @@ fun JournalRemindersScreen(
 
                                                         if (!item.isCompleted && isReminder) {
                                                             DropdownMenuItem(
-                                                                text = { Text("Mark as Complete") },
+                                                                text = { Text(stringResource(R.string.planner_mark_complete)) },
                                                                 leadingIcon = { Icon(Icons.Default.TaskAlt, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                                                 onClick = {
                                                                     noteToContextMenu = null
@@ -928,7 +1010,7 @@ fun JournalRemindersScreen(
                                                             )
                                                         } else if (item.isCompleted) {
                                                             DropdownMenuItem(
-                                                                text = { Text("Reopen / Mark Pending") },
+                                                                text = { Text(stringResource(R.string.planner_reopen_pending)) },
                                                                 leadingIcon = { Icon(Icons.Default.Replay, contentDescription = null, tint = financeColors.warning) },
                                                                 onClick = {
                                                                     noteToContextMenu = null
@@ -938,7 +1020,16 @@ fun JournalRemindersScreen(
                                                         }
 
                                                         DropdownMenuItem(
-                                                            text = { Text(if (item.tag == "RULE") "Delete Rule" else "Delete Entry", color = financeColors.expense) },
+                                                            text = {
+                                                                Text(
+                                                                    if (item.tag == "RULE") {
+                                                                        stringResource(R.string.planner_delete_rule)
+                                                                    } else {
+                                                                        stringResource(R.string.planner_delete_entry)
+                                                                    },
+                                                                    color = financeColors.expense
+                                                                )
+                                                            },
                                                             leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = financeColors.expense) },
                                                             onClick = {
                                                                 noteToContextMenu = null
@@ -959,7 +1050,6 @@ fun JournalRemindersScreen(
                         // Sample Reminders & Bills (isolated, sends zero notifications until "Use this")
                         item(key = "starter_sample_reminders") {
                             val starterSampleState by viewModel.starterSampleState.collectAsState()
-                            val currentLanguage by viewModel.currentLanguage.collectAsState()
                             if (starterSampleState.visibleReminders().isNotEmpty()) {
                                 com.example.ui.components.SampleRemindersSection(
                                     sampleState = starterSampleState,
@@ -988,14 +1078,18 @@ fun JournalRemindersScreen(
             onDismissRequest = { noteToDelete = null },
             title = {
                 Text(
-                    text = if (target.tag == "RULE") "Delete Financial Rule?" else "Delete Entry?",
+                    text = if (target.tag == "RULE") {
+                        stringResource(R.string.planner_delete_rule_title)
+                    } else {
+                        stringResource(R.string.planner_delete_entry_title)
+                    },
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             },
             text = {
                 Text(
-                    text = "Are you sure you want to permanently delete '${target.title}'?",
+                    text = stringResource(R.string.planner_delete_confirm_body, target.title),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
@@ -1010,12 +1104,12 @@ fun JournalRemindersScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Delete", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_delete), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { noteToDelete = null }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -1036,7 +1130,7 @@ fun JournalRemindersScreen(
             onDismissRequest = { noteToComplete = null },
             title = {
                 Text(
-                    text = "Complete Activity: ${targetNote.title}",
+                    text = stringResource(R.string.planner_complete_dialog_title, targetNote.title),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -1047,7 +1141,7 @@ fun JournalRemindersScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Great job! This activity will shift immediately to the 'Completed' tab.",
+                        text = stringResource(R.string.planner_complete_dialog_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1055,7 +1149,7 @@ fun JournalRemindersScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                     Text(
-                        text = "Record as Financial Transaction?",
+                        text = stringResource(R.string.planner_record_as_tx),
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface
@@ -1073,7 +1167,7 @@ fun JournalRemindersScreen(
                                 recordAsFinance = true
                                 transactionType = "EXPENSE"
                             },
-                            label = { Text("Expense (Red)", fontWeight = FontWeight.Bold) },
+                            label = { Text(stringResource(R.string.planner_opt_expense), fontWeight = FontWeight.Bold) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = financeColors.expenseContainer,
                                 selectedLabelColor = financeColors.expense
@@ -1085,7 +1179,7 @@ fun JournalRemindersScreen(
                                 recordAsFinance = true
                                 transactionType = "INCOME"
                             },
-                            label = { Text("Income (Blue)", fontWeight = FontWeight.Bold) },
+                            label = { Text(stringResource(R.string.planner_opt_income), fontWeight = FontWeight.Bold) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = financeColors.incomeContainer,
                                 selectedLabelColor = financeColors.income
@@ -1096,7 +1190,7 @@ fun JournalRemindersScreen(
                     FilterChip(
                         selected = !recordAsFinance,
                         onClick = { recordAsFinance = false },
-                        label = { Text("Just Complete (No Financial Entry)") },
+                        label = { Text(stringResource(R.string.planner_opt_just_complete)) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                             selectedLabelColor = MaterialTheme.colorScheme.onSurface
@@ -1107,13 +1201,17 @@ fun JournalRemindersScreen(
                         OutlinedTextField(
                             value = amountText,
                             onValueChange = { amountText = it },
-                            label = { Text("Amount") },
+                            label = { Text(stringResource(R.string.label_amount)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.fillMaxWidth()
                         )
 
                         if (accounts.isNotEmpty()) {
-                            Text("Associated Account:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                stringResource(R.string.planner_associated_account),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 accounts.forEach { acc ->
                                     Row(
@@ -1162,12 +1260,12 @@ fun JournalRemindersScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Confirm Complete", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.planner_confirm_complete), color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { noteToComplete = null }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -1183,7 +1281,7 @@ fun JournalRemindersScreen(
             onDismissRequest = { noteToDetail = null },
             title = {
                 Text(
-                    text = "Update Goal Progress",
+                    text = stringResource(R.string.planner_update_goal_progress),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -1191,19 +1289,23 @@ fun JournalRemindersScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Reminder: ${targetNote.title}",
+                        text = stringResource(R.string.planner_reminder_val, targetNote.title),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     if (linkedGoal != null) {
                         Text(
-                            text = "Linked Goal: ${linkedGoal.title}",
+                            text = stringResource(R.string.planner_linked_goal_val, linkedGoal.title),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Current Status: $currencySymbol${String.format(Locale.US, "%,.2f", linkedGoal.currentAmount)} / $currencySymbol${String.format(Locale.US, "%,.2f", linkedGoal.targetAmount)}",
+                            text = stringResource(
+                                R.string.planner_goal_status_val,
+                                "$currencySymbol${String.format(Locale.US, "%,.2f", linkedGoal.currentAmount)}",
+                                "$currencySymbol${String.format(Locale.US, "%,.2f", linkedGoal.targetAmount)}"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1211,13 +1313,13 @@ fun JournalRemindersScreen(
                         OutlinedTextField(
                             value = progressContributionText,
                             onValueChange = { progressContributionText = it },
-                            label = { Text("Contribute to Goal") },
+                            label = { Text(stringResource(R.string.planner_contribute_goal)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.fillMaxWidth()
                         )
                     } else {
                         Text(
-                            text = "This reminder is not yet linked to a specific goal.",
+                            text = stringResource(R.string.planner_not_linked_goal),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1239,13 +1341,13 @@ fun JournalRemindersScreen(
                             contentColor = PureWhite
                         )
                     ) {
-                        Text("Add Progress", color = PureWhite)
+                        Text(stringResource(R.string.planner_add_progress), color = PureWhite)
                     }
                 }
             },
             dismissButton = {
                 TextButton(onClick = { noteToDetail = null }) {
-                    Text("Close", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_close), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -1267,11 +1369,11 @@ fun JournalRemindersScreen(
             title = {
                 Text(
                     text = when (selectedTag) {
-                        "REMINDER" -> "Add Reminder"
-                        "NOTE" -> "Add Note"
-                        "NEXT_EXPENSE" -> "Add Next Expense Plan"
-                        "RULE" -> "Add Financial Rule"
-                        else -> "Add Journal Item"
+                        "REMINDER" -> stringResource(R.string.planner_add_reminder)
+                        "NOTE" -> stringResource(R.string.planner_add_note)
+                        "NEXT_EXPENSE" -> stringResource(R.string.planner_add_next_expense)
+                        "RULE" -> stringResource(R.string.planner_add_rule)
+                        else -> stringResource(R.string.planner_add_journal_item)
                     },
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -1285,7 +1387,11 @@ fun JournalRemindersScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     // Tag selector
-                    Text("Type / Classification", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        stringResource(R.string.planner_type_classification),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1298,7 +1404,13 @@ fun JournalRemindersScreen(
                                 onClick = { selectedTag = t },
                                 label = {
                                     Text(
-                                        if (t == "NEXT_EXPENSE") "Next Expense" else t.lowercase().replaceFirstChar { it.uppercase() },
+                                        when (t) {
+                                            "NEXT_EXPENSE" -> stringResource(R.string.planner_type_next_expense)
+                                            "REMINDER" -> stringResource(R.string.planner_type_reminder)
+                                            "NOTE" -> stringResource(R.string.planner_type_note)
+                                            "RULE" -> stringResource(R.string.planner_type_rule)
+                                            else -> t
+                                        },
                                         fontSize = 11.sp,
                                         fontWeight = if (selectedTag == t) FontWeight.Bold else FontWeight.Medium
                                     )
@@ -1316,14 +1428,14 @@ fun JournalRemindersScreen(
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
-                        label = { Text("Title (e.g. Electricity Bill, Investment Rule)") },
+                        label = { Text(stringResource(R.string.planner_title_hint)) },
                         modifier = Modifier.fillMaxWidth()
                     )
 
                     OutlinedTextField(
                         value = content,
                         onValueChange = { content = it },
-                        label = { Text("Notes / Description") },
+                        label = { Text(stringResource(R.string.planner_notes_desc_label)) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(80.dp)
@@ -1333,7 +1445,7 @@ fun JournalRemindersScreen(
                         OutlinedTextField(
                             value = amountStr,
                             onValueChange = { amountStr = it },
-                            label = { Text("Planned Amount ($baseCurrency)") },
+                            label = { Text(stringResource(R.string.next_exp_amount_label, baseCurrency)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1341,7 +1453,11 @@ fun JournalRemindersScreen(
 
                     if (selectedTag == "REMINDER") {
                         // Activity classification: Expense vs Income
-                        Text("Financial Category for Reminder:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            stringResource(R.string.planner_cat_for_reminder),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1349,7 +1465,7 @@ fun JournalRemindersScreen(
                             FilterChip(
                                 selected = activityType == "EXPENSE",
                                 onClick = { activityType = "EXPENSE" },
-                                label = { Text("Expense (Red)", fontWeight = FontWeight.Bold) },
+                                label = { Text(stringResource(R.string.planner_opt_expense), fontWeight = FontWeight.Bold) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = financeColors.expenseContainer,
                                     selectedLabelColor = financeColors.expense
@@ -1358,7 +1474,7 @@ fun JournalRemindersScreen(
                             FilterChip(
                                 selected = activityType == "INCOME",
                                 onClick = { activityType = "INCOME" },
-                                label = { Text("Income (Blue)", fontWeight = FontWeight.Bold) },
+                                label = { Text(stringResource(R.string.planner_opt_income), fontWeight = FontWeight.Bold) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = financeColors.incomeContainer,
                                     selectedLabelColor = financeColors.income
@@ -1369,13 +1485,17 @@ fun JournalRemindersScreen(
                         OutlinedTextField(
                             value = amountStr,
                             onValueChange = { amountStr = it },
-                            label = { Text("Estimated Amount (optional)") },
+                            label = { Text(stringResource(R.string.planner_est_amount_opt)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.fillMaxWidth()
                         )
 
                         // Deadline selection
-                        Text("Deadline Countdown (Circled Days):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            stringResource(R.string.planner_deadline_countdown),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1389,7 +1509,7 @@ fun JournalRemindersScreen(
                                         deadlineDays = days
                                         customDaysStr = days.toString()
                                     },
-                                    label = { Text("${days}d") },
+                                    label = { Text(stringResource(R.string.home_days_short, days)) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = DarkGreenContainer,
                                         selectedLabelColor = PureWhite
@@ -1404,14 +1524,18 @@ fun JournalRemindersScreen(
                                 customDaysStr = it
                                 it.toIntOrNull()?.let { d -> deadlineDays = d }
                             },
-                            label = { Text("Custom Deadline in Days") },
+                            label = { Text(stringResource(R.string.planner_custom_deadline_days)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth()
                         )
 
                         // Optional Goal linking
                         if (goals.isNotEmpty()) {
-                            Text("Link to Milestone / Goal (Optional):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                stringResource(R.string.planner_link_goal_opt),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 goals.forEach { g ->
                                     Row(
@@ -1473,12 +1597,12 @@ fun JournalRemindersScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Save Entry", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.qe_save_entry), color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showAddDialog = false }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -1565,8 +1689,15 @@ fun JournalRemindersScreen(
                         }
                     }
                     Spacer(modifier = Modifier.width(10.dp))
+                    val editTagLabel = when (editTag) {
+                        "REMINDER" -> stringResource(R.string.planner_type_reminder)
+                        "NOTE" -> stringResource(R.string.planner_type_note)
+                        "RULE" -> stringResource(R.string.planner_type_rule)
+                        "NEXT_EXPENSE" -> stringResource(R.string.planner_type_next_expense)
+                        else -> editTag
+                    }
                     Text(
-                        text = "Edit ${editTag.lowercase().replaceFirstChar { it.uppercase() }}",
+                        text = stringResource(R.string.planner_edit_item_title, editTagLabel),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -1581,7 +1712,11 @@ fun JournalRemindersScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // Type selector
-                    Text("Type / Classification:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        stringResource(R.string.planner_type_classification),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1595,9 +1730,9 @@ fun JournalRemindersScreen(
                                 label = {
                                     Text(
                                         text = when (t) {
-                                            "REMINDER" -> "Reminder"
-                                            "NOTE" -> "Note"
-                                            "RULE" -> "Rule"
+                                            "REMINDER" -> stringResource(R.string.planner_type_reminder)
+                                            "NOTE" -> stringResource(R.string.planner_type_note)
+                                            "RULE" -> stringResource(R.string.planner_type_rule)
                                             else -> t
                                         },
                                         fontWeight = if (editTag == t) FontWeight.Bold else FontWeight.Normal
@@ -1614,7 +1749,7 @@ fun JournalRemindersScreen(
                     OutlinedTextField(
                         value = editTitle,
                         onValueChange = { editTitle = it },
-                        label = { Text("Title *") },
+                        label = { Text(stringResource(R.string.planner_title_req)) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1624,7 +1759,7 @@ fun JournalRemindersScreen(
                     OutlinedTextField(
                         value = editContent,
                         onValueChange = { editContent = it },
-                        label = { Text("Content / Notes / Rule details") },
+                        label = { Text(stringResource(R.string.planner_content_details)) },
                         minLines = 3,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1673,23 +1808,32 @@ fun JournalRemindersScreen(
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
                                         Text(
-                                            text = if (isTargetPinned) "📌 Pinned to Planner" else "Pin to Planner Header",
+                                            text = if (isTargetPinned) {
+                                                stringResource(R.string.planner_pinned_header)
+                                            } else {
+                                                stringResource(R.string.planner_pin_header)
+                                            },
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = if (isTargetPinned) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = if (isTargetPinned)
-                                                "Displays as guiding quote below GFinance title"
-                                            else
-                                                "Tap to display this rule as your header principle",
+                                            text = if (isTargetPinned) {
+                                                stringResource(R.string.planner_pinned_desc)
+                                            } else {
+                                                stringResource(R.string.planner_pin_tap_desc)
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
                                 Text(
-                                    text = if (isTargetPinned) "Unpin Rule" else "Pin Rule",
+                                    text = if (isTargetPinned) {
+                                        stringResource(R.string.planner_unpin_rule)
+                                    } else {
+                                        stringResource(R.string.planner_pin_rule)
+                                    },
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     color = if (isTargetPinned) financeColors.expense else MaterialTheme.colorScheme.primary
@@ -1700,7 +1844,11 @@ fun JournalRemindersScreen(
 
                     if (editTag == "REMINDER") {
                         // Expense vs Income
-                        Text("Financial Category for Reminder:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            stringResource(R.string.planner_cat_for_reminder),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1708,7 +1856,7 @@ fun JournalRemindersScreen(
                             FilterChip(
                                 selected = editActivityType == "EXPENSE",
                                 onClick = { editActivityType = "EXPENSE" },
-                                label = { Text("Expense (Red)", fontWeight = FontWeight.Bold) },
+                                label = { Text(stringResource(R.string.planner_opt_expense), fontWeight = FontWeight.Bold) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = financeColors.expenseContainer,
                                     selectedLabelColor = financeColors.expense
@@ -1717,7 +1865,7 @@ fun JournalRemindersScreen(
                             FilterChip(
                                 selected = editActivityType == "INCOME",
                                 onClick = { editActivityType = "INCOME" },
-                                label = { Text("Income (Blue)", fontWeight = FontWeight.Bold) },
+                                label = { Text(stringResource(R.string.planner_opt_income), fontWeight = FontWeight.Bold) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = financeColors.incomeContainer,
                                     selectedLabelColor = financeColors.income
@@ -1728,7 +1876,7 @@ fun JournalRemindersScreen(
                         OutlinedTextField(
                             value = editAmountStr,
                             onValueChange = { editAmountStr = it },
-                            label = { Text("Estimated Amount (optional)") },
+                            label = { Text(stringResource(R.string.planner_est_amount_opt)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1736,7 +1884,11 @@ fun JournalRemindersScreen(
                         )
 
                         // Deadline selection
-                        Text("Deadline Countdown (Circled Days):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            stringResource(R.string.planner_deadline_countdown),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1751,7 +1903,7 @@ fun JournalRemindersScreen(
                                         editCustomDaysStr = days.toString()
                                         dueDateModified = true
                                     },
-                                    label = { Text("${days}d") },
+                                    label = { Text(stringResource(R.string.home_days_short, days)) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = DarkGreenContainer,
                                         selectedLabelColor = PureWhite
@@ -1769,14 +1921,18 @@ fun JournalRemindersScreen(
                                     dueDateModified = true
                                 }
                             },
-                            label = { Text("Custom Deadline in Days") },
+                            label = { Text(stringResource(R.string.planner_custom_deadline_days)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth()
                         )
 
                         // Optional Goal linking
                         if (goals.isNotEmpty()) {
-                            Text("Link to Milestone / Goal (Optional):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                stringResource(R.string.planner_link_goal_opt),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 goals.forEach { g ->
                                     Row(
@@ -1834,12 +1990,12 @@ fun JournalRemindersScreen(
                     ),
                     modifier = Modifier.testTag("save_edit_note_button")
                 ) {
-                    Text("Save Changes", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_save_changes), color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { noteToEdit = null }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -1849,20 +2005,20 @@ fun JournalRemindersScreen(
     if (ruleToConfirmPin != null) {
         val targetToPin = ruleToConfirmPin!!
         val currentPinned = notes.find { it.id == pinnedRuleId }
-        val currentTitle = currentPinned?.title ?: "another rule"
+        val currentTitle = currentPinned?.title ?: stringResource(R.string.planner_type_rule)
 
         AlertDialog(
             onDismissRequest = { ruleToConfirmPin = null },
             title = {
                 Text(
-                    text = "Replace pinned rule?",
+                    text = stringResource(R.string.planner_replace_pin_title),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             },
             text = {
                 Text(
-                    text = "The currently pinned rule (“$currentTitle”) will be replaced with “${targetToPin.title}” on the Planner header.",
+                    text = stringResource(R.string.planner_replace_pin_body, currentTitle, targetToPin.title),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -1878,12 +2034,12 @@ fun JournalRemindersScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Pin This Rule", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.planner_pin_this_rule), color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { ruleToConfirmPin = null }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )

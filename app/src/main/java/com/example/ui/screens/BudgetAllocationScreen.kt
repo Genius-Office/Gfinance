@@ -1,9 +1,5 @@
 package com.example.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Intent
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -13,7 +9,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,6 +34,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -47,13 +44,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import com.example.R
 import com.example.data.local.BudgetEntity
-import com.example.domain.AllocationSegment
 import com.example.domain.AllocationStrategyFramework
 import com.example.domain.AppMode
 import com.example.domain.BudgetEvaluator
 import com.example.domain.CategoryRegistry
 import com.example.domain.CurrencyService
+import com.example.domain.LanguageService
 import com.example.domain.OverallBudgetHealth
 import com.example.ui.FinanceViewModel
 import com.example.ui.components.GracedFooter
@@ -78,6 +76,7 @@ fun BudgetAllocationScreen(
     val transactions by viewModel.transactions.collectAsState()
     val budgets by viewModel.budgets.collectAsState()
     val baseCurrency by viewModel.baseCurrency.collectAsState()
+    val currentLanguage by viewModel.currentLanguage.collectAsState()
     val allocationPlan by viewModel.allocationPlan.collectAsState()
     val frameworks by viewModel.frameworks.collectAsState()
     val allocationGroupsWithSubdivisions by viewModel.allocationGroupsWithSubdivisions.collectAsState()
@@ -111,7 +110,6 @@ fun BudgetAllocationScreen(
     var showFrameworkInfoTooltip by remember { mutableStateOf(false) }
 
     // Evaluator visual analytics states (driven by shared viewModel.analyticsPeriodState)
-    val evaluationPeriod = analyticsPeriod.kind.label
     var periodDropdownExpanded by remember { mutableStateOf(false) }
 
     val customStartDateMillis = analyticsPeriod.customStartMillis
@@ -196,8 +194,22 @@ fun BudgetAllocationScreen(
     }
     val currencySymbol = CurrencyService.getSymbol(baseCurrency)
 
-    val periodDisplayString = remember(analyticsPeriod) {
-        analyticsPeriod.compactLabel()
+    val periodDisplayString = remember(analyticsPeriod, currentLanguage) {
+        val (start, end) = analyticsPeriod.resolveBounds()
+        when (analyticsPeriod.kind) {
+            com.example.domain.AnalyticsPeriodKind.DAY ->
+                LanguageService.formatLocalizedDate(start, "d MMM yyyy", currentLanguage)
+            com.example.domain.AnalyticsPeriodKind.WEEK ->
+                "${LanguageService.formatLocalizedDate(start, "d MMM yyyy", currentLanguage)} – ${LanguageService.formatLocalizedDate(end, "d MMM yyyy", currentLanguage)}"
+            com.example.domain.AnalyticsPeriodKind.MONTH ->
+                LanguageService.formatLocalizedDate(start, "MMMM yyyy", currentLanguage)
+            com.example.domain.AnalyticsPeriodKind.LAST_3_MONTHS ->
+                "${LanguageService.formatLocalizedDate(start, "d MMM yyyy", currentLanguage)} – ${LanguageService.formatLocalizedDate(end, "d MMM yyyy", currentLanguage)}"
+            com.example.domain.AnalyticsPeriodKind.YEAR ->
+                LanguageService.formatLocalizedDate(start, "yyyy", currentLanguage)
+            com.example.domain.AnalyticsPeriodKind.CUSTOM ->
+                "${LanguageService.formatLocalizedDate(start, "d MMM yyyy", currentLanguage)} – ${LanguageService.formatLocalizedDate(end, "d MMM yyyy", currentLanguage)}"
+        }
     }
 
     val evaluatedTransactions = remember(transactions, analyticsPeriod) {
@@ -234,6 +246,11 @@ fun BudgetAllocationScreen(
         }
     }
 
+    val incomeSliceLabel = stringResource(R.string.type_income)
+    val expensesSliceLabel = stringResource(R.string.type_expenses)
+    val otherExpenseLabel = stringResource(R.string.home_other_expense)
+    val otherRevenueLabel = stringResource(R.string.home_other_revenue)
+
     // Pie chart slices evaluated strictly from entries made
     val evaluationSlices = remember(
         evaluatedTransactions,
@@ -242,7 +259,11 @@ fun BudgetAllocationScreen(
         accumulatedExpenses,
         effectiveEvaluationIncome,
         allocationPlan,
-        baseCurrency
+        baseCurrency,
+        incomeSliceLabel,
+        expensesSliceLabel,
+        otherExpenseLabel,
+        otherRevenueLabel
     ) {
         when (evaluationChartMode) {
             "Income vs Expenses" -> {
@@ -253,7 +274,7 @@ fun BudgetAllocationScreen(
                 if (accumulatedIncome > 0) {
                     slices.add(
                         CategorySlice(
-                            category = "Income",
+                            category = incomeSliceLabel,
                             amount = accumulatedIncome,
                             percentage = ((accumulatedIncome / effTotal) * 100).toFloat(),
                             color = Color(0xFF10B981)
@@ -263,7 +284,7 @@ fun BudgetAllocationScreen(
                 if (accumulatedExpenses > 0) {
                     slices.add(
                         CategorySlice(
-                            category = "Expenses",
+                            category = expensesSliceLabel,
                             amount = accumulatedExpenses,
                             percentage = ((accumulatedExpenses / effTotal) * 100).toFloat(),
                             color = Color(0xFFEF5350)
@@ -279,7 +300,7 @@ fun BudgetAllocationScreen(
                             (!it.type.equals("INCOME", ignoreCase = true) && !it.type.equals("TRANSFER", ignoreCase = true))
                 }
                 val effTotal = if (accumulatedExpenses > 0) accumulatedExpenses else 1.0
-                expenseTxs.groupBy { it.category.ifBlank { "Other" } }
+                expenseTxs.groupBy { it.category.ifBlank { otherExpenseLabel } }
                     .mapValues { entry ->
                         entry.value.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
                     }
@@ -298,7 +319,7 @@ fun BudgetAllocationScreen(
             "Income Types" -> {
                 val incomeTxs = evaluatedTransactions.filter { it.type.equals("INCOME", ignoreCase = true) }
                 val effTotal = if (accumulatedIncome > 0) accumulatedIncome else 1.0
-                incomeTxs.groupBy { it.category.ifBlank { "Other Revenue" } }
+                incomeTxs.groupBy { it.category.ifBlank { otherRevenueLabel } }
                     .mapValues { entry ->
                         entry.value.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
                     }
@@ -335,13 +356,13 @@ fun BudgetAllocationScreen(
         }
     }
 
-    val expenseCategorySlices = remember(evaluatedTransactions, accumulatedExpenses, baseCurrency) {
+    val expenseCategorySlices = remember(evaluatedTransactions, accumulatedExpenses, baseCurrency, otherExpenseLabel) {
         val expenseTxs = evaluatedTransactions.filter {
             it.type.equals("EXPENSE", ignoreCase = true) ||
                     (!it.type.equals("INCOME", ignoreCase = true) && !it.type.equals("TRANSFER", ignoreCase = true))
         }
         val effTotal = if (accumulatedExpenses > 0) accumulatedExpenses else 1.0
-        expenseTxs.groupBy { it.category.ifBlank { "Other" } }
+        expenseTxs.groupBy { it.category.ifBlank { otherExpenseLabel } }
             .mapValues { entry ->
                 entry.value.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
             }
@@ -357,10 +378,10 @@ fun BudgetAllocationScreen(
             }
     }
 
-    val incomeCategorySlices = remember(evaluatedTransactions, accumulatedIncome, baseCurrency) {
+    val incomeCategorySlices = remember(evaluatedTransactions, accumulatedIncome, baseCurrency, otherRevenueLabel) {
         val incomeTxs = evaluatedTransactions.filter { it.type.equals("INCOME", ignoreCase = true) }
         val effTotal = if (accumulatedIncome > 0) accumulatedIncome else 1.0
-        incomeTxs.groupBy { it.category.ifBlank { "Other Revenue" } }
+        incomeTxs.groupBy { it.category.ifBlank { otherRevenueLabel } }
             .mapValues { entry ->
                 entry.value.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
             }
@@ -463,7 +484,7 @@ fun BudgetAllocationScreen(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Income",
+                        text = stringResource(R.string.budget_tab_allocation),
                         color = if (pagerState.currentPage == 0) Color.White else Color(0xFF94A3B8),
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp,
@@ -500,7 +521,7 @@ fun BudgetAllocationScreen(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Evaluator",
+                        text = stringResource(R.string.budget_tab_evaluator),
                         color = if (pagerState.currentPage == 1) Color.White else Color(0xFF94A3B8),
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp,
@@ -537,7 +558,7 @@ fun BudgetAllocationScreen(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Limits",
+                        text = stringResource(R.string.budget_tab_limits),
                         color = if (pagerState.currentPage == 2) Color.White else Color(0xFF94A3B8),
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp,
@@ -606,14 +627,14 @@ fun BudgetAllocationScreen(
                         if (appMode != AppMode.PRO) {
                             item {
                                 Text(
-                                    text = "Visual Financial Evaluator",
+                                    text = stringResource(R.string.budget_visual_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Visual evaluations calculated dynamically from your income & expense entries over the selected timeframe. Everything in the chart reflects your real calculations.",
+                                    text = stringResource(R.string.pie_touch_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFCBD5E1)
                                 )
@@ -650,7 +671,7 @@ fun BudgetAllocationScreen(
                                     ) {
                                         Icon(
                                             Icons.Default.ChevronLeft,
-                                            contentDescription = "Previous Period",
+                                            contentDescription = stringResource(R.string.acc_detail_prev_period),
                                             tint = Color.White,
                                             modifier = Modifier.size(20.dp)
                                         )
@@ -688,7 +709,7 @@ fun BudgetAllocationScreen(
                                                 Spacer(modifier = Modifier.width(3.dp))
                                                 Icon(
                                                     Icons.Default.ArrowDropDown,
-                                                    contentDescription = "Period Options Dropdown",
+                                                    contentDescription = stringResource(R.string.budget_period_options_cd),
                                                     tint = MintAccent,
                                                     modifier = Modifier.size(17.dp)
                                                 )
@@ -701,10 +722,18 @@ fun BudgetAllocationScreen(
                                         ) {
                                             com.example.domain.AnalyticsPeriodKind.entries.forEach { kind ->
                                                 val isSelected = analyticsPeriod.kind == kind
+                                                val kindLabel = when (kind) {
+                                                    com.example.domain.AnalyticsPeriodKind.DAY -> stringResource(R.string.label_daily)
+                                                    com.example.domain.AnalyticsPeriodKind.WEEK -> stringResource(R.string.label_weekly)
+                                                    com.example.domain.AnalyticsPeriodKind.MONTH -> stringResource(R.string.label_month)
+                                                    com.example.domain.AnalyticsPeriodKind.LAST_3_MONTHS -> stringResource(R.string.deadline_preset_3m)
+                                                    com.example.domain.AnalyticsPeriodKind.YEAR -> stringResource(R.string.label_year)
+                                                    com.example.domain.AnalyticsPeriodKind.CUSTOM -> stringResource(R.string.budget_custom_date_range)
+                                                }
                                                 DropdownMenuItem(
                                                     text = {
                                                         Text(
-                                                            text = if (kind == com.example.domain.AnalyticsPeriodKind.CUSTOM) "Custom Date Range..." else kind.label,
+                                                            text = kindLabel,
                                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                                             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                                         )
@@ -746,7 +775,7 @@ fun BudgetAllocationScreen(
                                     ) {
                                         Icon(
                                             Icons.Default.ChevronRight,
-                                            contentDescription = "Next Period",
+                                            contentDescription = stringResource(R.string.acc_detail_next_period),
                                             tint = Color.White,
                                             modifier = Modifier.size(20.dp)
                                         )
@@ -759,7 +788,7 @@ fun BudgetAllocationScreen(
                                         shape = RoundedCornerShape(6.dp)
                                     ) {
                                         Text(
-                                            text = "${evaluatedTransactions.size} Entries",
+                                            text = pluralStringResource(R.plurals.count_entries, evaluatedTransactions.size, evaluatedTransactions.size),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = MintAccent,
@@ -770,11 +799,10 @@ fun BudgetAllocationScreen(
                             }
 
                             // Custom date range interactive selector (When Custom is selected)
-                            if (evaluationPeriod == "Custom") {
+                            if (analyticsPeriod.kind == com.example.domain.AnalyticsPeriodKind.CUSTOM) {
                                 Spacer(modifier = Modifier.height(10.dp))
-                                val dateFormat = remember { SimpleDateFormat("d MMM yyyy", Locale.US) }
-                                val startStr = dateFormat.format(Date(customStartDateMillis))
-                                val endStr = dateFormat.format(Date(customEndDateMillis))
+                                val startStr = LanguageService.formatLocalizedDate(customStartDateMillis, "d MMM yyyy", currentLanguage)
+                                val endStr = LanguageService.formatLocalizedDate(customEndDateMillis, "d MMM yyyy", currentLanguage)
 
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
@@ -791,7 +819,7 @@ fun BudgetAllocationScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = "CUSTOM EVALUATION RANGE",
+                                                text = stringResource(R.string.budget_custom_eval_range),
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MintAccent,
@@ -804,7 +832,7 @@ fun BudgetAllocationScreen(
                                             ) {
                                                 Icon(Icons.Default.EditCalendar, contentDescription = null, tint = MintAccent, modifier = Modifier.size(14.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Pick Range", color = MintAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                Text(stringResource(R.string.budget_pick_range), color = MintAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
 
@@ -852,7 +880,7 @@ fun BudgetAllocationScreen(
                                                 ) {
                                                     Icon(Icons.Default.CalendarToday, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(14.dp))
                                                     Column {
-                                                        Text("FIRST DATE", fontSize = 8.5.sp, color = Color(0xFF94A3B8), fontWeight = FontWeight.Bold)
+                                                        Text(stringResource(R.string.budget_first_date), fontSize = 8.5.sp, color = Color(0xFF94A3B8), fontWeight = FontWeight.Bold)
                                                         Text(startStr, fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
                                                     }
                                                 }
@@ -897,7 +925,7 @@ fun BudgetAllocationScreen(
                                                 ) {
                                                     Icon(Icons.Default.Event, contentDescription = null, tint = ForestGreenPrimary, modifier = Modifier.size(14.dp))
                                                     Column {
-                                                        Text("END DATE", fontSize = 8.5.sp, color = Color(0xFF94A3B8), fontWeight = FontWeight.Bold)
+                                                        Text(stringResource(R.string.budget_end_date), fontSize = 8.5.sp, color = Color(0xFF94A3B8), fontWeight = FontWeight.Bold)
                                                         Text(endStr, fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
                                                     }
                                                 }
@@ -928,7 +956,7 @@ fun BudgetAllocationScreen(
                         ) {
                             Column(horizontalAlignment = Alignment.Start) {
                                 if (appMode != AppMode.PRO) {
-                                    Text("Evaluated Income", style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8), fontSize = 10.5.sp)
+                                    Text(stringResource(R.string.budget_evaluated_income), style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8), fontSize = 10.5.sp)
                                     Spacer(modifier = Modifier.height(2.dp))
                                 }
                                 Text(
@@ -941,7 +969,7 @@ fun BudgetAllocationScreen(
 
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 if (appMode != AppMode.PRO) {
-                                    Text("Net Retained", style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8), fontSize = 10.5.sp)
+                                    Text(stringResource(R.string.budget_net_retained), style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8), fontSize = 10.5.sp)
                                     Spacer(modifier = Modifier.height(2.dp))
                                 }
                                 Text(
@@ -954,7 +982,7 @@ fun BudgetAllocationScreen(
 
                             Column(horizontalAlignment = Alignment.End) {
                                 if (appMode != AppMode.PRO) {
-                                    Text("Evaluated Expenses", style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8), fontSize = 10.5.sp)
+                                    Text(stringResource(R.string.budget_evaluated_expenses), style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8), fontSize = 10.5.sp)
                                     Spacer(modifier = Modifier.height(2.dp))
                                 }
                                 Text(
@@ -986,15 +1014,19 @@ fun BudgetAllocationScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                         Text(
-                                            text = "Visual Pie Chart Evaluation",
+                                            text = stringResource(R.string.budget_visual_pie_title),
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "Evaluated strictly from filled records ($evaluationPeriod)",
+                                            text = stringResource(
+                                                R.string.records_entries_subtitle,
+                                                pluralStringResource(R.plurals.count_entries, evaluatedTransactions.size, evaluatedTransactions.size),
+                                                periodDisplayString
+                                            ),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = Color(0xFF94A3B8),
                                             maxLines = 1,
@@ -1006,7 +1038,7 @@ fun BudgetAllocationScreen(
                                         shape = RoundedCornerShape(6.dp)
                                     ) {
                                         Text(
-                                            text = "${String.format(Locale.US, "%.0f", retentionRate)}% Retained",
+                                            text = stringResource(R.string.budget_retained_pct, String.format(Locale.US, "%.0f", retentionRate)),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = if (retentionRate >= 0) MintAccent else Color(0xFFEF5350),
@@ -1030,10 +1062,10 @@ fun BudgetAllocationScreen(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 listOf(
-                                    "Income vs Expenses" to "Inc vs Exp",
-                                    "Expense Types" to "Expenses",
-                                    "Income Types" to "Income",
-                                    "Framework Allocation" to "Framework"
+                                    "Income vs Expenses" to stringResource(R.string.budget_chip_inc_vs_exp),
+                                    "Expense Types" to stringResource(R.string.type_expenses),
+                                    "Income Types" to stringResource(R.string.type_income),
+                                    "Framework Allocation" to stringResource(R.string.budget_chip_framework)
                                 ).forEach { (modeKey, modeLabel) ->
                                     val isSelected = evaluationChartMode == modeKey
                                     Surface(
@@ -1054,8 +1086,7 @@ fun BudgetAllocationScreen(
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                             color = if (isSelected) Color.White else Color(0xFF94A3B8),
                                             textAlign = TextAlign.Center,
-                                            maxLines = 1,
-                                            softWrap = false,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp)
                                         )
@@ -1085,7 +1116,7 @@ fun BudgetAllocationScreen(
                                         )
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Text(
-                                            text = "No entry calculations available for $evaluationPeriod",
+                                            text = stringResource(R.string.budget_no_calc_period, periodDisplayString),
                                             color = Color.LightGray,
                                             fontSize = 12.sp
                                         )
@@ -1113,9 +1144,9 @@ fun BudgetAllocationScreen(
                                                 .clickable {
                                                     if (evaluationChartMode == "Framework Allocation") {
                                                         switchPage(0)
-                                                    } else if (activeSlice.category == "Income") {
+                                                    } else if (activeSlice.category == incomeSliceLabel) {
                                                         evaluationChartMode = "Income Types"
-                                                    } else if (activeSlice.category == "Expenses") {
+                                                    } else if (activeSlice.category == expensesSliceLabel) {
                                                         evaluationChartMode = "Expense Types"
                                                     } else {
                                                         selectedCategoryForDetail = activeSlice.category
@@ -1145,7 +1176,7 @@ fun BudgetAllocationScreen(
                                                 )
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Text(
-                                                        text = "${String.format(Locale.US, "%.1f", activeSlice.percentage)}% • Tap for details",
+                                                        text = stringResource(R.string.budget_tap_for_details, String.format(Locale.US, "%.1f", activeSlice.percentage)),
                                                         color = Color(0xFFCBD5E1),
                                                         fontSize = 10.5.sp
                                                     )
@@ -1180,9 +1211,9 @@ fun BudgetAllocationScreen(
                                                     selectedSliceCategory = slice.category
                                                     if (evaluationChartMode == "Framework Allocation") {
                                                         switchPage(0)
-                                                    } else if (slice.category == "Income") {
+                                                    } else if (slice.category == incomeSliceLabel) {
                                                         evaluationChartMode = "Income Types"
-                                                    } else if (slice.category == "Expenses") {
+                                                    } else if (slice.category == expensesSliceLabel) {
                                                         evaluationChartMode = "Expense Types"
                                                     } else {
                                                         selectedCategoryForDetail = slice.category
@@ -1233,7 +1264,7 @@ fun BudgetAllocationScreen(
                                                     Spacer(modifier = Modifier.width(8.dp))
                                                     Icon(
                                                         Icons.Default.ChevronRight,
-                                                        contentDescription = "Inspect ${slice.category}",
+                                                        contentDescription = stringResource(R.string.budget_inspect_cd, slice.category),
                                                         tint = slice.color,
                                                         modifier = Modifier.size(18.dp)
                                                     )
@@ -1249,7 +1280,7 @@ fun BudgetAllocationScreen(
                                 if (expenseCategorySlices.isNotEmpty()) {
                                     Spacer(modifier = Modifier.height(14.dp))
                                     Text(
-                                        text = "Expense Categories",
+                                        text = stringResource(R.string.budget_expense_categories),
                                         color = Color(0xFF94A3B8),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
@@ -1312,7 +1343,7 @@ fun BudgetAllocationScreen(
                                                         Spacer(modifier = Modifier.width(8.dp))
                                                         Icon(
                                                             Icons.Default.ChevronRight,
-                                                            contentDescription = "Inspect ${slice.category}",
+                                                            contentDescription = stringResource(R.string.budget_inspect_cd, slice.category),
                                                             tint = slice.color,
                                                             modifier = Modifier.size(18.dp)
                                                         )
@@ -1326,7 +1357,7 @@ fun BudgetAllocationScreen(
                                 if (incomeCategorySlices.isNotEmpty()) {
                                     Spacer(modifier = Modifier.height(14.dp))
                                     Text(
-                                        text = "Income Categories",
+                                        text = stringResource(R.string.budget_income_categories),
                                         color = Color(0xFF94A3B8),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
@@ -1389,7 +1420,7 @@ fun BudgetAllocationScreen(
                                                         Spacer(modifier = Modifier.width(8.dp))
                                                         Icon(
                                                             Icons.Default.ChevronRight,
-                                                            contentDescription = "Inspect ${slice.category}",
+                                                            contentDescription = stringResource(R.string.budget_inspect_cd, slice.category),
                                                             tint = slice.color,
                                                             modifier = Modifier.size(18.dp)
                                                         )
@@ -1427,14 +1458,14 @@ fun BudgetAllocationScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Monthly Budget Limits",
+                                text = stringResource(R.string.budget_monthly_limits_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Track category limits and proactive threshold alerts",
+                                text = stringResource(R.string.budget_monthly_limits_sub),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFFCBD5E1)
                             )
@@ -1452,7 +1483,7 @@ fun BudgetAllocationScreen(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Set Budget")
+                            Text(stringResource(R.string.budget_set_budget))
                         }
                     }
                 }
@@ -1491,14 +1522,14 @@ fun BudgetAllocationScreen(
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    text = "No Monthly Budget Limits Yet",
+                                    text = stringResource(R.string.budget_no_limits_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = PureWhite
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Tap 'Set Budget' above to add spending caps and proactive alerts for your expense categories.",
+                                    text = stringResource(R.string.budget_no_limits_sub),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = SlateGrey400,
                                     textAlign = TextAlign.Center
@@ -1578,7 +1609,9 @@ fun BudgetAllocationScreen(
                                     shape = RoundedCornerShape(5.dp)
                                 ) {
                                     Text(
-                                        text = if (isExceeded) "EXCEEDED $pct%" else if (isWarning) "ALERT ($pct%)" else "$pct% OK",
+                                        text = if (isExceeded) stringResource(R.string.budget_exceeded_badge, pct)
+                                        else if (isWarning) stringResource(R.string.budget_alert_badge, pct)
+                                        else stringResource(R.string.budget_ok_badge, pct),
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (isExceeded) ExpenseRed else if (isWarning) WarningAmber else MintAccent,
@@ -1598,7 +1631,7 @@ fun BudgetAllocationScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Allocated", fontSize = 10.sp, color = Color(0xFF94A3B8), fontWeight = FontWeight.Medium)
+                                    Text(stringResource(R.string.budget_allocated), fontSize = 10.sp, color = Color(0xFF94A3B8), fontWeight = FontWeight.Medium)
                                     Spacer(modifier = Modifier.height(1.dp))
                                     Text(
                                         text = "$fmtPrefix${CurrencyService.formatDisplayAmount(budget.monthlyLimit, baseCurrency, withSuffixSlashEquals = isTsh)}",
@@ -1611,7 +1644,7 @@ fun BudgetAllocationScreen(
                                     )
                                 }
                                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("Spent", fontSize = 10.sp, color = Color(0xFF94A3B8), fontWeight = FontWeight.Medium)
+                                    Text(stringResource(R.string.budget_spent), fontSize = 10.sp, color = Color(0xFF94A3B8), fontWeight = FontWeight.Medium)
                                     Spacer(modifier = Modifier.height(1.dp))
                                     Text(
                                         text = "$fmtPrefix${CurrencyService.formatDisplayAmount(spent, baseCurrency, withSuffixSlashEquals = isTsh)}",
@@ -1624,7 +1657,7 @@ fun BudgetAllocationScreen(
                                     )
                                 }
                                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                                    Text("Remaining", fontSize = 10.sp, color = Color(0xFF94A3B8), fontWeight = FontWeight.Medium)
+                                    Text(stringResource(R.string.budget_remaining), fontSize = 10.sp, color = Color(0xFF94A3B8), fontWeight = FontWeight.Medium)
                                     Spacer(modifier = Modifier.height(1.dp))
                                     val remSign = if (remaining < 0) "-" else ""
                                     val remStr = "$remSign$fmtPrefix${CurrencyService.formatDisplayAmount(Math.abs(remaining), baseCurrency, withSuffixSlashEquals = isTsh)}"
@@ -1671,10 +1704,12 @@ fun BudgetAllocationScreen(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "View Trend & History Bar Chart",
+                                        text = stringResource(R.string.budget_view_trend_cd),
                                         fontSize = 11.sp,
                                         color = MintAccent,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
 
@@ -1684,7 +1719,7 @@ fun BudgetAllocationScreen(
                                 ) {
                                     Icon(
                                         Icons.Default.DeleteOutline,
-                                        contentDescription = "Delete",
+                                        contentDescription = stringResource(R.string.action_delete),
                                         tint = Color(0xFF94A3B8),
                                         modifier = Modifier.size(15.dp)
                                     )
@@ -1697,7 +1732,6 @@ fun BudgetAllocationScreen(
                 // Sample Monthly Budgets (TZS 800,000 Starter Plan — isolated, convertible via "Use this")
                 item(key = "starter_sample_budgets") {
                     val starterSampleState by viewModel.starterSampleState.collectAsState()
-                    val currentLanguage by viewModel.currentLanguage.collectAsState()
                     if (starterSampleState.visibleBudgets().isNotEmpty()) {
                         com.example.ui.components.SampleBudgetsSection(
                             sampleState = starterSampleState,
@@ -1729,7 +1763,7 @@ fun BudgetAllocationScreen(
         }
 
         var selectedCat by remember { mutableStateOf(allExpenseCategories.firstOrNull() ?: "Food & Beverages") }
-        var selectedSub by remember { mutableStateOf("All Subcategories") }
+        var selectedSub by remember { mutableStateOf("") } // "" represents All Sub-categories
         var limitStr by remember { mutableStateOf("500") }
         var thresholdInt by remember { mutableIntStateOf(80) }
 
@@ -1737,8 +1771,9 @@ fun BudgetAllocationScreen(
             val customCat = customCategories.firstOrNull { it.name.equals(selectedCat, ignoreCase = true) }
             val subsFromRegistry = CategoryRegistry.getOrderedSubcategories(selectedCat, context)
             val subsFromCustom = customCat?.subcategoriesCsv?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
-            listOf("All Subcategories") + (subsFromRegistry + subsFromCustom).filter { it != "General" }.distinct()
+            listOf("") + (subsFromRegistry + subsFromCustom).filter { it != "General" }.distinct()
         }
+        val allSubcategoriesLabel = stringResource(R.string.budget_all_subcategories)
 
         AlertDialog(
             onDismissRequest = { showAddBudgetDialog = false },
@@ -1746,7 +1781,7 @@ fun BudgetAllocationScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = ForestGreenPrimary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Set Category/Subcategory Budget", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(stringResource(R.string.budget_set_dialog_title), fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 }
             },
             text = {
@@ -1757,7 +1792,7 @@ fun BudgetAllocationScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("1. Select Expense Category:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Text("1. ${stringResource(R.string.budget_expense_categories)}:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     ScrollableTabRow(
                         selectedTabIndex = allExpenseCategories.indexOf(selectedCat).coerceAtLeast(0),
                         edgePadding = 0.dp
@@ -1767,7 +1802,7 @@ fun BudgetAllocationScreen(
                                 selected = selectedCat == c,
                                 onClick = {
                                     selectedCat = c
-                                    selectedSub = "All Subcategories"
+                                    selectedSub = ""
                                 },
                                 text = {
                                     Text(
@@ -1783,7 +1818,7 @@ fun BudgetAllocationScreen(
                         }
                     }
 
-                    Text("2. Subcategory Scope (Optional):", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.budget_sub_scope_label), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     ScrollableTabRow(
                         selectedTabIndex = availableSubs.indexOf(selectedSub).coerceAtLeast(0),
                         edgePadding = 0.dp
@@ -1794,7 +1829,7 @@ fun BudgetAllocationScreen(
                                 onClick = { selectedSub = s },
                                 text = {
                                     Text(
-                                        s,
+                                        if (s.isEmpty()) allSubcategoriesLabel else s,
                                         fontSize = 11.sp,
                                         fontWeight = if (selectedSub == s) FontWeight.Bold else FontWeight.Normal,
                                         maxLines = 1,
@@ -1815,13 +1850,13 @@ fun BudgetAllocationScreen(
                                 filtered.substring(0, dotIdx + 1) + filtered.substring(dotIdx + 1).replace(".", "")
                             } else filtered
                         },
-                        label = { Text("Monthly Budget Limit ($baseCurrency)") },
+                        label = { Text(stringResource(R.string.budget_monthly_limit_input, baseCurrency)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Text("Alert Warning Threshold: $thresholdInt%", style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.budget_alert_threshold_val, thresholdInt), style = MaterialTheme.typography.labelSmall)
                     Slider(
                         value = thresholdInt.toFloat(),
                         onValueChange = { thresholdInt = it.toInt() },
@@ -1835,8 +1870,7 @@ fun BudgetAllocationScreen(
                     onClick = {
                         val limit = limitStr.toDoubleOrNull() ?: 0.0
                         if (limit > 0) {
-                            val subVal = if (selectedSub == "All Subcategories") "" else selectedSub
-                            viewModel.addOrUpdateBudget(selectedCat, limit, thresholdInt, subVal)
+                            viewModel.addOrUpdateBudget(selectedCat, limit, thresholdInt, selectedSub)
                             showAddBudgetDialog = false
                         }
                     },
@@ -1845,11 +1879,11 @@ fun BudgetAllocationScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Save Budget")
+                    Text(stringResource(R.string.budget_save_btn))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddBudgetDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showAddBudgetDialog = false }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
@@ -1873,12 +1907,13 @@ fun BudgetAllocationScreen(
     // Budget Limit Delete Confirmation Dialog
     if (budgetToDelete != null) {
         val target = budgetToDelete!!
+        val targetName = "${target.category}${if (target.subcategory.isNotBlank()) " • ${target.subcategory}" else ""}"
         AlertDialog(
             onDismissRequest = { budgetToDelete = null },
-            title = { Text("Delete Budget Limit?", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.budget_delete_title), fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    text = "Are you sure you want to delete the monthly budget cap for '${target.category}${if (target.subcategory.isNotBlank()) " • ${target.subcategory}" else ""}'?",
+                    text = stringResource(R.string.budget_delete_body, targetName),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
@@ -1893,11 +1928,11 @@ fun BudgetAllocationScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Delete")
+                    Text(stringResource(R.string.action_delete))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { budgetToDelete = null }) { Text("Cancel") }
+                TextButton(onClick = { budgetToDelete = null }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
@@ -1907,8 +1942,8 @@ fun BudgetAllocationScreen(
         val fw = frameworkToDelete!!
         AlertDialog(
             onDismissRequest = { frameworkToDelete = null },
-            title = { Text("Delete Custom Framework?", fontWeight = FontWeight.Bold) },
-            text = { Text("Are you sure you want to remove '${fw.name}' (${fw.formulaString})? This action cannot be undone.") },
+            title = { Text(stringResource(R.string.budget_delete_fw_title), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.budget_delete_fw_body, fw.name, fw.formulaString)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -1920,11 +1955,11 @@ fun BudgetAllocationScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Delete")
+                    Text(stringResource(R.string.action_delete))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { frameworkToDelete = null }) { Text("Cancel") }
+                TextButton(onClick = { frameworkToDelete = null }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
@@ -1933,8 +1968,8 @@ fun BudgetAllocationScreen(
     if (showResetConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showResetConfirmDialog = false },
-            title = { Text("Reset to Default Frameworks?", fontWeight = FontWeight.Bold) },
-            text = { Text("This will restore the standard presets: 50/30/20 Rule, 50/20/20/10 Four-Pillar Plan, 70/20/10 Wealth Builder, and 60/20/20 Balanced.") },
+            title = { Text(stringResource(R.string.budget_reset_fw_title), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.budget_reset_fw_body)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -1946,11 +1981,11 @@ fun BudgetAllocationScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Reset Defaults")
+                    Text(stringResource(R.string.budget_reset_defaults_btn))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showResetConfirmDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showResetConfirmDialog = false }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
@@ -1963,39 +1998,15 @@ fun BudgetAllocationScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Allocation Strategy Guide", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.budget_strategy_guide_title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Frameworks provide structured formulas to automatically partition incoming revenue into distinct financial buckets before spending begins.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    HorizontalDivider()
-                    Text(
-                        text = "• 50/30/20 Rule: 50% Essential Needs, 30% Lifestyle Wants, 20% Savings & Debt payoff.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "• 50/20/20/10 Four-Pillar: Adds dedicated 10% Tithe/Giving alongside 20% Savings & 20% Discretionary.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "• 70/20/10 Aggressive Growth: 70% Living Expenses, 20% Investments & Savings, 10% Giving.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Tip: You can customize any ratio (e.g. 50/25/25) or add custom pillars by tapping the + or Edit icons.",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.budget_strategy_guide_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             },
             confirmButton = {
                 Button(
@@ -2005,7 +2016,7 @@ fun BudgetAllocationScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Got It")
+                    Text(stringResource(R.string.budget_got_it))
                 }
             }
         )
@@ -2013,7 +2024,6 @@ fun BudgetAllocationScreen(
 
     // Custom Date Range Picker Dialog
     if (showCustomDateDialog) {
-        val dateFormat = remember { SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US) }
         var tempStartMillis by remember { mutableLongStateOf(customStartDateMillis) }
         var tempEndMillis by remember { mutableLongStateOf(customEndDateMillis) }
 
@@ -2025,13 +2035,13 @@ fun BudgetAllocationScreen(
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.DateRange, contentDescription = null, tint = MintAccent)
-                    Text("Select Evaluation Date Range", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(stringResource(R.string.records_custom_range_title), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(
-                        text = "Choose the first date to start evaluating entries up to the end date.",
+                        text = stringResource(R.string.budget_pick_range_desc),
                         fontSize = 13.sp,
                         color = Color(0xFF94A3B8)
                     )
@@ -2072,9 +2082,14 @@ fun BudgetAllocationScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column {
-                                Text("FIRST DATE (START)", fontSize = 10.sp, color = MintAccent, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.budget_first_date_start), fontSize = 10.sp, color = MintAccent, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.height(2.dp))
-                                Text(dateFormat.format(Date(tempStartMillis)), fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                Text(
+                                    LanguageService.formatLocalizedDate(tempStartMillis, "EEEE, d MMMM yyyy", currentLanguage),
+                                    fontSize = 14.sp,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                             Icon(Icons.Default.CalendarToday, contentDescription = null, tint = MintAccent)
                         }
@@ -2116,9 +2131,14 @@ fun BudgetAllocationScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column {
-                                Text("END DATE (FINISH)", fontSize = 10.sp, color = MintAccent, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.budget_end_date_finish), fontSize = 10.sp, color = MintAccent, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.height(2.dp))
-                                Text(dateFormat.format(Date(tempEndMillis)), fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                Text(
+                                    LanguageService.formatLocalizedDate(tempEndMillis, "EEEE, d MMMM yyyy", currentLanguage),
+                                    fontSize = 14.sp,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                             Icon(Icons.Default.Event, contentDescription = null, tint = MintAccent)
                         }
@@ -2137,12 +2157,12 @@ fun BudgetAllocationScreen(
                     ),
                     modifier = Modifier.testTag("confirm_custom_dates_button")
                 ) {
-                    Text("Apply Range", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.records_apply_range), color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCustomDateDialog = false }) {
-                    Text("Cancel", color = Color.White)
+                    Text(stringResource(R.string.action_cancel), color = Color.White)
                 }
             }
         )
@@ -2173,10 +2193,10 @@ fun OverallBudgetHealthCard(
     )
 
     val gradeTitle = when {
-        health.healthScore >= 85 && health.budgetsExceededCount == 0 -> "Excellent"
-        health.healthScore >= 70 && health.budgetsExceededCount == 0 -> "Healthy"
-        health.healthScore >= 50 -> "Warning"
-        else -> "Critical"
+        health.healthScore >= 85 && health.budgetsExceededCount == 0 -> stringResource(R.string.budget_health_excellent)
+        health.healthScore >= 70 && health.budgetsExceededCount == 0 -> stringResource(R.string.budget_health_healthy)
+        health.healthScore >= 50 -> stringResource(R.string.budget_health_warning)
+        else -> stringResource(R.string.budget_health_critical)
     }
 
     val gradeStatusColor = when {
@@ -2239,7 +2259,7 @@ fun OverallBudgetHealthCard(
 
                     Column {
                         Text(
-                            text = "OVERALL BUDGET HEALTH",
+                            text = stringResource(R.string.budget_overall_health),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = labelColor,
@@ -2350,7 +2370,7 @@ fun OverallBudgetHealthCard(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "TOTAL SPENT",
+                            text = stringResource(R.string.budget_total_spent),
                             fontSize = 11.sp,
                             color = labelColor,
                             fontWeight = FontWeight.SemiBold,
@@ -2393,7 +2413,7 @@ fun OverallBudgetHealthCard(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "MONTHLY BUDGET CAP",
+                            text = stringResource(R.string.budget_monthly_cap),
                             fontSize = 11.sp,
                             color = labelColor,
                             fontWeight = FontWeight.SemiBold,
@@ -2437,7 +2457,7 @@ fun OverallBudgetHealthCard(
                             )
                     )
                     Text(
-                        text = "${health.overallUtilizationPercent}% Cap Utilized",
+                        text = stringResource(R.string.budget_cap_utilized, health.overallUtilizationPercent),
                         color = if (health.overallUtilizationPercent >= 100) ExpenseRed
                             else if (health.overallUtilizationPercent >= 80) Color(0xFFF59E0B)
                             else mintNeon,
@@ -2450,7 +2470,7 @@ fun OverallBudgetHealthCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Remaining: ",
+                        text = "${stringResource(R.string.budget_remaining)}: ",
                         color = labelColor,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Normal
@@ -2527,7 +2547,7 @@ fun OverallBudgetHealthCard(
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = "On Track",
+                            text = stringResource(R.string.budget_status_on_track),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color(0xFF94A3B8),
@@ -2567,7 +2587,7 @@ fun OverallBudgetHealthCard(
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = "Alert",
+                            text = stringResource(R.string.budget_status_alert),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color(0xFF94A3B8),
@@ -2607,7 +2627,7 @@ fun OverallBudgetHealthCard(
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = "Over",
+                            text = stringResource(R.string.budget_status_over),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color(0xFF94A3B8),

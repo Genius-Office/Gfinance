@@ -11,7 +11,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.fragment.app.FragmentActivity
+import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.example.R
+import com.example.domain.AppLanguage
 import androidx.lifecycle.lifecycleScope
 import com.example.data.local.AppDatabase
 import com.example.data.local.TransactionEntity
@@ -48,7 +53,7 @@ import kotlin.math.abs
  * - Saves with full normal-form rules: atomic balance updates, tariff fees, duplicate check, and
  *   last-used picker syncing.
  */
-class QuickEntryActivity : FragmentActivity() {
+class QuickEntryActivity : AppCompatActivity() {
 
     private val isSaving = AtomicBoolean(false)
     private val refreshTick = mutableIntStateOf(0)
@@ -67,10 +72,12 @@ class QuickEntryActivity : FragmentActivity() {
         val catalogManager = AccountsCategoriesManager(this, database, catalogPrefs)
 
         setContent {
+            val currentLanguage by LanguageService.currentLanguage.collectAsState()
+            val layoutDirection = if (currentLanguage == AppLanguage.ARABIC) LayoutDirection.Rtl else LayoutDirection.Ltr
+            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
             MyApplicationTheme {
                 val isAppLocked by AppLockManager.isAppLocked.collectAsState()
                 val isPrivacyEnabled by AppLockManager.privacyScreenEnabledFlow.collectAsState()
-                val currentLanguage by LanguageService.currentLanguage.collectAsState()
                 val tick = refreshTick.intValue
 
                 LaunchedEffect(isPrivacyEnabled) {
@@ -162,6 +169,7 @@ class QuickEntryActivity : FragmentActivity() {
                     )
                 }
             }
+            }
         }
     }
 
@@ -223,7 +231,7 @@ class QuickEntryActivity : FragmentActivity() {
                         withContext(Dispatchers.Main) {
                             Toast.makeText(
                                 this@QuickEntryActivity,
-                                "Please select both source and destination accounts",
+                                LanguageService.getLocalizedString(this@QuickEntryActivity, R.string.qe_error_select_both_accounts),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -234,7 +242,7 @@ class QuickEntryActivity : FragmentActivity() {
                         withContext(Dispatchers.Main) {
                             Toast.makeText(
                                 this@QuickEntryActivity,
-                                "Cannot transfer to the same account",
+                                LanguageService.getLocalizedString(this@QuickEntryActivity, R.string.qe_error_same_account),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -261,7 +269,7 @@ class QuickEntryActivity : FragmentActivity() {
                     withContext(Dispatchers.Main) {
                         Toast.makeText(
                             this@QuickEntryActivity,
-                            "Duplicate entry detected (already recorded just now)",
+                            LanguageService.getLocalizedString(this@QuickEntryActivity, R.string.qe_error_duplicate),
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -292,7 +300,7 @@ class QuickEntryActivity : FragmentActivity() {
 
                 val finalTitle = title.ifBlank {
                     if (type == "TRANSFER" && fromAcc != null && toAcc != null) {
-                        "Transfer: ${fromAcc.name} → ${toAcc.name}"
+                        LanguageService.getLocalizedString(this@QuickEntryActivity, R.string.label_transfer_title, fromAcc.name, toAcc.name)
                     } else {
                         description.ifBlank { note.ifBlank { category } }
                     }
@@ -333,9 +341,20 @@ class QuickEntryActivity : FragmentActivity() {
                 withContext(Dispatchers.Main) {
                     val formatted = CurrencyService.formatDisplayAmount(amount, txCurrency)
                     val msg = if (type == "TRANSFER") {
-                        "Transfer: $formatted from ${fromAcc?.name} to ${toAcc?.name}"
+                        LanguageService.getLocalizedString(
+                            this@QuickEntryActivity,
+                            R.string.qe_saved_transfer,
+                            formatted,
+                            fromAcc?.name.orEmpty(),
+                            toAcc?.name.orEmpty()
+                        )
                     } else {
-                        "Entry recorded: $formatted in $category!"
+                        LanguageService.getLocalizedString(
+                            this@QuickEntryActivity,
+                            R.string.qe_saved_entry,
+                            formatted,
+                            category
+                        )
                     }
                     Toast.makeText(this@QuickEntryActivity, msg, Toast.LENGTH_SHORT).show()
                     finish()
@@ -345,7 +364,11 @@ class QuickEntryActivity : FragmentActivity() {
                 withContext(Dispatchers.Main) {
                     Toast.makeText(
                         this@QuickEntryActivity,
-                        "Failed to save: ${e.localizedMessage}",
+                        LanguageService.getLocalizedString(
+                            this@QuickEntryActivity,
+                            R.string.qe_error_save_failed,
+                            e.localizedMessage.orEmpty()
+                        ),
                         Toast.LENGTH_LONG
                     ).show()
                     finish()
