@@ -1,5 +1,6 @@
 package com.example.ui.screens.settings
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,11 +19,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.domain.AppLanguage
 import com.example.domain.AppMode
 import com.example.domain.CurrencyService
@@ -31,13 +35,17 @@ import com.example.ui.components.GracedFooter
 import com.example.ui.theme.*
 
 private data class SettingsCategoryGroup(
-    val title: String,
+    val id: String,
+    @param:StringRes val titleRes: Int,
+    val searchAliases: String,
     val sections: List<SettingsSection>
 )
 
 private val settingsCategoryGroups = listOf(
     SettingsCategoryGroup(
-        title = "APPEARANCE & GENERAL",
+        id = "appearance",
+        titleRes = R.string.settings_group_appearance,
+        searchAliases = "appearance general mwonekano jumla",
         sections = listOf(
             SettingsSection.DEFAULT_BASE_CURRENCY,
             SettingsSection.LANGUAGE_SETTINGS,
@@ -47,7 +55,9 @@ private val settingsCategoryGroups = listOf(
         )
     ),
     SettingsCategoryGroup(
-        title = "ACCOUNTS & STRATEGY",
+        id = "accounts",
+        titleRes = R.string.settings_group_accounts,
+        searchAliases = "accounts strategy akaunti mikakati",
         sections = listOf(
             SettingsSection.ACCOUNTS_AND_CATEGORIES,
             SettingsSection.ALLOCATION_AND_STRATEGY_FRAMEWORK,
@@ -55,7 +65,9 @@ private val settingsCategoryGroups = listOf(
         )
     ),
     SettingsCategoryGroup(
-        title = "AUTOMATION & WIDGETS",
+        id = "automation",
+        titleRes = R.string.settings_group_automation,
+        searchAliases = "automation widgets otomatiki wijeti",
         sections = listOf(
             SettingsSection.DATA_ENTRY_SETTINGS,
             SettingsSection.WIDGET_CUSTOMIZATION,
@@ -64,13 +76,17 @@ private val settingsCategoryGroups = listOf(
         )
     ),
     SettingsCategoryGroup(
-        title = "SECURITY & PRIVACY",
+        id = "security",
+        titleRes = R.string.settings_group_security,
+        searchAliases = "security privacy usalama faragha",
         sections = listOf(
             SettingsSection.SECURITY_AND_APP_LOCK
         )
     ),
     SettingsCategoryGroup(
-        title = "DATA MANAGEMENT",
+        id = "data",
+        titleRes = R.string.settings_group_data,
+        searchAliases = "data management usimamizi taarifa",
         sections = listOf(
             SettingsSection.BACKUP_AND_RESTORE,
             SettingsSection.RESET_AND_FRESH_START
@@ -78,25 +94,42 @@ private val settingsCategoryGroups = listOf(
     )
 )
 
-private val settingsSearchKeywords: Map<SettingsSection, String> = mapOf(
-    SettingsSection.DEFAULT_BASE_CURRENCY to "currency money tzs usd eur gbp kes fx exchange rate converter symbol",
-    SettingsSection.APP_MODE to "app mode learner pro compact simple advanced tutorial",
-    SettingsSection.DATA_ENTRY_SETTINGS to "data entry group recording quick amounts defaults suggestions receipt recurrence",
-    SettingsSection.WIDGET_CUSTOMIZATION to "widget home screen floating button quick entry shortcut transparency",
-    SettingsSection.AUTO_ENTRIES_SMS_SENSOR to "sms sensor auto detect mpesa tigo airtel crdb nmb bank mobile money messages",
-    SettingsSection.ACCOUNTS_AND_CATEGORIES to "accounts categories subcategories wallets banks mobile money cash expense income reorder drag hide merge delete others fees",
-    SettingsSection.ACCOUNTS_AND_GROUPINGS to "accounts wallets banks mobile money cash savings transfer balance order",
-    SettingsSection.ALLOCATION_AND_STRATEGY_FRAMEWORK to "allocation strategy 50/30/20 budget rules framework groups subdivisions",
-    SettingsSection.CATEGORIES_AND_SUB_CATEGORIES to "categories subcategories expense income custom rearrange order",
-    SettingsSection.TRANSFER_RATES_GUIDE_AND_AI to "transfer rates fees tariffs mpesa airtel mixx bank charges guide ai",
-    SettingsSection.LANGUAGE_SETTINGS to "language swahili kiswahili english locale translate",
-    SettingsSection.SECURITY_AND_APP_LOCK to "security privacy app lock pin biometric fingerprint screenshot flag_secure ai privacy cloud consent gemini",
-    SettingsSection.APPEARANCE_LAYOUT to "layout bottom tabs navigation dashboard cards reorder shortcuts",
-    SettingsSection.ANIMATIONS_AND_VISUAL_EFFECTS to "appearance theme dark mode light mode system default animations motion effects sync",
-    SettingsSection.ENTRY_REMINDERS to "daily reminders notifications schedule alarm time entry",
-    SettingsSection.BACKUP_AND_RESTORE to "cloud backup google drive restore export import excel xlsx csv mmbak json migration encryption passphrase recovery",
-    SettingsSection.RESET_AND_FRESH_START to "reset fresh start clear delete wipe factory clean start afresh"
+/**
+ * Bilingual English + Swahili search index so Settings search always matches both languages
+ * regardless of the active app language.
+ */
+internal val settingsBilingualSearchKeywords: Map<SettingsSection, String> = mapOf(
+    SettingsSection.DEFAULT_BASE_CURRENCY to "currency money tzs usd eur gbp kes fx exchange rate converter symbol sarafu pesa fedha shilingi dola",
+    SettingsSection.APP_MODE to "app mode learner pro compact simple advanced tutorial ninajifunza mzoefu hali ya programu mwongozo",
+    SettingsSection.DATA_ENTRY_SETTINGS to "data entry group recording quick amounts defaults suggestions receipt recurrence kuandika andika vitu vingi risiti mapendekezo",
+    SettingsSection.WIDGET_CUSTOMIZATION to "widget home screen floating button quick entry shortcut transparency wijeti andika haraka kitufe mkato",
+    SettingsSection.AUTO_ENTRIES_SMS_SENSOR to "sms sensor auto detect mpesa tigo airtel mixx halopesa crdb nmb bank mobile money messages andika kutoka sms ujumbe makato",
+    SettingsSection.ACCOUNTS_AND_CATEGORIES to "accounts categories subcategories wallets banks mobile money cash expense income reorder drag hide merge delete others fees akaunti makundi makundi madogo pesa mkononi panga upya ficha unganisha futa nyingine makato",
+    SettingsSection.ACCOUNTS_AND_GROUPINGS to "accounts wallets banks mobile money cash savings transfer balance order akaunti benki pesa mkononi akiba salio hamisha",
+    SettingsSection.ALLOCATION_AND_STRATEGY_FRAMEWORK to "allocation strategy 50/30/20 80/10/10 budget rules framework groups subdivisions bajeti mgawanyo mapato sheria",
+    SettingsSection.CATEGORIES_AND_SUB_CATEGORIES to "categories subcategories expense income custom rearrange order makundi makundi madogo matumizi mapato",
+    SettingsSection.TRANSFER_RATES_GUIDE_AND_AI to "transfer rates fees tariffs mpesa airtel mixx bank charges guide ai viwango vya makato ada tozo jedwali",
+    SettingsSection.LANGUAGE_SETTINGS to "language swahili kiswahili english locale translate lugha tafsiri kamusi kiingereza",
+    SettingsSection.SECURITY_AND_APP_LOCK to "security privacy app lock pin biometric fingerprint screenshot flag_secure ai privacy cloud consent gemini usalama funga programu alama ya kidole faragha siri",
+    SettingsSection.APPEARANCE_LAYOUT to "layout bottom tabs navigation dashboard cards reorder shortcuts mpangilio skrini vichupo nyumbani kadi",
+    SettingsSection.ANIMATIONS_AND_VISUAL_EFFECTS to "appearance theme dark mode light mode system default animations motion effects sync mwonekano giza mwanga mwendo",
+    SettingsSection.ENTRY_REMINDERS to "daily reminders notifications schedule alarm time entry kikumbusho vikumbusho arifa ratiba kila siku",
+    SettingsSection.BACKUP_AND_RESTORE to "cloud backup google drive restore export import excel xlsx csv mmbak json migration encryption passphrase recovery hifadhi nakala rudisha taarifa ingiza faili toa faili wingu",
+    SettingsSection.RESET_AND_FRESH_START to "reset fresh start clear delete wipe factory clean start afresh anza upya futa taarifa safisha"
 )
+
+internal fun matchesSettingsSearchQuery(
+    section: SettingsSection,
+    query: String,
+    localizedTitle: String = section.title,
+    localizedSubtitle: String = section.subtitle
+): Boolean {
+    val q = query.trim().lowercase()
+    if (q.isEmpty()) return true
+    val tokens = q.split(Regex("\\s+")).filter { it.isNotBlank() }
+    val haystack = "${section.title} ${section.subtitle} $localizedTitle $localizedSubtitle ${settingsBilingualSearchKeywords[section].orEmpty()}".lowercase()
+    return haystack.contains(q) || tokens.all { token -> haystack.contains(token) }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -109,6 +142,7 @@ fun SettingsMenuScreen(
     viewModel: FinanceViewModel? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
     val financeColors = LocalFinanceColors.current
     val currencySymbol = CurrencyService.getSymbol(baseCurrency)
@@ -116,20 +150,22 @@ fun SettingsMenuScreen(
 
     var searchQuery by remember { mutableStateOf("") }
 
-    val filteredGroups = remember(searchQuery) {
+    val filteredGroups = remember(searchQuery, currentLanguage) {
         val q = searchQuery.trim().lowercase()
         if (q.isEmpty()) {
             settingsCategoryGroups
         } else {
-            val tokens = q.split(Regex("\\s+")).filter { it.isNotBlank() }
             settingsCategoryGroups.mapNotNull { group ->
-                val matchesGroupTitle = group.title.lowercase().contains(q)
+                val groupTitle = runCatching { context.getString(group.titleRes) }.getOrDefault("")
+                val groupHaystack = "$groupTitle ${group.searchAliases}".lowercase()
+                val matchesGroupTitle = groupHaystack.contains(q)
                 val matchedSections = if (matchesGroupTitle) {
                     group.sections
                 } else {
                     group.sections.filter { s ->
-                        val haystack = "${s.title} ${s.subtitle} ${settingsSearchKeywords[s].orEmpty()}".lowercase()
-                        haystack.contains(q) || tokens.all { token -> haystack.contains(token) }
+                        val locTitle = runCatching { context.getString(s.titleRes) }.getOrDefault(s.title)
+                        val locSub = runCatching { context.getString(s.subtitleRes) }.getOrDefault(s.subtitle)
+                        matchesSettingsSearchQuery(s, q, locTitle, locSub)
                     }
                 }
                 if (matchedSections.isEmpty()) null else group.copy(sections = matchedSections)
@@ -161,14 +197,14 @@ fun SettingsMenuScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Settings & Configuration",
+                                text = stringResource(R.string.settings_portal_title),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = PureWhite
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Configure appearance, accounts, automation & cloud recovery",
+                                text = stringResource(R.string.settings_portal_subtitle),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = SlateGrey300
                             )
@@ -216,7 +252,7 @@ fun SettingsMenuScreen(
                             color = DarkNavyCard
                         ) {
                             Text(
-                                text = "$accountsCount Accs",
+                                text = stringResource(R.string.settings_accounts_pill, accountsCount),
                                 color = PureWhite,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 11.sp,
@@ -229,7 +265,7 @@ fun SettingsMenuScreen(
                             color = DarkNavyCard
                         ) {
                             Text(
-                                text = "${currentLanguage.flag} ${currentLanguage.title}",
+                                text = "${currentLanguage.flag} ${currentLanguage.nativeName}",
                                 color = MintAccent,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
@@ -245,7 +281,7 @@ fun SettingsMenuScreen(
                                 .clickable { onSelectSetting(SettingsSection.APP_MODE) }
                         ) {
                             Text(
-                                text = if (isPro) "⚡ Pro" else "🎓 Learner",
+                                text = stringResource(if (isPro) R.string.settings_mode_pro else R.string.settings_mode_learner),
                                 color = if (isPro) MintAccent else PaleGreenContainer,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
@@ -257,7 +293,7 @@ fun SettingsMenuScreen(
             }
         }
 
-        // Instant Search Bar
+        // Instant Bilingual Search Bar (accepts both English & Kiswahili)
         item {
             OutlinedTextField(
                 value = searchQuery,
@@ -265,11 +301,11 @@ fun SettingsMenuScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("settings_search_input"),
-                placeholder = { Text("Search settings (e.g. theme, cloud backup, SMS, currency)...") },
+                placeholder = { Text(stringResource(R.string.settings_search_placeholder)) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
-                        contentDescription = "Search settings",
+                        contentDescription = stringResource(R.string.settings_search_cd),
                         tint = colorScheme.onSurfaceVariant
                     )
                 },
@@ -278,7 +314,7 @@ fun SettingsMenuScreen(
                         IconButton(onClick = { searchQuery = "" }) {
                             Icon(
                                 imageVector = Icons.Default.Clear,
-                                contentDescription = "Clear search",
+                                contentDescription = stringResource(R.string.action_clear_search),
                                 tint = colorScheme.onSurfaceVariant
                             )
                         }
@@ -319,13 +355,13 @@ fun SettingsMenuScreen(
                             modifier = Modifier.size(30.dp)
                         )
                         Text(
-                            text = "No matching settings",
+                            text = stringResource(R.string.settings_no_matches, searchQuery),
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                             color = colorScheme.onSurface
                         )
                         Text(
-                            text = "Try searching for theme, currency, SMS, backup, or security.",
+                            text = stringResource(R.string.settings_no_matches_sub),
                             fontSize = 12.sp,
                             color = colorScheme.onSurfaceVariant
                         )
@@ -334,7 +370,7 @@ fun SettingsMenuScreen(
             }
         } else {
             filteredGroups.forEach { group ->
-                item(key = "header_${group.title}") {
+                item(key = "header_${group.id}") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -343,19 +379,19 @@ fun SettingsMenuScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = group.title,
+                            text = stringResource(group.titleRes),
                             style = MaterialTheme.typography.labelSmall,
                             color = colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp
                         )
-                        if (isPro && group.title == "APPEARANCE & GENERAL") {
+                        if (isPro && group.id == "appearance") {
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
                                 color = colorScheme.surfaceVariant
                             ) {
                                 Text(
-                                    text = "COMPACT PRO VIEW",
+                                    text = stringResource(R.string.settings_compact_pro_view),
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = colorScheme.onSurfaceVariant,
@@ -391,6 +427,8 @@ private fun SettingsMenuTile(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val financeColors = LocalFinanceColors.current
+    val localizedTitle = stringResource(setting.titleRes)
+    val localizedSubtitle = stringResource(setting.subtitleRes)
 
     Surface(
         modifier = Modifier
@@ -429,11 +467,11 @@ private fun SettingsMenuTile(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = setting.title,
+                        text = localizedTitle,
                         fontWeight = FontWeight.Bold,
                         fontSize = if (isPro) 14.sp else 14.5.sp,
                         color = colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
@@ -444,7 +482,7 @@ private fun SettingsMenuTile(
                             color = if (isPro) colorScheme.secondaryContainer else colorScheme.primaryContainer
                         ) {
                             Text(
-                                text = if (isPro) "PRO" else "LEARNER",
+                                text = stringResource(if (isPro) R.string.settings_badge_pro else R.string.settings_badge_learner),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isPro) colorScheme.onSecondaryContainer else colorScheme.onPrimaryContainer,
@@ -458,7 +496,7 @@ private fun SettingsMenuTile(
                             color = colorScheme.primaryContainer
                         ) {
                             Text(
-                                text = "CLOUD",
+                                text = stringResource(R.string.settings_badge_cloud),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = colorScheme.onPrimaryContainer,
@@ -470,17 +508,17 @@ private fun SettingsMenuTile(
 
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = setting.subtitle,
+                    text = localizedSubtitle,
                     fontSize = if (isPro) 11.sp else 11.5.sp,
                     color = colorScheme.onSurfaceVariant,
-                    maxLines = if (isPro) 1 else 2,
+                    maxLines = if (isPro) 2 else 3,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
             Icon(
                 imageVector = Icons.Default.ChevronRight,
-                contentDescription = "Open ${setting.title}",
+                contentDescription = stringResource(R.string.home_open_shortcut, localizedTitle),
                 tint = colorScheme.primary,
                 modifier = Modifier.size(if (isPro) 18.dp else 20.dp)
             )

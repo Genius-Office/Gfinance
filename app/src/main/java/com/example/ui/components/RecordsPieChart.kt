@@ -19,18 +19,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.TransactionEntity
 import com.example.domain.CurrencyService
 import com.example.ui.theme.*
@@ -62,6 +61,10 @@ fun RecordsPieChart(
     val financeColors = LocalFinanceColors.current
     val animationsEnabled = LocalAnimationsEnabled.current
     val currencySymbol = CurrencyService.getSymbol(baseCurrency)
+    val fallbackOther = stringResource(R.string.label_others)
+    val fallbackGeneral = stringResource(R.string.label_general)
+    val incomeLabel = stringResource(R.string.type_income)
+    val expensesLabel = stringResource(R.string.type_expenses)
     var selectedCategory by remember { mutableStateOf<String?>(null) }
 
     // Calculate total
@@ -72,12 +75,12 @@ fun RecordsPieChart(
     }
 
     // Group by category and subcategory
-    val categoryGroups = remember(transactions, baseCurrency, totalSum) {
+    val categoryGroups = remember(transactions, baseCurrency, totalSum, fallbackOther, fallbackGeneral) {
         if (totalSum <= 0.0) emptyList()
         else {
             val byCategory = transactions.groupBy {
                 val cat = it.category.trim()
-                if (cat.isBlank()) "Other" else cat
+                if (cat.isBlank()) fallbackOther else cat
             }
 
             byCategory.map { (catName, catItems) ->
@@ -87,7 +90,7 @@ fun RecordsPieChart(
                 // Subcategories
                 val subMap = catItems.groupBy {
                     val sub = it.subcategory.trim()
-                    if (sub.isBlank()) "General" else sub
+                    if (sub.isBlank()) fallbackGeneral else sub
                 }
                 val subBreakdowns = subMap.map { (subName, subItems) ->
                     val subTotal = subItems.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
@@ -100,7 +103,8 @@ fun RecordsPieChart(
         }
     }
 
-    val isIncome = tabTitle.contains("Income", ignoreCase = true)
+    val isIncome = tabTitle.contains("Income", ignoreCase = true) || tabTitle.equals(incomeLabel, ignoreCase = true)
+    val isExpenses = tabTitle.contains("Expense", ignoreCase = true) || tabTitle.equals(expensesLabel, ignoreCase = true)
 
     Card(
         modifier = modifier
@@ -127,15 +131,15 @@ fun RecordsPieChart(
                         .padding(end = 8.dp)
                 ) {
                     Text(
-                        text = "$tabTitle Distribution",
+                        text = stringResource(R.string.pie_distribution_title, tabTitle),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Touch any slice or group to drill into sub-categories",
+                        text = stringResource(R.string.pie_touch_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -144,9 +148,9 @@ fun RecordsPieChart(
                 }
 
                 Surface(
-                    color = when (tabTitle) {
-                        "Income" -> financeColors.positiveContainer
-                        "Expenses" -> financeColors.expenseContainer
+                    color = when {
+                        isIncome -> financeColors.positiveContainer
+                        isExpenses -> financeColors.expenseContainer
                         else -> MaterialTheme.colorScheme.secondaryContainer
                     },
                     shape = RoundedCornerShape(6.dp)
@@ -155,9 +159,9 @@ fun RecordsPieChart(
                         text = "$currencySymbol${String.format(Locale.US, "%,.2f", totalSum)}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = when (tabTitle) {
-                            "Income" -> financeColors.positive
-                            "Expenses" -> financeColors.expense
+                        color = when {
+                            isIncome -> financeColors.positive
+                            isExpenses -> financeColors.expense
                             else -> MaterialTheme.colorScheme.onSecondaryContainer
                         },
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -175,7 +179,7 @@ fun RecordsPieChart(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No $tabTitle records found in this time period",
+                        text = stringResource(R.string.pie_no_records, tabTitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -356,7 +360,7 @@ fun RecordsPieChart(
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Icon(
                                         imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                        contentDescription = "Expand Subcategories",
+                                        contentDescription = stringResource(if (isExpanded) R.string.ac_collapse_subs else R.string.pie_expand_subcategories),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -370,7 +374,7 @@ fun RecordsPieChart(
                                             .padding(top = 10.dp, start = 22.dp)
                                     ) {
                                         Text(
-                                            text = "Sub-Categories Breakdown:",
+                                            text = stringResource(R.string.pie_subcategories_breakdown),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface

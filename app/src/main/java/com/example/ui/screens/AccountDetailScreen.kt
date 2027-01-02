@@ -18,22 +18,26 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.AccountEntity
 import com.example.data.local.TransactionEntity
+import com.example.domain.AnalyticsPeriodKind
+import com.example.domain.AppLanguage
 import com.example.domain.CurrencyService
+import com.example.domain.LanguageService
 import com.example.ui.FinanceViewModel
 import com.example.ui.components.ComprehensiveEntryDialog
 import com.example.ui.theme.*
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -58,18 +62,43 @@ fun AccountDetailScreen(
     val transactions by viewModel.transactions.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val analyticsPeriod by viewModel.analyticsPeriodState.collectAsState()
+    val currentLanguage by viewModel.currentLanguage.collectAsState()
     val latestAccount = remember(accounts, account.id) {
         accounts.find { it.id == account.id } ?: account
     }
 
-    val dateGroupFormat = remember { SimpleDateFormat("dd EEE MM.yyyy", Locale.US) }
-    val detailDateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US) }
+    val dateLocale = remember(currentLanguage) {
+        if (currentLanguage == AppLanguage.SWAHILI) Locale.forLanguageTag("sw-TZ") else Locale.US
+    }
+    val dateGroupFormat = remember(dateLocale) { SimpleDateFormat("dd EEE MM.yyyy", dateLocale) }
+    val detailDateFormat = remember(dateLocale) { SimpleDateFormat("dd MMM yyyy, hh:mm a", dateLocale) }
 
     var showAddTxDialog by remember { mutableStateOf(false) }
     var showEditAccountDialog by remember { mutableStateOf(false) }
     var selectedTxForDetail by remember { mutableStateOf<TransactionEntity?>(null) }
 
-    val periodDisplayTitle = analyticsPeriod.compactLabel()
+    val (periodStartMillis, periodEndMillis) = remember(analyticsPeriod) { analyticsPeriod.resolveBounds() }
+    val periodDisplayTitle = remember(analyticsPeriod, currentLanguage) {
+        when (analyticsPeriod.kind) {
+            AnalyticsPeriodKind.DAY -> LanguageService.formatLocalizedDate(periodStartMillis, "d MMM yyyy", currentLanguage)
+            AnalyticsPeriodKind.WEEK -> "${LanguageService.formatLocalizedDate(periodStartMillis, "d MMM yyyy", currentLanguage)} – ${LanguageService.formatLocalizedDate(periodEndMillis, "d MMM yyyy", currentLanguage)}"
+            AnalyticsPeriodKind.MONTH -> LanguageService.formatLocalizedDate(periodStartMillis, "MMMM yyyy", currentLanguage)
+            AnalyticsPeriodKind.LAST_3_MONTHS, AnalyticsPeriodKind.CUSTOM -> "${LanguageService.formatLocalizedDate(periodStartMillis, "d MMM yyyy", currentLanguage)} – ${LanguageService.formatLocalizedDate(periodEndMillis, "d MMM yyyy", currentLanguage)}"
+            AnalyticsPeriodKind.YEAR -> LanguageService.formatLocalizedDate(periodStartMillis, "yyyy", currentLanguage)
+        }
+    }
+    val periodBannerText = run {
+        val startStr = LanguageService.formatLocalizedDate(periodStartMillis, "d MMM yyyy", currentLanguage)
+        val endStr = LanguageService.formatLocalizedDate(periodEndMillis, "d MMM yyyy", currentLanguage)
+        when (analyticsPeriod.kind) {
+            AnalyticsPeriodKind.DAY -> "${stringResource(R.string.label_daily)}: $startStr"
+            AnalyticsPeriodKind.WEEK -> "${stringResource(R.string.label_weekly)}: $startStr – $endStr"
+            AnalyticsPeriodKind.MONTH -> "${LanguageService.formatLocalizedDate(periodStartMillis, "MMMM yyyy", currentLanguage)}: $startStr – $endStr"
+            AnalyticsPeriodKind.LAST_3_MONTHS -> "3M: $startStr – $endStr"
+            AnalyticsPeriodKind.YEAR -> "${stringResource(R.string.label_year)} ${LanguageService.formatLocalizedDate(periodStartMillis, "yyyy", currentLanguage)}: $startStr – $endStr"
+            AnalyticsPeriodKind.CUSTOM -> "${stringResource(R.string.label_custom)}: $startStr – $endStr"
+        }
+    }
 
     // Filter transactions associated with this account using shared analyticsPeriod (never switches periods when empty!)
     val accountTransactions = remember(transactions, latestAccount, analyticsPeriod) {
@@ -99,7 +128,7 @@ fun AccountDetailScreen(
     val netTotal = depositTotal - withdrawalTotal
 
     // Group transactions by date
-    val groupedByDate = remember(accountTransactions) {
+    val groupedByDate = remember(accountTransactions, dateGroupFormat) {
         accountTransactions.groupBy { tx ->
             dateGroupFormat.format(Date(tx.dateMillis))
         }
@@ -132,7 +161,7 @@ fun AccountDetailScreen(
                                 onClick = { viewModel.stepAnalyticsPeriod(-1) },
                                 modifier = Modifier.size(34.dp)
                             ) {
-                                Icon(Icons.Default.ChevronLeft, contentDescription = "Previous Period", tint = Color.LightGray)
+                                Icon(Icons.Default.ChevronLeft, contentDescription = stringResource(R.string.acc_detail_prev_period), tint = Color.LightGray)
                             }
                             Text(
                                 text = periodDisplayTitle,
@@ -146,14 +175,14 @@ fun AccountDetailScreen(
                                 onClick = { viewModel.stepAnalyticsPeriod(1) },
                                 modifier = Modifier.size(34.dp)
                             ) {
-                                Icon(Icons.Default.ChevronRight, contentDescription = "Next Period", tint = Color.LightGray)
+                                Icon(Icons.Default.ChevronRight, contentDescription = stringResource(R.string.acc_detail_next_period), tint = Color.LightGray)
                             }
                         }
                     }
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = Color.White)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -169,7 +198,7 @@ fun AccountDetailScreen(
                 shape = CircleShape,
                 modifier = Modifier.testTag("account_add_tx_fab")
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Add Transaction to Account", modifier = Modifier.size(28.dp))
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.acc_detail_add_tx), modifier = Modifier.size(28.dp))
             }
         },
         modifier = modifier.fillMaxSize()
@@ -192,7 +221,7 @@ fun AccountDetailScreen(
                         modifier = Modifier.fillMaxWidth().testTag("account_detail_period_banner")
                     ) {
                         Text(
-                            text = analyticsPeriod.detailBannerLabel(),
+                            text = periodBannerText,
                             color = MintAccent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -206,11 +235,11 @@ fun AccountDetailScreen(
                         horizontalArrangement = Arrangement.SpaceAround
                     ) {
                         listOf(
-                            com.example.domain.AnalyticsPeriodKind.DAY to "Day",
-                            com.example.domain.AnalyticsPeriodKind.WEEK to "Week",
-                            com.example.domain.AnalyticsPeriodKind.MONTH to "Month",
-                            com.example.domain.AnalyticsPeriodKind.LAST_3_MONTHS to "3M",
-                            com.example.domain.AnalyticsPeriodKind.YEAR to "Year"
+                            AnalyticsPeriodKind.DAY to stringResource(R.string.label_daily),
+                            AnalyticsPeriodKind.WEEK to stringResource(R.string.label_weekly),
+                            AnalyticsPeriodKind.MONTH to stringResource(R.string.label_month),
+                            AnalyticsPeriodKind.LAST_3_MONTHS to "3M",
+                            AnalyticsPeriodKind.YEAR to stringResource(R.string.label_year)
                         ).forEach { (kind, label) ->
                             val isSelected = analyticsPeriod.kind == kind
                             Column(
@@ -284,7 +313,7 @@ fun AccountDetailScreen(
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "Current Balance",
+                                    text = stringResource(R.string.acc_detail_current_balance),
                                     fontSize = 11.5.sp,
                                     color = SlateGrey400
                                 )
@@ -298,10 +327,10 @@ fun AccountDetailScreen(
 
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 IconButton(onClick = { onOpenStats(latestAccount) }) {
-                                    Icon(Icons.Default.BarChart, contentDescription = "Account Statistics", tint = MintAccent)
+                                    Icon(Icons.Default.BarChart, contentDescription = stringResource(R.string.acc_detail_stats_cd), tint = MintAccent)
                                 }
                                 IconButton(onClick = { showEditAccountDialog = true }) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Edit Account", tint = Color.LightGray)
+                                    Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.acc_detail_edit_cd), tint = Color.LightGray)
                                 }
                             }
                         }
@@ -318,13 +347,16 @@ fun AccountDetailScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Include in Total Assets",
+                                    text = stringResource(R.string.accounts_include_assets),
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = if (!latestAccount.isExcludedFromWealth) "Contributes to overall Assets calculation" else "Excluded from Total Assets calculation",
+                                    text = stringResource(
+                                        if (!latestAccount.isExcludedFromWealth) R.string.accounts_include_assets_sub
+                                        else R.string.accounts_excluded_badge
+                                    ),
                                     fontSize = 10.5.sp,
                                     color = SlateGrey400
                                 )
@@ -350,13 +382,19 @@ fun AccountDetailScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (!latestAccount.isHidden) "Show Account in Overview" else "Hide Account from Overview",
+                                    text = stringResource(
+                                        if (!latestAccount.isHidden) R.string.acc_detail_show_overview
+                                        else R.string.accounts_is_hidden
+                                    ),
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = if (!latestAccount.isHidden) "Account is visible in Accounts tab" else "Account is hidden from standard view",
+                                    text = stringResource(
+                                        if (!latestAccount.isHidden) R.string.acc_detail_visible_sub
+                                        else R.string.accounts_tap_unhide
+                                    ),
                                     fontSize = 10.5.sp,
                                     color = SlateGrey400
                                 )
@@ -390,8 +428,8 @@ fun AccountDetailScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column {
-                                Text("Activity Statement", fontSize = 11.sp, color = SlateGrey400)
-                                Text("Selected Horizon Breakdown", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                Text(stringResource(R.string.acc_detail_activity_statement), fontSize = 11.sp, color = SlateGrey400)
+                                Text(stringResource(R.string.acc_detail_horizon_breakdown), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 2)
                             }
                         }
 
@@ -407,7 +445,7 @@ fun AccountDetailScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Inflows", color = SlateGrey400, fontSize = 10.5.sp, maxLines = 1)
+                                Text(stringResource(R.string.acc_detail_inflows), color = SlateGrey400, fontSize = 10.5.sp, maxLines = 2, textAlign = TextAlign.Center)
                                 Text(
                                     CurrencyService.formatDisplayAmount(depositTotal, latestAccount.currency, withSuffixSlashEquals = useSlashSuffix),
                                     color = Color(0xFF90CAF9),
@@ -422,7 +460,7 @@ fun AccountDetailScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Outflows", color = SlateGrey400, fontSize = 10.5.sp, maxLines = 1)
+                                Text(stringResource(R.string.acc_detail_outflows), color = SlateGrey400, fontSize = 10.5.sp, maxLines = 2, textAlign = TextAlign.Center)
                                 Text(
                                     CurrencyService.formatDisplayAmount(withdrawalTotal, latestAccount.currency, withSuffixSlashEquals = useSlashSuffix),
                                     color = Color(0xFFEF9A9A),
@@ -437,7 +475,7 @@ fun AccountDetailScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Net", color = SlateGrey400, fontSize = 10.5.sp, maxLines = 1)
+                                Text(stringResource(R.string.label_net_cash_flow), color = SlateGrey400, fontSize = 10.5.sp, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     "${if (netTotal < 0) "-" else ""}${CurrencyService.formatDisplayAmount(Math.abs(netTotal), latestAccount.currency, withSuffixSlashEquals = useSlashSuffix)}",
                                     color = if (netTotal >= 0) Color(0xFF90CAF9) else Color(0xFFEF9A9A),
@@ -452,7 +490,7 @@ fun AccountDetailScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Balance", color = SlateGrey400, fontSize = 10.5.sp, maxLines = 1)
+                                Text(stringResource(R.string.label_balance), color = SlateGrey400, fontSize = 10.5.sp, maxLines = 2, textAlign = TextAlign.Center)
                                 Text(
                                     CurrencyService.formatDisplayAmount(latestAccount.currentBalance, latestAccount.currency, withSuffixSlashEquals = useSlashSuffix),
                                     color = if (latestAccount.currentBalance > 0) Color(0xFF64B5F6) else Color.White,
@@ -477,7 +515,7 @@ fun AccountDetailScreen(
                             .padding(32.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("No entries recorded for this account period.", color = SlateGrey400, fontSize = 13.sp)
+                        Text(stringResource(R.string.acc_detail_no_entries), color = SlateGrey400, fontSize = 13.sp, textAlign = TextAlign.Center)
                     }
                 }
             } else {
@@ -578,8 +616,19 @@ fun AccountDetailScreen(
                                             )
                                         }
                                     }
+                                    val rowTitle = if (
+                                        tx.type.equals("TRANSFER", ignoreCase = true) &&
+                                        (tx.title.startsWith("Transfer:", ignoreCase = true) || tx.title.startsWith("Hamisha", ignoreCase = true))
+                                    ) {
+                                        val fromA = tx.fromAccountId?.let { id -> accounts.find { it.id == id } }
+                                        val toA = tx.toAccountId?.let { id -> accounts.find { it.id == id } }
+                                        if (fromA != null && toA != null) stringResource(R.string.label_transfer_title, fromA.name, toA.name)
+                                        else tx.title
+                                    } else {
+                                        tx.title
+                                    }
                                     Text(
-                                        text = tx.title,
+                                        text = rowTitle,
                                         color = Color.White,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp,
@@ -620,11 +669,25 @@ fun AccountDetailScreen(
     selectedTxForDetail?.let { tx ->
         val fromAccName = accounts.find { it.id == tx.fromAccountId }?.name
         val toAccName = accounts.find { it.id == tx.toAccountId }?.name
+        val detailDisplayTitle = if (
+            tx.type.equals("TRANSFER", ignoreCase = true) &&
+            fromAccName != null && toAccName != null &&
+            (tx.title.startsWith("Transfer:", ignoreCase = true) || tx.title.startsWith("Hamisha", ignoreCase = true))
+        ) {
+            stringResource(R.string.label_transfer_title, fromAccName, toAccName)
+        } else {
+            tx.title.ifBlank { tx.category }
+        }
+        val txTypeLabel = when {
+            tx.type.equals("INCOME", ignoreCase = true) -> stringResource(R.string.type_income)
+            tx.type.equals("TRANSFER", ignoreCase = true) -> stringResource(R.string.type_transfer)
+            else -> stringResource(R.string.type_expense)
+        }
         AlertDialog(
             onDismissRequest = { selectedTxForDetail = null },
             title = {
                 Text(
-                    text = tx.title.ifBlank { tx.category },
+                    text = detailDisplayTitle,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -633,27 +696,33 @@ fun AccountDetailScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "${tx.type.uppercase(Locale.US)} • ${CurrencyService.format(tx.amount, tx.currency)}",
+                        text = "$txTypeLabel • ${CurrencyService.format(tx.amount, tx.currency)}",
                         fontWeight = FontWeight.Bold,
                         color = if (tx.type.equals("INCOME", ignoreCase = true)) ForestGreenPrimary else ExpenseRed,
                         fontSize = 15.sp
                     )
                     HorizontalDivider()
-                    Text("Category: ${tx.category}${if (tx.subcategory.isNotBlank()) " • ${tx.subcategory}" else ""}", fontSize = 13.sp)
-                    Text("Date: ${detailDateFormat.format(Date(tx.dateMillis))}", fontSize = 13.sp)
-                    if (fromAccName != null) Text("From Account: $fromAccName", fontSize = 13.sp)
-                    if (toAccName != null) Text("To Account: $toAccName", fontSize = 13.sp)
+                    Text(
+                        stringResource(
+                            R.string.acc_detail_category_val,
+                            if (tx.subcategory.isNotBlank()) "${tx.category} • ${tx.subcategory}" else tx.category
+                        ),
+                        fontSize = 13.sp
+                    )
+                    Text(stringResource(R.string.acc_detail_date_val, detailDateFormat.format(Date(tx.dateMillis))), fontSize = 13.sp)
+                    if (fromAccName != null) Text("${stringResource(R.string.label_from)}: $fromAccName", fontSize = 13.sp)
+                    if (toAccName != null) Text(stringResource(R.string.acc_detail_to_acc_val, toAccName), fontSize = 13.sp)
                     if (tx.transferRateOrFee > 0.0) {
-                        Text("Fee: ${CurrencyService.format(tx.transferRateOrFee, tx.currency)}", fontSize = 13.sp)
+                        Text(stringResource(R.string.label_fee_amount, CurrencyService.format(tx.transferRateOrFee, tx.currency)), fontSize = 13.sp)
                     }
                     if (tx.notes.isNotBlank()) {
-                        Text("Notes: ${tx.notes}", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.acc_detail_notes_val, tx.notes), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { selectedTxForDetail = null }) {
-                    Text("Close")
+                    Text(stringResource(R.string.action_close))
                 }
             }
         )
@@ -678,7 +747,7 @@ fun AccountDetailScreen(
 
         AlertDialog(
             onDismissRequest = { showEditAccountDialog = false },
-            title = { Text("Account Preferences") },
+            title = { Text(stringResource(R.string.acc_detail_prefs_title)) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -687,7 +756,7 @@ fun AccountDetailScreen(
                     OutlinedTextField(
                         value = editName,
                         onValueChange = { editName = it },
-                        label = { Text("Account Name") },
+                        label = { Text(stringResource(R.string.accounts_name_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -702,35 +771,35 @@ fun AccountDetailScreen(
                             } else stripped
                             editBalance = if (isNeg) "-$sanitized" else sanitized
                         },
-                        label = { Text("Current Balance") },
+                        label = { Text(stringResource(R.string.acc_detail_current_balance)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
                     )
 
                     HorizontalDivider()
-                    Text("SMS Auto-Detection Links (comma-separated)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.acc_detail_sms_links), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                     OutlinedTextField(
                         value = phoneNumbersCsv,
                         onValueChange = { phoneNumbersCsv = it },
-                        label = { Text("Phone Numbers") },
-                        placeholder = { Text("e.g. 0712345678, 255712345678", fontSize = 12.sp) },
+                        label = { Text(stringResource(R.string.acc_detail_phone_numbers)) },
+                        placeholder = { Text(stringResource(R.string.acc_detail_phone_hint), fontSize = 12.sp) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = accountNumbersCsv,
                         onValueChange = { accountNumbersCsv = it },
-                        label = { Text("Account Numbers / Last 4") },
-                        placeholder = { Text("e.g. 0152345678900, 4829", fontSize = 12.sp) },
+                        label = { Text(stringResource(R.string.acc_detail_acc_numbers)) },
+                        placeholder = { Text(stringResource(R.string.acc_detail_acc_numbers_hint), fontSize = 12.sp) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = smsSenderIdsCsv,
                         onValueChange = { smsSenderIdsCsv = it },
-                        label = { Text("SMS Sender IDs") },
-                        placeholder = { Text("e.g. M-PESA, MPESA, CRDB", fontSize = 12.sp) },
+                        label = { Text(stringResource(R.string.acc_detail_sms_senders)) },
+                        placeholder = { Text(stringResource(R.string.acc_detail_sms_senders_hint), fontSize = 12.sp) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -740,7 +809,7 @@ fun AccountDetailScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Hide from normal view", fontSize = 13.sp)
+                        Text(stringResource(R.string.accounts_is_hidden), fontSize = 13.sp, modifier = Modifier.weight(1f).padding(end = 8.dp))
                         Switch(checked = isHidden, onCheckedChange = { isHidden = it })
                     }
 
@@ -749,8 +818,8 @@ fun AccountDetailScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Exclude from total wealth fund", fontSize = 13.sp)
-                        Switch(checked = isExcluded, onCheckedChange = { isExcluded = it })
+                        Text(stringResource(R.string.accounts_include_assets), fontSize = 13.sp, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                        Switch(checked = !isExcluded, onCheckedChange = { isExcluded = !it })
                     }
                 }
             },
@@ -770,12 +839,12 @@ fun AccountDetailScreen(
                     )
                     showEditAccountDialog = false
                 }) {
-                    Text("Save")
+                    Text(stringResource(R.string.action_save))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showEditAccountDialog = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )

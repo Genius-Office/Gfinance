@@ -25,7 +25,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -54,6 +53,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -67,11 +68,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.example.R
 import com.example.data.local.AccountEntity
 import com.example.data.local.TransactionEntity
+import com.example.domain.AppLanguage
 import com.example.domain.AppMode
 import com.example.domain.CategoryRegistry
 import com.example.domain.CurrencyService
+import com.example.domain.LanguageService
 import com.example.domain.LocalAppMode
 import com.example.domain.RecordsViewHelper
 import com.example.domain.storage.ReceiptStorageManager
@@ -79,7 +83,6 @@ import com.example.ui.FinanceViewModel
 import com.example.ui.components.AutoEntryCorrectionDialog
 import com.example.ui.components.ComprehensiveEntryDialog
 import com.example.ui.components.GracedFooter
-import com.example.ui.components.RecordsPieChart
 import com.example.ui.theme.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -106,6 +109,41 @@ enum class TimePeriodFilter(val title: String) {
             else -> DAILY
         }
     }
+}
+
+@Composable
+private fun TimePeriodFilter.localizedTitle(): String = when (this) {
+    TimePeriodFilter.ALL_TIME -> stringResource(R.string.action_view_all)
+    TimePeriodFilter.TODAY -> stringResource(R.string.label_today)
+    TimePeriodFilter.DAILY -> stringResource(R.string.label_daily)
+    TimePeriodFilter.MONTHLY -> stringResource(R.string.label_monthly)
+    TimePeriodFilter.CALENDAR -> stringResource(R.string.label_calendar)
+    TimePeriodFilter.CUSTOM -> stringResource(R.string.label_customized)
+}
+
+@Composable
+private fun localizedTxTitle(
+    tx: TransactionEntity,
+    accountMap: Map<Long, AccountEntity>
+): String {
+    if (tx.type.equals("TRANSFER", ignoreCase = true) &&
+        (tx.title.startsWith("Transfer:", ignoreCase = true) || tx.title.startsWith("Hamisha", ignoreCase = true))
+    ) {
+        val fromAcc = tx.fromAccountId?.let { accountMap[it] }
+        val toAcc = tx.toAccountId?.let { accountMap[it] }
+        if (fromAcc != null && toAcc != null) {
+            return stringResource(R.string.label_transfer_title, fromAcc.name, toAcc.name)
+        }
+    }
+    return tx.title
+}
+
+@Composable
+private fun localizedTxTypeLabel(type: String): String = when {
+    type.equals("INCOME", ignoreCase = true) -> stringResource(R.string.type_income)
+    type.equals("TRANSFER", ignoreCase = true) ||
+        type in listOf("INVESTMENT", "SAVINGS_TRANSFER", "GOAL_CONTRIBUTION") -> stringResource(R.string.type_transfer)
+    else -> stringResource(R.string.type_expense)
 }
 
 private enum class TransactionsSubpage(val depth: Int) {
@@ -453,13 +491,21 @@ fun TransactionsScreen(
                             showImportDialog = false
                             importParseResult = result
                         } else {
-                            Toast.makeText(context, "Unable to open selected file.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(
+                                context,
+                                LanguageService.getLocalizedString(context, R.string.records_import_unable),
+                                Toast.LENGTH_LONG
+                            ).show()
                         }
                     }
                 } catch (e: Exception) {
                     e.printStackTrace()
                     withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "Error reading file: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(
+                            context,
+                            LanguageService.getLocalizedString(context, R.string.records_import_error, e.localizedMessage ?: ""),
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             }
@@ -471,19 +517,31 @@ fun TransactionsScreen(
     var showClearAllConfirmation by remember { mutableStateOf(false) }
     var showHeaderOptionsMenu by remember { mutableStateOf(false) }
 
-    val dateFormat = remember { SimpleDateFormat("MMM dd, yyyy", Locale.US) }
+    val dateLocale = remember(currentLanguage) {
+        if (currentLanguage == AppLanguage.SWAHILI) Locale.forLanguageTag("sw-TZ") else Locale.US
+    }
     val dayNumberFormat = remember { SimpleDateFormat("d", Locale.US) }
-    val dayOfWeekFormat = remember { SimpleDateFormat("EEE", Locale.US) }
+    val dayOfWeekFormat = remember(dateLocale) { SimpleDateFormat("EEE", dateLocale) }
     val monthYearShortFormat = remember { SimpleDateFormat("MM.yyyy", Locale.US) }
-    val customRangeShortFormat = remember { SimpleDateFormat("dd MMM", Locale.US) }
+    val customRangeShortFormat = remember(dateLocale) { SimpleDateFormat("dd MMM", dateLocale) }
 
     fun handleSwipeDelete(tx: TransactionEntity) {
         viewModel.deleteTransaction(tx)
+        val displayTitleForToast = if (
+            tx.type.equals("TRANSFER", ignoreCase = true) &&
+            (tx.title.startsWith("Transfer:", ignoreCase = true) || tx.title.startsWith("Hamisha", ignoreCase = true))
+        ) {
+            val fromA = tx.fromAccountId?.let { accountMap[it] }
+            val toA = tx.toAccountId?.let { accountMap[it] }
+            if (fromA != null && toA != null) {
+                LanguageService.getLocalizedString(context, R.string.label_transfer_title, fromA.name, toA.name)
+            } else tx.title
+        } else tx.title
         coroutineScope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
             val result = snackbarHostState.showSnackbar(
-                message = "Deleted '${tx.title}'",
-                actionLabel = "Undo",
+                message = LanguageService.getLocalizedString(context, R.string.records_deleted_toast, displayTitleForToast),
+                actionLabel = LanguageService.getLocalizedString(context, R.string.action_undo),
                 duration = SnackbarDuration.Short
             )
             if (result == SnackbarResult.ActionPerformed) {
@@ -510,15 +568,16 @@ fun TransactionsScreen(
         else -> TransactionsSubpage.MAIN
     }
 
-    // Date display titles for navigation
-    val todayTitle = remember(todayAnchorMillis) {
-        "Today · " + SimpleDateFormat("EEE, dd MMM yyyy", Locale.US).format(Date(todayAnchorMillis))
+    // Date display titles for navigation (localized month/day names)
+    val todayWord = stringResource(R.string.label_today)
+    val todayTitle = remember(todayAnchorMillis, currentLanguage, todayWord) {
+        "$todayWord · ${LanguageService.formatLocalizedDate(todayAnchorMillis, "EEE, dd MMM yyyy", currentLanguage)}"
     }
-    val dailyMonthTitle = remember(currentDailyMonthCal) {
-        SimpleDateFormat("MMMM yyyy", Locale.US).format(currentDailyMonthCal.time)
+    val dailyMonthTitle = remember(currentDailyMonthCal, currentLanguage) {
+        LanguageService.formatLocalizedDate(currentDailyMonthCal.timeInMillis, "MMMM yyyy", currentLanguage)
     }
-    val calendarMonthTitle = remember(currentCalendarMonthCal) {
-        SimpleDateFormat("MMMM yyyy", Locale.US).format(currentCalendarMonthCal.time)
+    val calendarMonthTitle = remember(currentCalendarMonthCal, currentLanguage) {
+        LanguageService.formatLocalizedDate(currentCalendarMonthCal.timeInMillis, "MMMM yyyy", currentLanguage)
     }
 
     // Time filter logic based on timeline state (memoized + single Calendar reuse)
@@ -724,7 +783,7 @@ fun TransactionsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 4.dp)) {
                         Text(
-                            text = "Financial Records",
+                            text = stringResource(R.string.records_title),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = if (isAccountsTab) Color.White else MaterialTheme.colorScheme.onBackground,
@@ -733,8 +792,14 @@ fun TransactionsScreen(
                         )
                         Text(
                             text = if (isAccountsTab) {
-                                "${accounts.size} Accounts • Balances & Asset Tracking"
-                            } else "${displayTransactions.size} entries (${selectedPeriod.title})",
+                                stringResource(R.string.records_accounts_subtitle, accounts.size)
+                            } else {
+                                stringResource(
+                                    R.string.records_entries_subtitle,
+                                    pluralStringResource(R.plurals.count_entries, displayTransactions.size, displayTransactions.size),
+                                    selectedPeriod.localizedTitle()
+                                )
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isAccountsTab) SlateGrey400 else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -756,7 +821,7 @@ fun TransactionsScreen(
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.EventNote,
-                                    contentDescription = "Planner",
+                                    contentDescription = stringResource(R.string.nav_planner),
                                     tint = if (isAccountsTab) SlateGrey300 else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -770,7 +835,7 @@ fun TransactionsScreen(
                             ) {
                                 Icon(
                                     Icons.Default.AutoAwesome,
-                                    contentDescription = "AI Advisory",
+                                    contentDescription = stringResource(R.string.nav_advisory),
                                     tint = if (isAccountsTab) SlateGrey300 else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -790,7 +855,7 @@ fun TransactionsScreen(
                         ) {
                             Icon(
                                 imageVector = if (isSearchActive) Icons.Default.SearchOff else Icons.Default.Search,
-                                contentDescription = "Search",
+                                contentDescription = stringResource(R.string.action_search),
                                 tint = if (isAccountsTab) PureWhite else if (isSearchActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
                             )
                         }
@@ -803,7 +868,7 @@ fun TransactionsScreen(
                         ) {
                             Icon(
                                 Icons.Default.UploadFile,
-                                contentDescription = "Import CSV",
+                                contentDescription = stringResource(R.string.records_import_csv),
                                 tint = if (isAccountsTab) MintAccent else MaterialTheme.colorScheme.secondary
                             )
                         }
@@ -817,7 +882,7 @@ fun TransactionsScreen(
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.HelpOutline,
-                                    contentDescription = "Help & User Guide",
+                                    contentDescription = stringResource(R.string.cd_help_guide),
                                     tint = if (isAccountsTab) MintAccent else MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -832,7 +897,7 @@ fun TransactionsScreen(
                             ) {
                                 Icon(
                                     Icons.Default.MoreVert,
-                                    contentDescription = "Options",
+                                    contentDescription = stringResource(R.string.action_options),
                                     tint = if (isAccountsTab) PureWhite else MaterialTheme.colorScheme.onBackground
                                 )
                             }
@@ -842,7 +907,7 @@ fun TransactionsScreen(
                                 onDismissRequest = { showHeaderOptionsMenu = false }
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Export Records (Excel/CSV)") },
+                                    text = { Text(stringResource(R.string.records_export_menu)) },
                                     leadingIcon = { Icon(Icons.Default.Download, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                     onClick = {
                                         showHeaderOptionsMenu = false
@@ -850,7 +915,7 @@ fun TransactionsScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Custom Date Horizon") },
+                                    text = { Text(stringResource(R.string.records_custom_date_horizon)) },
                                     leadingIcon = { Icon(Icons.Default.DateRange, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                                     onClick = {
                                         showHeaderOptionsMenu = false
@@ -858,7 +923,7 @@ fun TransactionsScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Clear All Transactions", color = MaterialTheme.colorScheme.error) },
+                                    text = { Text(stringResource(R.string.records_clear_all_menu), color = MaterialTheme.colorScheme.error) },
                                     leadingIcon = { Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                                     onClick = {
                                         showHeaderOptionsMenu = false
@@ -898,7 +963,7 @@ fun TransactionsScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search merchant, category, subcategory, or notes...") },
+                        placeholder = { Text(stringResource(R.string.records_search_placeholder)) },
                         leadingIcon = {
                             Icon(
                                 Icons.Default.Search,
@@ -910,13 +975,13 @@ fun TransactionsScreen(
                             Row {
                                 if (searchQuery.isNotEmpty()) {
                                     IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Default.Clear, contentDescription = "Clear")
+                                        Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.action_clear))
                                     }
                                 }
                                 IconButton(onClick = {
                                     exitSearchMode()
                                 }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Close Search")
+                                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.records_close_search))
                                 }
                             }
                         },
@@ -953,7 +1018,7 @@ fun TransactionsScreen(
                         modifier = Modifier.height(44.dp),
                         text = {
                             Text(
-                                "All Types",
+                                stringResource(R.string.type_all),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.5.sp,
                                 maxLines = 1,
@@ -975,7 +1040,7 @@ fun TransactionsScreen(
                         modifier = Modifier.height(44.dp),
                         text = {
                             Text(
-                                "Income",
+                                stringResource(R.string.type_income),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.5.sp,
                                 maxLines = 1,
@@ -997,7 +1062,7 @@ fun TransactionsScreen(
                         modifier = Modifier.height(44.dp),
                         text = {
                             Text(
-                                "Expenses",
+                                stringResource(R.string.type_expenses),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.5.sp,
                                 maxLines = 1,
@@ -1019,7 +1084,7 @@ fun TransactionsScreen(
                         modifier = Modifier.height(44.dp),
                         text = {
                             Text(
-                                "Accounts",
+                                stringResource(R.string.label_accounts),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.5.sp,
                                 maxLines = 1,
@@ -1046,21 +1111,22 @@ fun TransactionsScreen(
                     ) {
                         val timelinePeriods = if (isSearchActive) {
                             listOf(
-                                TimePeriodFilter.ALL_TIME to "All Times",
-                                TimePeriodFilter.TODAY to "Today",
-                                TimePeriodFilter.DAILY to "Daily",
-                                TimePeriodFilter.MONTHLY to "Monthly",
-                                TimePeriodFilter.CALENDAR to "Calendar"
+                                TimePeriodFilter.ALL_TIME,
+                                TimePeriodFilter.TODAY,
+                                TimePeriodFilter.DAILY,
+                                TimePeriodFilter.MONTHLY,
+                                TimePeriodFilter.CALENDAR
                             )
                         } else {
                             listOf(
-                                TimePeriodFilter.TODAY to "Today",
-                                TimePeriodFilter.DAILY to "Daily",
-                                TimePeriodFilter.MONTHLY to "Monthly",
-                                TimePeriodFilter.CALENDAR to "Calendar"
+                                TimePeriodFilter.TODAY,
+                                TimePeriodFilter.DAILY,
+                                TimePeriodFilter.MONTHLY,
+                                TimePeriodFilter.CALENDAR
                             )
                         }
-                        timelinePeriods.forEach { (period, title) ->
+                        timelinePeriods.forEach { period ->
+                            val title = period.localizedTitle()
                             val isSelected = selectedPeriod == period
                             Box(
                                 modifier = Modifier
@@ -1127,7 +1193,11 @@ fun TransactionsScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Custom: ${customRangeShortFormat.format(Date(customStartDateMillis))} – ${customRangeShortFormat.format(Date(customEndDateMillis))}",
+                                        text = stringResource(
+                                            R.string.records_custom_range_badge,
+                                            customRangeShortFormat.format(Date(customStartDateMillis)),
+                                            customRangeShortFormat.format(Date(customEndDateMillis))
+                                        ),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -1144,7 +1214,7 @@ fun TransactionsScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
-                                        contentDescription = "Clear Custom Range",
+                                        contentDescription = stringResource(R.string.records_clear_custom_range),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(15.dp)
                                     )
@@ -1193,7 +1263,7 @@ fun TransactionsScreen(
                                     )
                                 }
                                 Text(
-                                    text = "Newest first",
+                                    text = stringResource(R.string.records_sort_newest),
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1250,7 +1320,7 @@ fun TransactionsScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "Previous",
+                                        contentDescription = stringResource(R.string.action_previous),
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -1329,7 +1399,7 @@ fun TransactionsScreen(
                                         .padding(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
                                     val periodTitleText = when (selectedPeriod) {
-                                        TimePeriodFilter.ALL_TIME -> "All Times"
+                                        TimePeriodFilter.ALL_TIME -> TimePeriodFilter.ALL_TIME.localizedTitle()
                                         TimePeriodFilter.TODAY -> todayTitle
                                         TimePeriodFilter.DAILY -> dailyMonthTitle
                                         TimePeriodFilter.MONTHLY -> "$currentMonthlyYear"
@@ -1362,7 +1432,7 @@ fun TransactionsScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                        contentDescription = "Next",
+                                        contentDescription = stringResource(R.string.action_next),
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -1390,7 +1460,7 @@ fun TransactionsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                                    Text("Income", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    Text(stringResource(R.string.type_income), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
                                         text = "$currencySymbol${String.format(Locale.US, "%,.0f", totalIncome)}",
                                         fontSize = 12.sp,
@@ -1402,7 +1472,7 @@ fun TransactionsScreen(
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                                    Text("Expenses", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    Text(stringResource(R.string.type_expenses), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
                                         text = "$currencySymbol${String.format(Locale.US, "%,.0f", totalExpenses)}",
                                         fontSize = 12.sp,
@@ -1414,7 +1484,7 @@ fun TransactionsScreen(
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                                    Text("Net", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    Text(stringResource(R.string.label_net_cash_flow), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
                                         text = "$currencySymbol${String.format(Locale.US, "%,.0f", netTotal)}",
                                         fontSize = 12.sp,
@@ -1443,7 +1513,7 @@ fun TransactionsScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.PieChart,
-                                    contentDescription = "Visual Breakdown & Subcategory Analytics",
+                                    contentDescription = stringResource(R.string.records_visual_breakdown),
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -1549,13 +1619,13 @@ fun TransactionsScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = "Filtered by category: $selectedDrilldownCategory",
+                                                text = stringResource(R.string.records_filtered_category, selectedDrilldownCategory!!),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                                             )
                                             TextButton(onClick = { selectedDrilldownCategory = null }) {
-                                                Text("Clear Filter", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                                Text(stringResource(R.string.records_clear_filter), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
                                             }
                                         }
                                     }
@@ -1580,14 +1650,14 @@ fun TransactionsScreen(
                                             )
                                             Spacer(modifier = Modifier.height(8.dp))
                                             Text(
-                                                text = "No entries today",
+                                                text = stringResource(R.string.records_no_entries_today),
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                             Spacer(modifier = Modifier.height(4.dp))
                                             Text(
-                                                text = "Record an income, expense, or transfer for today.",
+                                                text = stringResource(R.string.records_no_entries_today_sub),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 textAlign = TextAlign.Center
@@ -1602,7 +1672,7 @@ fun TransactionsScreen(
                                             ) {
                                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Add entry", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                Text(stringResource(R.string.records_add_entry), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                             }
                                         }
                                     }
@@ -1664,13 +1734,13 @@ fun TransactionsScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = "Filtered by category: $selectedDrilldownCategory",
+                                                text = stringResource(R.string.records_filtered_category, selectedDrilldownCategory!!),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                                             )
                                             TextButton(onClick = { selectedDrilldownCategory = null }) {
-                                                Text("Clear Filter", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                                Text(stringResource(R.string.records_clear_filter), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
                                             }
                                         }
                                     }
@@ -1694,7 +1764,7 @@ fun TransactionsScreen(
                                             )
                                             Spacer(modifier = Modifier.height(8.dp))
                                             Text(
-                                                text = "No entries in $dailyMonthTitle",
+                                                text = stringResource(R.string.records_no_entries_month, dailyMonthTitle),
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -1709,7 +1779,7 @@ fun TransactionsScreen(
                                             ) {
                                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Add entry", fontSize = 12.sp)
+                                                Text(stringResource(R.string.records_add_entry), fontSize = 12.sp)
                                             }
                                         }
                                     }
@@ -1718,6 +1788,28 @@ fun TransactionsScreen(
                                 dailyWeekSections.forEach { weekSection ->
                                     // Small weekly summary heading inside Daily so removing Weekly tab loses zero info
                                     item(key = "week_${weekSection.weekIndexInMonth}_${weekSection.label}") {
+                                        val weekWord = stringResource(R.string.label_weekly)
+                                        val weekHeaderLabel = remember(weekSection, currentLanguage, weekWord) {
+                                            val sample = weekSection.days.firstOrNull()
+                                            if (sample == null) weekSection.label
+                                            else {
+                                                val weekCal = Calendar.getInstance().apply {
+                                                    firstDayOfWeek = Calendar.MONDAY
+                                                    set(sample.year, sample.month, sample.dayOfMonth, 12, 0, 0)
+                                                }
+                                                val monthMaxDay = weekCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+                                                val mondayCal = (weekCal.clone() as Calendar).apply { set(Calendar.DAY_OF_WEEK, Calendar.MONDAY) }
+                                                val sundayCal = (mondayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 6) }
+                                                val startDay = if (mondayCal.get(Calendar.MONTH) == sample.month) mondayCal.get(Calendar.DAY_OF_MONTH) else 1
+                                                val endDay = if (sundayCal.get(Calendar.MONTH) == sample.month) sundayCal.get(Calendar.DAY_OF_MONTH) else monthMaxDay
+                                                val startMillis = Calendar.getInstance().apply { set(sample.year, sample.month, startDay, 12, 0, 0) }.timeInMillis
+                                                val endMillis = Calendar.getInstance().apply { set(sample.year, sample.month, endDay, 12, 0, 0) }.timeInMillis
+                                                val startStr = LanguageService.formatLocalizedDate(startMillis, "d MMM", currentLanguage)
+                                                val endStr = LanguageService.formatLocalizedDate(endMillis, "d MMM", currentLanguage)
+                                                if (startDay == endDay) "$weekWord ${weekSection.weekIndexInMonth} · $startStr"
+                                                else "$weekWord ${weekSection.weekIndexInMonth} · $startStr – $endStr"
+                                            }
+                                        }
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
                                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -1734,7 +1826,7 @@ fun TransactionsScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
-                                                    text = weekSection.label,
+                                                    text = weekHeaderLabel,
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1775,6 +1867,7 @@ fun TransactionsScreen(
                                         val firstDate = Date(dayBucket.firstDateMillis)
                                         val dayNumberStr = dayNumberFormat.format(firstDate)
                                         val dayOfWeekStr = dayOfWeekFormat.format(firstDate)
+                                        val dayOfWeekInt = Calendar.getInstance().apply { timeInMillis = dayBucket.firstDateMillis }.get(Calendar.DAY_OF_WEEK)
                                         val monthYearStr = monthYearShortFormat.format(firstDate)
 
                                         // Collapsible Sticky Day Header
@@ -1806,7 +1899,7 @@ fun TransactionsScreen(
                                                         ) {
                                                             Icon(
                                                                 imageVector = if (isCollapsed) Icons.Default.ChevronRight else Icons.Default.ExpandMore,
-                                                                contentDescription = if (isCollapsed) "Expand day" else "Collapse day",
+                                                                contentDescription = stringResource(if (isCollapsed) R.string.records_expand_day else R.string.records_collapse_day),
                                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                                 modifier = Modifier.size(18.dp)
                                                             )
@@ -1822,9 +1915,9 @@ fun TransactionsScreen(
                                                             Spacer(modifier = Modifier.width(6.dp))
                                                             Surface(
                                                                 shape = RoundedCornerShape(4.dp),
-                                                                color = when (dayOfWeekStr.lowercase(Locale.US)) {
-                                                                    "sun" -> Color(0xFFDC2626)
-                                                                    "sat" -> Color(0xFF2563EB)
+                                                                color = when (dayOfWeekInt) {
+                                                                    Calendar.SUNDAY -> Color(0xFFDC2626)
+                                                                    Calendar.SATURDAY -> Color(0xFF2563EB)
                                                                     else -> SlateGrey700
                                                                 }
                                                             ) {
@@ -1881,7 +1974,7 @@ fun TransactionsScreen(
                                                             ) {
                                                                 Icon(
                                                                     imageVector = Icons.Default.AddCircleOutline,
-                                                                    contentDescription = "Add for date",
+                                                                    contentDescription = stringResource(R.string.records_add_for_date),
                                                                     tint = MaterialTheme.colorScheme.primary,
                                                                     modifier = Modifier.size(19.dp)
                                                                 )
@@ -1958,7 +2051,7 @@ fun TransactionsScreen(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "Year $yearToastValue",
+                        text = stringResource(R.string.records_year_label, yearToastValue),
                         color = PureWhite,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.5.sp
@@ -1999,7 +2092,7 @@ fun TransactionsScreen(
 
     // Customized Date Range Dialog (Calendar Picker for Start and End Dates)
     if (showCustomDateDialog) {
-        val calendarPickerFormat = remember { SimpleDateFormat("EEE, MMM dd, yyyy", Locale.US) }
+        val calendarPickerFormat = remember(dateLocale) { SimpleDateFormat("EEE, MMM dd, yyyy", dateLocale) }
         var tempStartMillis by remember { mutableLongStateOf(customStartDateMillis) }
         var tempEndMillis by remember { mutableLongStateOf(customEndDateMillis) }
 
@@ -2009,13 +2102,13 @@ fun TransactionsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.DateRange, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Customized Date Range", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.records_custom_range_title), fontWeight = FontWeight.Bold)
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(
-                        text = "Choose the start and end dates from the calendar to filter records:",
+                        text = stringResource(R.string.records_custom_date_horizon),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2023,7 +2116,7 @@ fun TransactionsScreen(
                     // Start Date Selector
                     Column {
                         Text(
-                            text = "Start Date",
+                            text = stringResource(R.string.records_start_date),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2070,7 +2163,7 @@ fun TransactionsScreen(
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
-                                Icon(Icons.Default.CalendarToday, contentDescription = "Pick Start Date", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.CalendarToday, contentDescription = stringResource(R.string.records_pick_start_date), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -2078,7 +2171,7 @@ fun TransactionsScreen(
                     // End Date Selector
                     Column {
                         Text(
-                            text = "End Date",
+                            text = stringResource(R.string.records_end_date),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2125,7 +2218,7 @@ fun TransactionsScreen(
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
-                                Icon(Icons.Default.CalendarToday, contentDescription = "Pick End Date", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.CalendarToday, contentDescription = stringResource(R.string.records_pick_end_date), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -2148,25 +2241,27 @@ fun TransactionsScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Apply Range", color = PureWhite)
+                    Text(stringResource(R.string.records_apply_range), color = PureWhite)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCustomDateDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showCustomDateDialog = false }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
 
     // Delete confirmation dialog
     if (transactionToDelete != null) {
+        val txToDelete = transactionToDelete!!
+        val deleteTitle = localizedTxTitle(txToDelete, accountMap)
         AlertDialog(
             onDismissRequest = { transactionToDelete = null },
-            title = { Text("Delete Transaction?") },
-            text = { Text("Are you sure you want to delete '${transactionToDelete?.title}'?") },
+            title = { Text(stringResource(R.string.records_delete_dialog_title)) },
+            text = { Text(stringResource(R.string.records_delete_dialog_body, deleteTitle)) },
             confirmButton = {
                 Button(
                     onClick = {
-                        transactionToDelete?.let { viewModel.deleteTransaction(it) }
+                        viewModel.deleteTransaction(txToDelete)
                         transactionToDelete = null
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -2174,11 +2269,11 @@ fun TransactionsScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Delete", color = PureWhite)
+                    Text(stringResource(R.string.action_delete), color = PureWhite)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { transactionToDelete = null }) { Text("Cancel") }
+                TextButton(onClick = { transactionToDelete = null }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
@@ -2251,15 +2346,15 @@ fun TransactionsScreen(
             }
             var showEditAccountMenu by remember { mutableStateOf(false) }
             var showEditCategoryMenu by remember { mutableStateOf(false) }
-            val editDateFmt = remember { java.text.SimpleDateFormat("dd/MM/yyyy (EEE)", java.util.Locale.US) }
+            val editDateFmt = remember(dateLocale) { SimpleDateFormat("dd/MM/yyyy (EEE)", dateLocale) }
             val editCategories = remember(editingItem.type) {
-                if (editingItem.type.equals("INCOME", ignoreCase = true)) com.example.domain.CategoryRegistry.getOrderedIncomeCategories(editContext)
-                else com.example.domain.CategoryRegistry.getOrderedExpenseCategories(editContext)
+                if (editingItem.type.equals("INCOME", ignoreCase = true)) CategoryRegistry.getOrderedIncomeCategories(editContext)
+                else CategoryRegistry.getOrderedExpenseCategories(editContext)
             }
 
             AlertDialog(
                 onDismissRequest = { transactionToEdit = null },
-                title = { Text("Edit Transaction", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.records_edit_dialog_title), fontWeight = FontWeight.Bold) },
                 text = {
                     Column(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -2268,14 +2363,14 @@ fun TransactionsScreen(
                         OutlinedTextField(
                             value = editTitle,
                             onValueChange = { editTitle = it },
-                            label = { Text("Description") },
+                            label = { Text(stringResource(R.string.label_description)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("edit_tx_title_input")
                         )
                         OutlinedTextField(
                             value = editAmountStr,
                             onValueChange = { editAmountStr = com.example.ui.components.formatAmountWithCommas(it) },
-                            label = { Text("Amount (${editingItem.currency})") },
+                            label = { Text(stringResource(R.string.records_amount_currency, editingItem.currency)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("edit_tx_amount_input")
@@ -2287,12 +2382,14 @@ fun TransactionsScreen(
                                     editFeeStr = com.example.ui.components.formatAmountWithCommas(input)
                                     editFeeModified = true
                                 },
-                                label = { Text("Transaction Fee (${editingItem.currency})") },
+                                label = { Text(stringResource(R.string.records_fee_currency, editingItem.currency)) },
                                 placeholder = { Text("0") },
                                 supportingText = {
                                     Text(
-                                        if (editFeeModified) "Updated fee will sync its Transaction Fees entry."
-                                        else "Saved fee is kept even if Tariff rates changed."
+                                        stringResource(
+                                            if (editFeeModified) R.string.records_fee_sync_hint
+                                            else R.string.records_fee_kept_hint
+                                        )
                                     )
                                 },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -2315,16 +2412,16 @@ fun TransactionsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("Account", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(stringResource(R.string.label_account), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text(
-                                            accounts.find { it.id == editAccountId }?.name ?: "Select Account",
+                                            accounts.find { it.id == editAccountId }?.name ?: stringResource(R.string.action_select),
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Medium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Icon(Icons.Default.ArrowDropDown, contentDescription = "Select account")
+                                    Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.action_select))
                                 }
                             }
                             DropdownMenu(
@@ -2357,16 +2454,16 @@ fun TransactionsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("Category", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(stringResource(R.string.label_category), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text(
-                                            editCategory.ifBlank { "Select Category" },
+                                            editCategory.ifBlank { stringResource(R.string.action_select) },
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Medium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Icon(Icons.Default.ArrowDropDown, contentDescription = "Select category")
+                                    Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.action_select))
                                 }
                             }
                             DropdownMenu(
@@ -2387,7 +2484,7 @@ fun TransactionsScreen(
                         OutlinedTextField(
                             value = editSubcategory,
                             onValueChange = { editSubcategory = it },
-                            label = { Text("Subcategory") },
+                            label = { Text(stringResource(R.string.label_subcategory)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("edit_tx_subcategory_input")
                         )
@@ -2422,10 +2519,10 @@ fun TransactionsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column {
-                                    Text("Date", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(stringResource(R.string.label_date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(editDateFmt.format(Date(editDateMillis)), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                 }
-                                Icon(Icons.Default.CalendarToday, contentDescription = "Pick date", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.CalendarToday, contentDescription = stringResource(R.string.records_pick_date), modifier = Modifier.size(18.dp))
                             }
                         }
                         // Note: show when enabled in Settings -> Entry sections OR when editing a record that already has a note
@@ -2435,7 +2532,7 @@ fun TransactionsScreen(
                             OutlinedTextField(
                                 value = editNotes,
                                 onValueChange = { editNotes = it },
-                                label = { Text("Note") },
+                                label = { Text(stringResource(R.string.label_note)) },
                                 modifier = Modifier.fillMaxWidth().testTag("edit_tx_notes_input")
                             )
                         }
@@ -2455,7 +2552,7 @@ fun TransactionsScreen(
                                 ) {
                                     Icon(Icons.Default.Receipt, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Text(
-                                        text = "Saved receipt attached (preserved automatically)",
+                                        text = stringResource(R.string.records_receipt_preserved),
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
@@ -2493,11 +2590,11 @@ fun TransactionsScreen(
                         ),
                         modifier = Modifier.testTag("edit_tx_save_button")
                     ) {
-                        Text("Save Changes", color = PureWhite)
+                        Text(stringResource(R.string.action_save_changes), color = PureWhite)
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { transactionToEdit = null }) { Text("Cancel") }
+                    TextButton(onClick = { transactionToEdit = null }) { Text(stringResource(R.string.action_cancel)) }
                 }
             )
         }
@@ -2521,9 +2618,9 @@ fun TransactionsScreen(
     if (showClearAllConfirmation) {
         AlertDialog(
             onDismissRequest = { showClearAllConfirmation = false },
-            title = { Text("Clear All Records?", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error) },
+            title = { Text(stringResource(R.string.records_clear_all_title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error) },
             text = {
-                Text("Are you sure you want to delete ALL transaction records? This will delete all entries and reset your account balances to their initial figures.")
+                Text(stringResource(R.string.records_clear_all_body))
             },
             confirmButton = {
                 Button(
@@ -2536,11 +2633,11 @@ fun TransactionsScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Clear All", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.records_clear_all_btn), color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearAllConfirmation = false }) { Text("Cancel") }
+                TextButton(onClick = { showClearAllConfirmation = false }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
@@ -2578,13 +2675,8 @@ fun TransactionsScreen(
                 viewModel.importTransactionsWithAutoCreation(
                     transactionsToImport = transactionsToImport,
                     rowAccountNames = parseResult.itemAccountNames
-                ) { count, newAccs, newCats, newSubs ->
-                    val msg = buildString {
-                        append("Extracted and added $count entries to your personal info!")
-                        if (newAccs > 0) append(" ($newAccs new accounts)")
-                        if (newCats > 0) append(" ($newCats new categories)")
-                        if (newSubs > 0) append(" ($newSubs new subcategories)")
-                    }
+                ) { count, _, _, _ ->
+                    val msg = LanguageService.getLocalizedString(context, R.string.records_import_success, count)
                     Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                 }
                 importParseResult = null
@@ -2599,11 +2691,11 @@ fun TransactionsScreen(
 
         AlertDialog(
             onDismissRequest = { showExportDialog = false },
-            title = { Text("Export Financial Statements", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.records_export_title), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Share or export your statements as a comprehensive report (with #GRACED seal) or raw CSV data:",
+                        text = stringResource(R.string.records_export_body),
                         style = MaterialTheme.typography.bodyMedium
                     )
 
@@ -2615,7 +2707,12 @@ fun TransactionsScreen(
                                 putExtra(Intent.EXTRA_TITLE, "GFinance Financial Statement")
                                 type = "text/plain"
                             }
-                            context.startActivity(Intent.createChooser(sendIntent, "Share Statement"))
+                            context.startActivity(
+                                Intent.createChooser(
+                                    sendIntent,
+                                    LanguageService.getLocalizedString(context, R.string.records_export_share_btn)
+                                )
+                            )
                             showExportDialog = false
                         },
                         colors = ButtonDefaults.buttonColors(
@@ -2626,7 +2723,7 @@ fun TransactionsScreen(
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Share Statement (#GRACED Format)", color = PureWhite)
+                        Text(stringResource(R.string.records_export_share_btn), color = PureWhite)
                     }
 
                     OutlinedButton(
@@ -2637,19 +2734,24 @@ fun TransactionsScreen(
                                 putExtra(Intent.EXTRA_TITLE, "GFinance_Transactions.csv")
                                 type = "text/comma-separated-values"
                             }
-                            context.startActivity(Intent.createChooser(sendIntent, "Export CSV"))
+                            context.startActivity(
+                                Intent.createChooser(
+                                    sendIntent,
+                                    LanguageService.getLocalizedString(context, R.string.records_export_csv_btn)
+                                )
+                            )
                             showExportDialog = false
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Export CSV Raw File")
+                        Text(stringResource(R.string.records_export_csv_btn))
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showExportDialog = false }) { Text("Close") }
+                TextButton(onClick = { showExportDialog = false }) { Text(stringResource(R.string.action_close)) }
             }
         )
     }
@@ -2679,7 +2781,7 @@ fun TransactionsScreen(
                 val toAcc = accounts.find { it.id == toAccountId }
                 val finalTitle = title.ifBlank {
                     if (type == "TRANSFER" && fromAcc != null && toAcc != null) {
-                        "Transfer: ${fromAcc.name} → ${toAcc.name}"
+                        LanguageService.getLocalizedString(context, R.string.label_transfer_title, fromAcc.name, toAcc.name)
                     } else {
                         description.ifBlank { note.ifBlank { category } }
                     }
@@ -2716,13 +2818,18 @@ fun TransactionDetailDialog(
     onDelete: () -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
+    val currentLanguage by LanguageService.currentLanguage.collectAsState()
     val isIncome = transaction.type.equals("INCOME", ignoreCase = true)
     val isTransfer = transaction.type.equals("TRANSFER", ignoreCase = true) ||
             transaction.type in listOf("INVESTMENT", "SAVINGS_TRANSFER", "GOAL_CONTRIBUTION")
     val isExpense = !isIncome && !isTransfer
     val currencySymbol = CurrencyService.getSymbol(baseCurrency)
     val convertedAmount = CurrencyService.convert(transaction.amount, transaction.currency, baseCurrency)
-    val fullDateFormat = remember { SimpleDateFormat("EEEE, MMMM dd, yyyy • hh:mm a", Locale.US) }
+    val displayTitle = localizedTxTitle(transaction, accountMap)
+    val displayType = localizedTxTypeLabel(transaction.type)
+    val fullDateFormatted = remember(transaction.dateMillis, currentLanguage) {
+        LanguageService.formatLocalizedDate(transaction.dateMillis, "EEEE, MMMM dd, yyyy • hh:mm a", currentLanguage)
+    }
 
     val formattedAmount = if (convertedAmount % 1.0 == 0.0) {
         "$currencySymbol${String.format(Locale.US, "%,.0f", convertedAmount)}/="
@@ -2747,7 +2854,7 @@ fun TransactionDetailDialog(
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
-                        text = transaction.type,
+                        text = displayType,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
                         color = when {
@@ -2774,7 +2881,7 @@ fun TransactionDetailDialog(
                         ) {
                             Icon(
                                 imageVector = if (isRed) Icons.Default.Flag else Icons.Default.Bolt,
-                                contentDescription = if (isRed) "Needs Check" else "Auto Verified",
+                                contentDescription = stringResource(if (isRed) R.string.label_needs_check else R.string.label_auto_verified),
                                 tint = badgeTint,
                                 modifier = Modifier.size(15.dp)
                             )
@@ -2814,20 +2921,24 @@ fun TransactionDetailDialog(
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = if (isRed) "Needs Check (Auto-Detected SMS)" else "Auto-Detected & Verified",
+                                    text = stringResource(if (isRed) R.string.records_needs_check_sms else R.string.records_auto_detected_verified),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
                                     color = if (isRed) bannerTint else bannerTextColor
                                 )
                                 Text(
                                     text = if (isRed && transaction.checkNote.isNotBlank()) transaction.checkNote
-                                    else "Automatically recorded from SMS. Tap 'Edit' below to correct counterparty, account, or category (clears flag).",
+                                    else stringResource(R.string.auto_correct_remembers_merchant),
                                     fontSize = 11.sp,
                                     color = bannerTextColor.copy(alpha = 0.85f)
                                 )
                                 if (transaction.balanceGap != null && kotlin.math.abs(transaction.balanceGap) > 0.01) {
                                     Text(
-                                        text = "Balance gap: ${transaction.currency} ${String.format(Locale.US, "%,.2f", transaction.balanceGap)}",
+                                        text = stringResource(
+                                            R.string.records_balance_gap,
+                                            transaction.currency,
+                                            String.format(Locale.US, "%,.2f", transaction.balanceGap)
+                                        ),
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = financeColors.expense
@@ -2835,7 +2946,7 @@ fun TransactionDetailDialog(
                                 }
                                 if (transaction.possibleDuplicateOf != null) {
                                     Text(
-                                        text = "Possible duplicate of entry #${transaction.possibleDuplicateOf}",
+                                        text = stringResource(R.string.records_possible_duplicate, transaction.possibleDuplicateOf),
                                         fontSize = 10.5.sp,
                                         color = financeColors.expense
                                     )
@@ -2865,17 +2976,20 @@ fun TransactionDetailDialog(
                     if (transaction.currency != baseCurrency) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Original: ${CurrencyService.getSymbol(transaction.currency)}${String.format(Locale.US, "%,.2f", transaction.amount)}",
+                            text = stringResource(
+                                R.string.records_original_amount,
+                                "${CurrencyService.getSymbol(transaction.currency)}${String.format(Locale.US, "%,.2f", transaction.amount)}"
+                            ),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                DetailRow(label = "Title", value = transaction.title)
+                DetailRow(label = stringResource(R.string.label_title), value = displayTitle)
 
                 DetailRow(
-                    label = "Category",
+                    label = stringResource(R.string.label_category),
                     value = if (transaction.subcategory.isNotBlank()) {
                         "${transaction.category} › ${transaction.subcategory}"
                     } else transaction.category
@@ -2885,26 +2999,26 @@ fun TransactionDetailDialog(
                 val toAcc = transaction.toAccountId?.let { accountMap[it]?.name }
                 if (fromAcc != null || toAcc != null) {
                     DetailRow(
-                        label = "Account",
+                        label = stringResource(R.string.label_account),
                         value = when {
                             fromAcc != null && toAcc != null -> "$fromAcc → $toAcc"
                             fromAcc != null -> fromAcc
-                            else -> toAcc ?: "Standard Account"
+                            else -> toAcc ?: stringResource(R.string.label_standard_account)
                         }
                     )
                 }
 
                 if (transaction.transferRateOrFee > 0) {
                     DetailRow(
-                        label = "Fee / Transfer Rate",
+                        label = stringResource(R.string.records_fee_rate_label),
                         value = "$currencySymbol${String.format(Locale.US, "%,.2f", transaction.transferRateOrFee)}"
                     )
                 }
 
-                DetailRow(label = "Date & Time", value = fullDateFormat.format(Date(transaction.dateMillis)))
+                DetailRow(label = stringResource(R.string.label_date_time), value = fullDateFormatted)
 
                 if (transaction.notes.isNotBlank()) {
-                    DetailRow(label = "Notes", value = transaction.notes)
+                    DetailRow(label = stringResource(R.string.label_notes), value = transaction.notes)
                 }
 
                 // Attached Receipt Preview Card (if receipt image was saved)
@@ -2949,14 +3063,14 @@ fun TransactionDetailDialog(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = "Attached Receipt",
+                                        text = stringResource(R.string.records_attached_receipt),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                                 Text(
-                                    text = if (isReceiptExpanded) "Collapse" else "Expand",
+                                    text = stringResource(if (isReceiptExpanded) R.string.action_collapse else R.string.action_expand),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary
@@ -2967,7 +3081,7 @@ fun TransactionDetailDialog(
                             if (bmp != null) {
                                 Image(
                                     bitmap = bmp.asImageBitmap(),
-                                    contentDescription = "Attached Receipt Photo",
+                                    contentDescription = stringResource(R.string.records_attached_receipt_photo),
                                     contentScale = if (isReceiptExpanded) ContentScale.Fit else ContentScale.Crop,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2989,7 +3103,7 @@ fun TransactionDetailDialog(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "Loading receipt preview...",
+                                        text = stringResource(R.string.records_loading_receipt),
                                         fontSize = 11.5.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -3008,7 +3122,7 @@ fun TransactionDetailDialog(
                                 Box(modifier = Modifier.padding(8.dp)) {
                                     Image(
                                         bitmap = receiptBitmap!!.asImageBitmap(),
-                                        contentDescription = "Full Receipt Photo",
+                                        contentDescription = stringResource(R.string.records_full_receipt_photo),
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -3023,7 +3137,7 @@ fun TransactionDetailDialog(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Close,
-                                            contentDescription = "Close Full Receipt",
+                                            contentDescription = stringResource(R.string.records_close_full_receipt),
                                             tint = PureWhite
                                         )
                                     }
@@ -3041,7 +3155,7 @@ fun TransactionDetailDialog(
                             .padding(10.dp)
                     ) {
                         Text(
-                            "Original Source Text:",
+                            stringResource(R.string.records_original_source_text),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -3064,7 +3178,7 @@ fun TransactionDetailDialog(
                 ) {
                     Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Delete", fontSize = 12.sp)
+                    Text(stringResource(R.string.action_delete), fontSize = 12.sp)
                 }
                 Button(
                     onClick = onEdit,
@@ -3075,13 +3189,13 @@ fun TransactionDetailDialog(
                 ) {
                     Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Edit", fontSize = 12.sp, color = PureWhite)
+                    Text(stringResource(R.string.action_edit), fontSize = 12.sp, color = PureWhite)
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.action_close), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )
@@ -3175,7 +3289,7 @@ fun SwipeableTransactionRow(
                     SwipeToDismissBoxValue.EndToStart -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "Delete",
+                                text = stringResource(R.string.action_delete),
                                 color = PureWhite,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
@@ -3183,7 +3297,7 @@ fun SwipeableTransactionRow(
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
                                 imageVector = Icons.Default.Delete,
-                                contentDescription = "Delete Transaction",
+                                contentDescription = stringResource(R.string.records_delete_tx_cd),
                                 tint = PureWhite,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -3193,13 +3307,13 @@ fun SwipeableTransactionRow(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
-                                contentDescription = "Edit Transaction",
+                                contentDescription = stringResource(R.string.records_edit_dialog_title),
                                 tint = PureWhite,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Edit",
+                                text = stringResource(R.string.action_edit),
                                 color = PureWhite,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
@@ -3250,14 +3364,17 @@ fun TransactionRowItem(
         "$currencySymbol${String.format(Locale.US, "%,.2f", convertedAmount)}"
     }
 
+    val defaultAccountLabel = stringResource(R.string.label_account)
     val accountText = when {
-        item.fromAccountId != null && item.toAccountId != null -> "${accountMap[item.fromAccountId]?.name ?: "Account"} → ${accountMap[item.toAccountId]?.name ?: "Account"}"
-        item.toAccountId != null && item.type.equals("INCOME", ignoreCase = true) -> accountMap[item.toAccountId]?.name ?: "Account"
-        item.fromAccountId != null -> accountMap[item.fromAccountId]?.name ?: "Account"
-        item.toAccountId != null -> accountMap[item.toAccountId]?.name ?: "Account"
+        item.fromAccountId != null && item.toAccountId != null -> "${accountMap[item.fromAccountId]?.name ?: defaultAccountLabel} → ${accountMap[item.toAccountId]?.name ?: defaultAccountLabel}"
+        item.toAccountId != null && item.type.equals("INCOME", ignoreCase = true) -> accountMap[item.toAccountId]?.name ?: defaultAccountLabel
+        item.fromAccountId != null -> accountMap[item.fromAccountId]?.name ?: defaultAccountLabel
+        item.toAccountId != null -> accountMap[item.toAccountId]?.name ?: defaultAccountLabel
         item.notes.isNotBlank() -> item.notes
-        else -> "Account"
+        else -> defaultAccountLabel
     }
+    val displayTitle = localizedTxTitle(item, accountMap)
+    val displayType = localizedTxTypeLabel(item.type)
 
     Surface(
         modifier = modifier
@@ -3314,7 +3431,7 @@ fun TransactionRowItem(
                         Spacer(modifier = Modifier.width(4.dp))
                     }
                     Text(
-                        text = if (item.subcategory.isNotBlank()) item.subcategory else item.type,
+                        text = if (item.subcategory.isNotBlank()) item.subcategory else displayType,
                         style = MaterialTheme.typography.bodySmall,
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -3335,7 +3452,7 @@ fun TransactionRowItem(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = item.title,
+                        text = displayTitle,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -3360,7 +3477,7 @@ fun TransactionRowItem(
                             ) {
                                 Icon(
                                     imageVector = if (isRed) Icons.Default.Flag else Icons.Default.Bolt,
-                                    contentDescription = if (isRed) "Needs check" else "Auto verified",
+                                    contentDescription = stringResource(if (isRed) R.string.label_needs_check else R.string.label_auto_verified),
                                     tint = badgeTint,
                                     modifier = Modifier.size(11.dp)
                                 )
@@ -3415,9 +3532,18 @@ fun MonthlyBreakdownList(
     onSelectMonth: (Int) -> Unit
 ) {
     val financeColors = LocalFinanceColors.current
-    val monthNames = remember { listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec") }
+    val currentLanguage by LanguageService.currentLanguage.collectAsState()
+    val monthNames = remember(currentLanguage) {
+        val locale = if (currentLanguage == AppLanguage.SWAHILI) Locale.forLanguageTag("sw-TZ") else Locale.US
+        val fmt = SimpleDateFormat("MMM", locale)
+        val c = Calendar.getInstance()
+        (0..11).map { mIdx ->
+            c.set(2026, mIdx, 15)
+            fmt.format(c.time)
+        }
+    }
 
-    val monthsData = remember(year, transactions, baseCurrency) {
+    val monthsData = remember(year, transactions, baseCurrency, monthNames) {
         val nowCal = Calendar.getInstance()
         val currentYear = nowCal.get(Calendar.YEAR)
         val currentMonth = nowCal.get(Calendar.MONTH)
@@ -3521,7 +3647,7 @@ fun MonthlyBreakdownList(
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Net: $currencySymbol${String.format(Locale.US, "%,.0f", item.net)}/=",
+                            text = stringResource(R.string.records_cal_net, "$currencySymbol${String.format(Locale.US, "%,.0f", item.net)}/="),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (item.net >= 0) financeColors.positive else financeColors.expense,
@@ -3564,6 +3690,7 @@ fun CalendarViewContent(
     onSwipeDelete: ((TransactionEntity) -> Unit)? = null
 ) {
     val financeColors = LocalFinanceColors.current
+    val currentLanguage by LanguageService.currentLanguage.collectAsState()
     val year = calendarMonthCal.get(Calendar.YEAR)
     val month = calendarMonthCal.get(Calendar.MONTH)
     val maxDays = calendarMonthCal.getActualMaximum(Calendar.DAY_OF_MONTH)
@@ -3589,8 +3716,18 @@ fun CalendarViewContent(
             set(year, month, safeSelectedDay, 12, 0, 0)
         }
     }
-    val selectedDayTitle = remember(selectedDayCal) {
-        SimpleDateFormat("EEEE, dd MMMM yyyy", Locale.US).format(selectedDayCal.time)
+    val selectedDayTitle = remember(selectedDayCal, currentLanguage) {
+        LanguageService.formatLocalizedDate(selectedDayCal.timeInMillis, "EEEE, dd MMMM yyyy", currentLanguage)
+    }
+    val weekdayHeaders = remember(currentLanguage) {
+        val locale = if (currentLanguage == AppLanguage.SWAHILI) Locale.forLanguageTag("sw-TZ") else Locale.US
+        val fmt = SimpleDateFormat("EEE", locale)
+        // 2026-01-04 is a Sunday
+        val c = Calendar.getInstance()
+        (0..6).map { offset ->
+            c.set(2026, Calendar.JANUARY, 4 + offset, 12, 0, 0)
+            fmt.format(c.time).uppercase(locale)
+        }
     }
 
     val selectedDayIncome = selectedDayTxs.filter { it.type.equals("INCOME", ignoreCase = true) }
@@ -3620,7 +3757,7 @@ fun CalendarViewContent(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceAround
                     ) {
-                        listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT").forEachIndexed { idx, dayName ->
+                        weekdayHeaders.forEachIndexed { idx, dayName ->
                             Text(
                                 text = dayName,
                                 fontSize = 11.sp,
@@ -3748,7 +3885,7 @@ fun CalendarViewContent(
                         )
                         Row(modifier = Modifier.padding(top = 2.dp)) {
                             Text(
-                                text = "In: $currencySymbol${String.format(Locale.US, "%,.0f", selectedDayIncome)}/=",
+                                text = stringResource(R.string.records_cal_in, "$currencySymbol${String.format(Locale.US, "%,.0f", selectedDayIncome)}/="),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = IncomeBlueDarkSurface,
@@ -3758,7 +3895,7 @@ fun CalendarViewContent(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Out: $currencySymbol${String.format(Locale.US, "%,.0f", selectedDayExpense)}/=",
+                                text = stringResource(R.string.records_cal_out, "$currencySymbol${String.format(Locale.US, "%,.0f", selectedDayExpense)}/="),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = ExpenseRedDarkSurface,
@@ -3775,7 +3912,7 @@ fun CalendarViewContent(
                     ) {
                         Icon(
                             imageVector = Icons.Default.AddCircle,
-                            contentDescription = "Add for this day",
+                            contentDescription = stringResource(R.string.records_add_for_day),
                             tint = MintAccent,
                             modifier = Modifier.size(26.dp)
                         )
@@ -3799,7 +3936,7 @@ fun CalendarViewContent(
                         Icon(Icons.Default.EventBusy, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "No records on this date",
+                            text = stringResource(R.string.records_no_records_date),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -3811,7 +3948,7 @@ fun CalendarViewContent(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Add Record for this Day", fontSize = 12.sp)
+                            Text(stringResource(R.string.records_add_record_for_day), fontSize = 12.sp)
                         }
                     }
                 }
@@ -3894,8 +4031,8 @@ fun AccountsPeriodTransactionsContent(
                         Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = MintAccent, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
-                            Text("Total Net Worth & Balance Sheet", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PureWhite)
-                            Text("View assets, liabilities, and multi-account ratios", fontSize = 11.sp, color = SlateGrey300)
+                            Text(stringResource(R.string.records_net_worth_title), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PureWhite, maxLines = 2)
+                            Text(stringResource(R.string.records_net_worth_sub), fontSize = 11.sp, color = SlateGrey300, maxLines = 2)
                         }
                     }
                     Icon(Icons.Default.ChevronRight, contentDescription = null, tint = SlateGrey300)
@@ -3986,13 +4123,13 @@ fun AccountsPeriodTransactionsContent(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Period Inflow: $currencySymbol${String.format(Locale.US, "%,.0f", accInflow)}/=",
+                                text = stringResource(R.string.records_period_inflow, "$currencySymbol${String.format(Locale.US, "%,.0f", accInflow)}/="),
                                 fontSize = 11.sp,
                                 color = financeColors.income,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Period Outflow: $currencySymbol${String.format(Locale.US, "%,.0f", accOutflow)}/=",
+                                text = stringResource(R.string.records_period_outflow, "$currencySymbol${String.format(Locale.US, "%,.0f", accOutflow)}/="),
                                 fontSize = 11.sp,
                                 color = financeColors.expense,
                                 fontWeight = FontWeight.SemiBold

@@ -22,11 +22,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.*
 import com.example.domain.*
 import com.example.ui.AllocationGroupWithSubdivisions
@@ -65,13 +68,13 @@ fun DefaultBaseCurrencyDetailView(
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Currencies", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                text = { Text(stringResource(R.string.set_curr_tab_currencies), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.Paid, contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Converter", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                text = { Text(stringResource(R.string.set_curr_tab_converter), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
         }
@@ -97,15 +100,15 @@ fun DefaultBaseCurrencyDetailView(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Active Base Currency", color = PureWhite.copy(alpha = 0.85f), fontSize = 12.sp)
+                                Text(stringResource(R.string.set_curr_active_label), color = PureWhite.copy(alpha = 0.85f), fontSize = 12.sp)
                                 Text(
-                                    text = if (baseCurrency == "TZS") "TZS (Tanzanian Shilling)" else baseCurrency,
+                                    text = if (baseCurrency == "TZS") "TZS (TSh)" else baseCurrency,
                                     color = PureWhite,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 18.sp
                                 )
                                 Text(
-                                    text = "Symbol: $currencySymbol",
+                                    text = stringResource(R.string.set_curr_symbol_val, currencySymbol),
                                     color = PaleGreenContainer,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp
@@ -126,7 +129,7 @@ fun DefaultBaseCurrencyDetailView(
 
                 item {
                     Text(
-                        text = "Global calculations, dashboard summaries, budget metrics, and pie chart breakdowns are automatically calculated in your selected base currency.",
+                        text = stringResource(R.string.set_curr_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.onSurfaceVariant
                     )
@@ -172,7 +175,7 @@ fun DefaultBaseCurrencyDetailView(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = if (curr == "TZS") "TZS (Tanzanian Shilling - TSh)" else curr,
+                                        text = if (curr == "TZS") "TZS (TSh)" else curr,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp,
                                         color = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface
@@ -192,7 +195,7 @@ fun DefaultBaseCurrencyDetailView(
                                     modifier = Modifier.size(22.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.Check, contentDescription = "Selected", tint = PureWhite, modifier = Modifier.size(14.dp))
+                                        Icon(Icons.Default.Check, contentDescription = stringResource(R.string.label_selected), tint = PureWhite, modifier = Modifier.size(14.dp))
                                     }
                                 }
                             }
@@ -209,20 +212,20 @@ fun DefaultBaseCurrencyDetailView(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Text("Real-Time Exchange Rate Calculator", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = colorScheme.onSurface)
-                            Text("Convert any foreign currency into your active base currency ($baseCurrency) using calibrated market exchange rates.", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.set_curr_calc_title), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = colorScheme.onSurface)
+                            Text(stringResource(R.string.set_curr_calc_desc, baseCurrency), fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
 
                             OutlinedTextField(
                                 value = calcAmountInput,
                                 onValueChange = { calcAmountInput = it },
-                                label = { Text("Amount to convert") },
+                                label = { Text(stringResource(R.string.set_curr_amount_label)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp)
                             )
 
-                            Text("Select Source Currency:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
+                            Text("${stringResource(R.string.action_select)} ${stringResource(R.string.set_curr_tab_currencies)}:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -254,7 +257,7 @@ fun DefaultBaseCurrencyDetailView(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) {
-                                    Text("Converted Equivalent in $baseCurrency:", fontSize = 11.5.sp, color = colorScheme.onPrimaryContainer)
+                                    Text(stringResource(R.string.set_curr_converted_label, baseCurrency), fontSize = 11.5.sp, color = colorScheme.onPrimaryContainer)
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = CurrencyService.formatDisplayAmount(converted, baseCurrency, withSuffixSlashEquals = true),
@@ -263,7 +266,11 @@ fun DefaultBaseCurrencyDetailView(
                                         color = colorScheme.onPrimaryContainer
                                     )
                                     Text(
-                                        text = "Rate: 1 $calcSourceCurrency = ${CurrencyService.formatDisplayAmount(CurrencyService.convert(1.0, calcSourceCurrency, baseCurrency), baseCurrency)}",
+                                        text = stringResource(
+                                            R.string.set_curr_rate_val,
+                                            calcSourceCurrency,
+                                            CurrencyService.formatDisplayAmount(CurrencyService.convert(1.0, calcSourceCurrency, baseCurrency), baseCurrency)
+                                        ),
                                         fontSize = 11.sp,
                                         color = colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                                         modifier = Modifier.padding(top = 4.dp)
@@ -338,7 +345,7 @@ fun AccountsGroupingsDetailView(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
-                Text("Total Net Worth In Accounts", fontSize = 12.sp, color = SlateGrey300, fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.label_total_wealth), fontSize = 12.sp, color = SlateGrey300, fontWeight = FontWeight.Medium)
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = CurrencyService.formatDisplayAmount(totalAccountWealth, baseCurrency, withSuffixSlashEquals = true),
@@ -363,7 +370,7 @@ fun AccountsGroupingsDetailView(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Add Account", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(stringResource(R.string.ac_add_account), fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
 
                     Button(
@@ -376,7 +383,7 @@ fun AccountsGroupingsDetailView(
                     ) {
                         Icon(Icons.Default.SyncAlt, contentDescription = null, modifier = Modifier.size(16.dp), tint = SlateGrey900)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Transfer", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = SlateGrey900)
+                        Text(stringResource(R.string.type_transfer), fontWeight = FontWeight.Bold, fontSize = 12.sp, color = SlateGrey900, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
 
@@ -394,7 +401,7 @@ fun AccountsGroupingsDetailView(
                     ) {
                         Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Rearrange Accounts", fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                        Text(stringResource(R.string.accounts_reorder_btn), fontWeight = FontWeight.SemiBold, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
 
                     OutlinedButton(
@@ -408,7 +415,7 @@ fun AccountsGroupingsDetailView(
                     ) {
                         Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Rearrange Groups", fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                        Text(stringResource(R.string.accounts_reorder_groups), fontWeight = FontWeight.SemiBold, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -425,12 +432,17 @@ fun AccountsGroupingsDetailView(
         ) {
             allGroups.forEach { grp ->
                 val isSelected = selectedGroupFilter == grp
+                val displayGroup = when {
+                    grp == "All" -> stringResource(R.string.entry_group_all)
+                    grp == "General" -> stringResource(R.string.label_general)
+                    else -> grp
+                }
                 FilterChip(
                     selected = isSelected,
                     onClick = { selectedGroupFilter = grp },
                     label = {
                         Text(
-                            grp,
+                            displayGroup,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -455,8 +467,13 @@ fun AccountsGroupingsDetailView(
         ) {
             if (filteredAccounts.isEmpty()) {
                 item {
+                    val emptyGrpLabel = when {
+                        selectedGroupFilter == "All" -> stringResource(R.string.entry_group_all)
+                        selectedGroupFilter == "General" -> stringResource(R.string.label_general)
+                        else -> selectedGroupFilter
+                    }
                     Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        Text("No accounts found in this group.", color = colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.entry_no_accounts_in_group, emptyGrpLabel), color = colorScheme.onSurfaceVariant)
                     }
                 }
             } else {
@@ -504,7 +521,7 @@ fun AccountsGroupingsDetailView(
                                             color = colorScheme.surfaceVariant
                                         ) {
                                             Text(
-                                                text = acc.group.ifBlank { "General" },
+                                                text = acc.group.ifBlank { stringResource(R.string.label_general) },
                                                 fontSize = 10.sp,
                                                 color = colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
@@ -532,7 +549,7 @@ fun AccountsGroupingsDetailView(
                                     }
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = "${acc.type} • Initial: ${acc.currency} ${String.format(Locale.US, "%,.2f", acc.initialBalance)}",
+                                        text = "${acc.type} • ${stringResource(R.string.accounts_initial_balance, acc.currency)}: ${String.format(Locale.US, "%,.2f", acc.initialBalance)}",
                                         fontSize = 11.sp,
                                         color = colorScheme.onSurfaceVariant
                                     )
@@ -549,14 +566,14 @@ fun AccountsGroupingsDetailView(
 
                                 Box {
                                     IconButton(onClick = { menuExpanded = true }) {
-                                        Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = colorScheme.onSurfaceVariant)
+                                        Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.action_options), tint = colorScheme.onSurfaceVariant)
                                     }
                                     DropdownMenu(
                                         expanded = menuExpanded,
                                         onDismissRequest = { menuExpanded = false }
                                     ) {
                                         DropdownMenuItem(
-                                            text = { Text("Move Up in Order") },
+                                            text = { Text(stringResource(R.string.accounts_move_acc_up)) },
                                             onClick = {
                                                 menuExpanded = false
                                                 onMoveAccount?.invoke(acc.id, true)
@@ -565,7 +582,7 @@ fun AccountsGroupingsDetailView(
                                             enabled = accIndex > 0
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Move Down in Order") },
+                                            text = { Text(stringResource(R.string.accounts_move_acc_down)) },
                                             onClick = {
                                                 menuExpanded = false
                                                 onMoveAccount?.invoke(acc.id, false)
@@ -575,7 +592,7 @@ fun AccountsGroupingsDetailView(
                                         )
                                         HorizontalDivider()
                                         DropdownMenuItem(
-                                            text = { Text("Edit / Rename") },
+                                            text = { Text(stringResource(R.string.ac_edit_account)) },
                                             onClick = {
                                                 menuExpanded = false
                                                 onEditAccount(acc)
@@ -583,7 +600,7 @@ fun AccountsGroupingsDetailView(
                                             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Delete Account", color = financeColors.expense) },
+                                            text = { Text(stringResource(R.string.action_delete), color = financeColors.expense) },
                                             onClick = {
                                                 menuExpanded = false
                                                 onDeleteAccount(acc)
@@ -608,13 +625,13 @@ fun AccountsGroupingsDetailView(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.SwapVert, contentDescription = null, tint = colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Rearrange Accounts", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = colorScheme.onSurface)
+                    Text(stringResource(R.string.accounts_reorder_btn), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = colorScheme.onSurface)
                 }
             },
             text = {
                 Column(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                     Text(
-                        "Reorder accounts according to your needs. Use the arrows to move accounts up or down.",
+                        stringResource(R.string.accounts_reorder_hint),
                         fontSize = 12.sp,
                         color = colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 10.dp)
@@ -674,7 +691,7 @@ fun AccountsGroupingsDetailView(
                                         ) {
                                             Icon(
                                                 Icons.Default.KeyboardArrowUp,
-                                                contentDescription = "Move Up",
+                                                contentDescription = stringResource(R.string.action_move_up),
                                                 tint = if (idx > 0) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                             )
                                         }
@@ -685,7 +702,7 @@ fun AccountsGroupingsDetailView(
                                         ) {
                                             Icon(
                                                 Icons.Default.KeyboardArrowDown,
-                                                contentDescription = "Move Down",
+                                                contentDescription = stringResource(R.string.action_move_down),
                                                 tint = if (idx < accounts.size - 1) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                             )
                                         }
@@ -704,7 +721,7 @@ fun AccountsGroupingsDetailView(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Done", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_done), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -712,7 +729,7 @@ fun AccountsGroupingsDetailView(
                     onClick = { onResetAccountOrder?.invoke() },
                     colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.primary)
                 ) {
-                    Text("Reset Default")
+                    Text(stringResource(R.string.action_reset))
                 }
             }
         )
@@ -727,13 +744,13 @@ fun AccountsGroupingsDetailView(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Tune, contentDescription = null, tint = colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Rearrange Account Groups", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = colorScheme.onSurface)
+                    Text(stringResource(R.string.accounts_reorder_groups), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = colorScheme.onSurface)
                 }
             },
             text = {
                 Column(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                     Text(
-                        "Reorder account categories/groups (e.g. Banks, Mobile Money, Cash) according to your needs.",
+                        stringResource(R.string.accounts_reorder_hint),
                         fontSize = 12.sp,
                         color = colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 10.dp)
@@ -768,8 +785,13 @@ fun AccountsGroupingsDetailView(
                                         }
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column {
-                                            Text(grpName, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = colorScheme.onSurface)
-                                            Text("$count ${if (count == 1) "account" else "accounts"}", fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
+                                            Text(
+                                                if (grpName == "General") stringResource(R.string.label_general) else grpName,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                color = colorScheme.onSurface
+                                            )
+                                            Text(stringResource(R.string.backup_acc_count, count), fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
                                         }
                                     }
 
@@ -781,7 +803,7 @@ fun AccountsGroupingsDetailView(
                                         ) {
                                             Icon(
                                                 Icons.Default.KeyboardArrowUp,
-                                                contentDescription = "Move Up",
+                                                contentDescription = stringResource(R.string.action_move_up),
                                                 tint = if (idx > 0) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                             )
                                         }
@@ -792,7 +814,7 @@ fun AccountsGroupingsDetailView(
                                         ) {
                                             Icon(
                                                 Icons.Default.KeyboardArrowDown,
-                                                contentDescription = "Move Down",
+                                                contentDescription = stringResource(R.string.action_move_down),
                                                 tint = if (idx < nonAllGroups.size - 1) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                             )
                                         }
@@ -811,7 +833,7 @@ fun AccountsGroupingsDetailView(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Done", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_done), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -819,7 +841,7 @@ fun AccountsGroupingsDetailView(
                     onClick = { onResetAccountGroupOrder?.invoke() },
                     colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.primary)
                 ) {
-                    Text("Reset Default")
+                    Text(stringResource(R.string.action_reset))
                 }
             }
         )
@@ -867,13 +889,13 @@ fun AllocationFrameworkDetailView(
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Framework Rules", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                text = { Text(stringResource(R.string.budget_chip_framework), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.PieChart, contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Subdivisions", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                text = { Text(stringResource(R.string.eval_groups_title), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.AccountTree, contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
         }
@@ -903,7 +925,7 @@ fun AllocationFrameworkDetailView(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                    Text("Active Strategy Framework • Tap to edit", color = SlateGrey300, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(stringResource(R.string.inc_eval_fw_title), color = SlateGrey300, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(activeFw.name, color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Row(
@@ -925,7 +947,7 @@ fun AllocationFrameworkDetailView(
                                     }
                                     Icon(
                                         imageVector = Icons.Default.Edit,
-                                        contentDescription = "Edit active framework",
+                                        contentDescription = stringResource(R.string.fw_editor_customize_title),
                                         tint = SlateGrey300,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -970,7 +992,7 @@ fun AllocationFrameworkDetailView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("AVAILABLE FRAMEWORKS", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.inc_eval_fw_title), style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
                         Button(
                             onClick = onCreateFramework,
                             colors = ButtonDefaults.buttonColors(
@@ -983,7 +1005,7 @@ fun AllocationFrameworkDetailView(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("New Framework", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.inc_eval_new_custom), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1036,7 +1058,7 @@ fun AllocationFrameworkDetailView(
                                             shape = RoundedCornerShape(6.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                                         ) {
-                                            Text("Select", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                            Text(stringResource(R.string.action_select), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                     IconButton(
@@ -1045,14 +1067,14 @@ fun AllocationFrameworkDetailView(
                                     ) {
                                         Icon(
                                             Icons.Default.Edit,
-                                            contentDescription = "Edit ${fw.name}",
+                                            contentDescription = stringResource(R.string.action_edit),
                                             tint = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
                                     if (fw.isCustom) {
                                         IconButton(onClick = { onDeleteFramework(fw.id) }) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete ${fw.name}", tint = financeColors.expense, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete), tint = financeColors.expense, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                 }
@@ -1079,7 +1101,7 @@ fun AllocationFrameworkDetailView(
                     ) {
                         Icon(Icons.Default.Restore, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Reset Strategy Frameworks to Default", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.budget_reset_defaults_btn), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             } else {
@@ -1090,7 +1112,7 @@ fun AllocationFrameworkDetailView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("HIERARCHICAL ALLOCATION GROUPS", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.inc_eval_groups_settings), style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
                         Button(
                             onClick = onAddAllocationGroup,
                             colors = ButtonDefaults.buttonColors(
@@ -1103,7 +1125,7 @@ fun AllocationFrameworkDetailView(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Add Group", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.eval_groups_add_btn), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1142,7 +1164,7 @@ fun AllocationFrameworkDetailView(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            "Target: ${grp.targetPercentage}% • ${subs.size} Subdivisions",
+                                            "${stringResource(R.string.goal_card_target)}: ${grp.targetPercentage}% • ${pluralStringResource(R.plurals.count_items, subs.size, subs.size)}",
                                             fontSize = 11.sp,
                                             color = colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -1153,20 +1175,20 @@ fun AllocationFrameworkDetailView(
 
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(onClick = { onAddSubdivision(grp.id) }) {
-                                        Icon(Icons.Default.AddCircleOutline, contentDescription = "Add Sub", tint = colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.AddCircleOutline, contentDescription = stringResource(R.string.action_add), tint = colorScheme.primary, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(onClick = { onEditGroup(grp) }) {
-                                        Icon(Icons.Default.Edit, contentDescription = "Edit", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.action_edit), tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(onClick = { onDeleteGroup(grp) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = financeColors.expense, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete), tint = financeColors.expense, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(onClick = {
                                         expandedGroupIds = if (isExpanded) expandedGroupIds - grp.id else expandedGroupIds + grp.id
                                     }) {
                                         Icon(
                                             imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                            contentDescription = if (isExpanded) "Collapse" else "Expand",
+                                            contentDescription = stringResource(if (isExpanded) R.string.action_collapse else R.string.action_expand),
                                             tint = colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -1179,7 +1201,7 @@ fun AllocationFrameworkDetailView(
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 if (subs.isEmpty()) {
-                                    Text("No subdivisions yet. Tap '+' above to add one.", fontSize = 11.5.sp, color = colorScheme.onSurfaceVariant)
+                                    Text(stringResource(R.string.ac_no_subcategories_yet), fontSize = 11.5.sp, color = colorScheme.onSurfaceVariant)
                                 } else {
                                     subs.forEach { sub ->
                                         Row(
@@ -1203,7 +1225,7 @@ fun AllocationFrameworkDetailView(
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                     Text(
-                                                        text = if (sub.percentageOfGroup > 0) "${sub.percentageOfGroup}% of group" else "Flat: ${String.format(Locale.US, "%,.0f", sub.flatAmount)}",
+                                                        text = if (sub.percentageOfGroup > 0) "${sub.percentageOfGroup}%" else "$baseCurrency ${String.format(Locale.US, "%,.0f", sub.flatAmount)}",
                                                         fontSize = 10.5.sp,
                                                         color = colorScheme.onSurfaceVariant,
                                                         maxLines = 1,
@@ -1214,10 +1236,10 @@ fun AllocationFrameworkDetailView(
 
                                             Row {
                                                 IconButton(onClick = { onEditSubdivision(sub) }, modifier = Modifier.size(28.dp)) {
-                                                    Icon(Icons.Default.Edit, contentDescription = "Edit", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                                                    Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.action_edit), tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
                                                 }
                                                 IconButton(onClick = { onDeleteSubdivision(sub) }, modifier = Modifier.size(28.dp)) {
-                                                    Icon(Icons.Default.Close, contentDescription = "Delete", tint = financeColors.expense, modifier = Modifier.size(15.dp))
+                                                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_delete), tint = financeColors.expense, modifier = Modifier.size(15.dp))
                                                 }
                                             }
                                         }
@@ -1321,17 +1343,17 @@ fun CategoriesSubcategoriesDetailView(
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Expense", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
+                text = { Text(stringResource(R.string.type_expense), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Income", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
+                text = { Text(stringResource(R.string.type_income), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
             )
             Tab(
                 selected = selectedTab == 2,
                 onClick = { selectedTab = 2 },
-                text = { Text("Custom (${customCategories.size})", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
+                text = { Text("${stringResource(R.string.label_custom)} (${customCategories.size})", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
             )
         }
 
@@ -1348,14 +1370,14 @@ fun CategoriesSubcategoriesDetailView(
                 ) {
                     Text(
                         text = when (selectedTab) {
-                            0 -> "EXPENSE CATEGORIES (${effectiveExpenseCategories.size})"
-                            1 -> "INCOME CATEGORIES (${effectiveIncomeCategories.size})"
-                            else -> "CUSTOM USER CATEGORIES (${customCategories.size})"
+                            0 -> "${stringResource(R.string.budget_expense_categories)} (${effectiveExpenseCategories.size})"
+                            1 -> "${stringResource(R.string.budget_income_categories)} (${effectiveIncomeCategories.size})"
+                            else -> "${stringResource(R.string.label_custom)} (${customCategories.size})"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(end = 6.dp)
                     )
@@ -1371,7 +1393,7 @@ fun CategoriesSubcategoriesDetailView(
                             ) {
                                 Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Rearrange", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.action_reorder), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -1387,7 +1409,7 @@ fun CategoriesSubcategoriesDetailView(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Add Category", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.eval_groups_add_cat), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1433,7 +1455,7 @@ fun CategoriesSubcategoriesDetailView(
                                                 Text("#${catIndex + 1}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
                                             }
                                         }
-                                        Text("${subs.size} subcategories", fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
+                                        Text(pluralStringResource(R.plurals.count_subcategories, subs.size, subs.size), fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
                                     }
                                 }
 
@@ -1451,7 +1473,7 @@ fun CategoriesSubcategoriesDetailView(
                                     ) {
                                         Icon(
                                             Icons.Default.KeyboardArrowUp,
-                                            contentDescription = "Move Category Up",
+                                            contentDescription = stringResource(R.string.action_move_up),
                                             tint = if (catIndex > 0) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -1469,14 +1491,14 @@ fun CategoriesSubcategoriesDetailView(
                                     ) {
                                         Icon(
                                             Icons.Default.KeyboardArrowDown,
-                                            contentDescription = "Move Category Down",
+                                            contentDescription = stringResource(R.string.action_move_down),
                                             tint = if (catIndex < catList.size - 1) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
 
                                     IconButton(onClick = { activeCategoryForNewSub = if (activeCategoryForNewSub == catName) null else catName }, modifier = Modifier.size(30.dp)) {
-                                        Icon(Icons.Default.AddCircleOutline, contentDescription = "Add Sub", tint = colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.AddCircleOutline, contentDescription = stringResource(R.string.ac_add_sub), tint = colorScheme.primary, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
                                         onClick = {
@@ -1486,7 +1508,7 @@ fun CategoriesSubcategoriesDetailView(
                                     ) {
                                         Icon(
                                             imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                            contentDescription = if (isExpanded) "Collapse" else "Expand",
+                                            contentDescription = stringResource(if (isExpanded) R.string.action_collapse else R.string.action_expand),
                                             tint = colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -1504,7 +1526,7 @@ fun CategoriesSubcategoriesDetailView(
                                     OutlinedTextField(
                                         value = newSubcategoryInput,
                                         onValueChange = { newSubcategoryInput = it },
-                                        placeholder = { Text("New subcategory name...", fontSize = 12.sp) },
+                                        placeholder = { Text(stringResource(R.string.entry_sub_name_label), fontSize = 12.sp) },
                                         singleLine = true,
                                         modifier = Modifier
                                             .weight(1f)
@@ -1527,7 +1549,7 @@ fun CategoriesSubcategoriesDetailView(
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.height(56.dp)
                                     ) {
-                                        Text("Add", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.action_add), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -1542,7 +1564,7 @@ fun CategoriesSubcategoriesDetailView(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Subcategories (${subs.size}):", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
+                                    Text("${stringResource(R.string.label_subcategories)} (${subs.size}):", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
                                     TextButton(
                                         onClick = { rearrangingSubcategoriesCategory = catName },
                                         colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.primary),
@@ -1551,7 +1573,7 @@ fun CategoriesSubcategoriesDetailView(
                                     ) {
                                         Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(14.dp))
                                         Spacer(modifier = Modifier.width(3.dp))
-                                        Text("Rearrange Order", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.action_reorder), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
 
@@ -1587,7 +1609,7 @@ fun CategoriesSubcategoriesDetailView(
                 if (customCategories.isEmpty()) {
                     item {
                         Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                            Text("No custom categories added yet. Tap 'Add Category' above.", color = colorScheme.onSurfaceVariant, fontSize = 12.5.sp)
+                            Text(stringResource(R.string.ac_no_matching_categories), color = colorScheme.onSurfaceVariant, fontSize = 12.5.sp)
                         }
                     }
                 } else {
@@ -1614,7 +1636,7 @@ fun CategoriesSubcategoriesDetailView(
                                                 color = if (customCat.type == "EXPENSE") financeColors.expenseContainer else financeColors.incomeContainer
                                             ) {
                                                 Text(
-                                                    text = customCat.type,
+                                                    text = stringResource(if (customCat.type == "EXPENSE") R.string.type_expense else R.string.type_income),
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = if (customCat.type == "EXPENSE") financeColors.expense else financeColors.income,
@@ -1622,7 +1644,7 @@ fun CategoriesSubcategoriesDetailView(
                                                 )
                                             }
                                         }
-                                        Text("${subList.size} subcategories", fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
+                                        Text(pluralStringResource(R.plurals.count_subcategories, subList.size, subList.size), fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
                                     }
 
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1634,11 +1656,11 @@ fun CategoriesSubcategoriesDetailView(
                                             ) {
                                                 Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(14.dp))
                                                 Spacer(modifier = Modifier.width(2.dp))
-                                                Text("Order", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                Text(stringResource(R.string.action_reorder), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                         IconButton(onClick = { onEditCategory(customCat) }) {
-                                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.action_edit), tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                 }
@@ -1675,13 +1697,18 @@ fun CategoriesSubcategoriesDetailView(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.SwapVert, contentDescription = null, tint = colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Rearrange ${if (isExpense) "Expense" else "Income"} Categories", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = colorScheme.onSurface)
+                    Text(
+                        "${stringResource(R.string.action_reorder)}: ${stringResource(if (isExpense) R.string.budget_expense_categories else R.string.budget_income_categories)}",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = colorScheme.onSurface
+                    )
                 }
             },
             text = {
                 Column(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                     Text(
-                        "Reorder categories according to your needs. This sequence will be reflected across your reports, analytics, and entry pickers.",
+                        stringResource(R.string.ac_reorder_tip),
                         fontSize = 12.sp,
                         color = colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 10.dp)
@@ -1728,7 +1755,7 @@ fun CategoriesSubcategoriesDetailView(
                                         ) {
                                             Icon(
                                                 Icons.Default.KeyboardArrowUp,
-                                                contentDescription = "Move Up",
+                                                contentDescription = stringResource(R.string.action_move_up),
                                                 tint = if (idx > 0) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                             )
                                         }
@@ -1742,7 +1769,7 @@ fun CategoriesSubcategoriesDetailView(
                                         ) {
                                             Icon(
                                                 Icons.Default.KeyboardArrowDown,
-                                                contentDescription = "Move Down",
+                                                contentDescription = stringResource(R.string.action_move_down),
                                                 tint = if (idx < currentCategories.size - 1) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                             )
                                         }
@@ -1761,7 +1788,7 @@ fun CategoriesSubcategoriesDetailView(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Done", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_done), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1772,7 +1799,7 @@ fun CategoriesSubcategoriesDetailView(
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.primary)
                 ) {
-                    Text("Reset Default")
+                    Text(stringResource(R.string.action_reset))
                 }
             }
         )
@@ -1791,13 +1818,13 @@ fun CategoriesSubcategoriesDetailView(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.SwapVert, contentDescription = null, tint = colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Rearrange Subcategories: $targetCat", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = colorScheme.onSurface)
+                    Text("${stringResource(R.string.action_reorder)}: $targetCat", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = colorScheme.onSurface)
                 }
             },
             text = {
                 Column(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                     Text(
-                        "Reorder subcategories for '$targetCat' according to your preference.",
+                        stringResource(R.string.ac_reorder_tip),
                         fontSize = 12.sp,
                         color = colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 10.dp)
@@ -1848,7 +1875,7 @@ fun CategoriesSubcategoriesDetailView(
                                         ) {
                                             Icon(
                                                 Icons.Default.KeyboardArrowUp,
-                                                contentDescription = "Move Up",
+                                                contentDescription = stringResource(R.string.action_move_up),
                                                 tint = if (sIdx > 0) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                             )
                                         }
@@ -1866,7 +1893,7 @@ fun CategoriesSubcategoriesDetailView(
                                         ) {
                                             Icon(
                                                 Icons.Default.KeyboardArrowDown,
-                                                contentDescription = "Move Down",
+                                                contentDescription = stringResource(R.string.action_move_down),
                                                 tint = if (sIdx < currentSubs.size - 1) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                             )
                                         }
@@ -1885,7 +1912,7 @@ fun CategoriesSubcategoriesDetailView(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Done", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_done), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1896,7 +1923,7 @@ fun CategoriesSubcategoriesDetailView(
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.primary)
                 ) {
-                    Text("Reset Default")
+                    Text(stringResource(R.string.action_reset))
                 }
             }
         )
@@ -1942,13 +1969,13 @@ fun TransferRatesGuideAiDetailView(
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Tariff Guides & AI", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                text = { Text(stringResource(R.string.setting_tariffs_title), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Fee Calculator", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                text = { Text(stringResource(R.string.label_fees), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                 icon = { Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
         }
@@ -1980,11 +2007,11 @@ fun TransferRatesGuideAiDetailView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "CUSTOM MOBILE MONEY & BANK GUIDES",
+                            text = "${stringResource(R.string.label_custom)} • ${stringResource(R.string.label_transaction_fees)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
@@ -2000,7 +2027,7 @@ fun TransferRatesGuideAiDetailView(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Add Guide", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.action_add), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -2008,7 +2035,7 @@ fun TransferRatesGuideAiDetailView(
                 if (transferRateGuides.isEmpty()) {
                     item {
                         Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                            Text("No transfer rate guides added yet.", color = colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.entry_no_tariff_found), color = colorScheme.onSurfaceVariant)
                         }
                     }
                 } else {
@@ -2039,7 +2066,7 @@ fun TransferRatesGuideAiDetailView(
                                         Column {
                                             Text(guide.title, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = colorScheme.onSurface)
                                             Text(
-                                                text = if (guide.percentageRate > 0) "${guide.percentageRate}% transaction rate" else "Default fee: $currencySymbol${String.format(Locale.US, "%,.0f", guide.defaultFee)}",
+                                                text = if (guide.percentageRate > 0) "${guide.percentageRate}%" else stringResource(R.string.label_fee_amount, "$currencySymbol${String.format(Locale.US, "%,.0f", guide.defaultFee)}"),
                                                 fontSize = 11.5.sp,
                                                 color = colorScheme.primary,
                                                 fontWeight = FontWeight.SemiBold
@@ -2049,10 +2076,10 @@ fun TransferRatesGuideAiDetailView(
 
                                     Row {
                                         IconButton(onClick = { onEditGuide(guide) }) {
-                                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.action_edit), tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                         }
                                         IconButton(onClick = { onDeleteGuide(guide) }) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = financeColors.expense, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete), tint = financeColors.expense, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                 }
@@ -2096,12 +2123,12 @@ fun TransferRatesGuideAiDetailView(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Text("Transaction Fee Estimator", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = colorScheme.onSurface)
+                            Text(stringResource(R.string.label_transaction_fees), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = colorScheme.onSurface)
 
                             OutlinedTextField(
                                 value = calcTransferAmount,
                                 onValueChange = { calcTransferAmount = it },
-                                label = { Text("Transfer Amount ($baseCurrency)") },
+                                label = { Text(stringResource(R.string.tariff_transfer_amt, baseCurrency)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
@@ -2109,7 +2136,7 @@ fun TransferRatesGuideAiDetailView(
                             )
 
                             if (transferRateGuides.isNotEmpty()) {
-                                Text("Select Provider Guide:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
+                                Text("${stringResource(R.string.action_select)}:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2142,8 +2169,18 @@ fun TransferRatesGuideAiDetailView(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("Estimated Fee: $currencySymbol${String.format(Locale.US, "%,.2f", fee)}", fontWeight = FontWeight.Bold, color = colorScheme.onPrimaryContainer, fontSize = 14.sp)
-                                        Text("Total Account Debit: $currencySymbol${String.format(Locale.US, "%,.2f", totalRequired)}", fontWeight = FontWeight.ExtraBold, color = colorScheme.onPrimaryContainer, fontSize = 16.sp)
+                                        Text(
+                                            stringResource(R.string.label_fee_amount, "$currencySymbol${String.format(Locale.US, "%,.2f", fee)}"),
+                                            fontWeight = FontWeight.Bold,
+                                            color = colorScheme.onPrimaryContainer,
+                                            fontSize = 14.sp
+                                        )
+                                        Text(
+                                            stringResource(R.string.tariff_total_debit, "$currencySymbol${String.format(Locale.US, "%,.2f", totalRequired)}"),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = colorScheme.onPrimaryContainer,
+                                            fontSize = 16.sp
+                                        )
                                     }
                                 }
                             }

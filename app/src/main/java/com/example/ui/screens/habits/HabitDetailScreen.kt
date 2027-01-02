@@ -1,10 +1,7 @@
 package com.example.ui.screens.habits
 
-import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -30,16 +27,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.HabitEntity
+import com.example.domain.LanguageService
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.LocalAnimationsEnabled
 import com.example.ui.theme.PureWhite
@@ -66,6 +65,8 @@ fun HabitDetailScreen(
 ) {
     BackHandler { onBack() }
     val context = LocalContext.current
+    val currentLanguage by viewModel.currentLanguage.collectAsState()
+    val dateLocale = remember(currentLanguage) { LanguageService.localeFor(currentLanguage) }
 
     DisposableEffect(Unit) {
         viewModel.setDetailedFinancialPageActive(true)
@@ -91,8 +92,16 @@ fun HabitDetailScreen(
     val animationsEnabled = LocalAnimationsEnabled.current
 
     val isoDateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
-    val monthYearFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.US) }
+    val monthYearFormat = remember(dateLocale) { SimpleDateFormat("MMMM yyyy", dateLocale) }
     val monthPrefixFormat = remember { SimpleDateFormat("yyyy-MM", Locale.US) }
+    val weekdayLabels = remember(dateLocale) {
+        val fmt = SimpleDateFormat("EEE", dateLocale)
+        val cal = Calendar.getInstance()
+        (Calendar.SUNDAY..Calendar.SATURDAY).map { dow ->
+            cal.set(Calendar.DAY_OF_WEEK, dow)
+            fmt.format(cal.time).uppercase(dateLocale)
+        }
+    }
 
     val todayStr = remember { isoDateFormat.format(Date()) }
     val completedDatesSet = remember(habit.historyDates) {
@@ -112,7 +121,7 @@ fun HabitDetailScreen(
         mutableStateOf(Calendar.getInstance())
     }
 
-    val currentMonthYearLabel = remember(displayedCalendar) {
+    val currentMonthYearLabel = remember(displayedCalendar, monthYearFormat) {
         monthYearFormat.format(displayedCalendar.time)
     }
 
@@ -169,7 +178,7 @@ fun HabitDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.action_back),
                             tint = PureWhite
                         )
                     }
@@ -182,7 +191,7 @@ fun HabitDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,
-                            contentDescription = "Edit Habit",
+                            contentDescription = stringResource(R.string.habit_edit_cd),
                             tint = PureWhite
                         )
                     }
@@ -190,20 +199,30 @@ fun HabitDetailScreen(
                     // Share habit
                     IconButton(
                         onClick = {
+                            val shareText = LanguageService.getLocalizedString(
+                                context,
+                                R.string.habit_share_text,
+                                habit.title,
+                                habit.currentStreak,
+                                habit.bestStreak,
+                                completedDatesSet.size
+                            )
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(
-                                    Intent.EXTRA_TEXT,
-                                    "Track with me in GFinance!\nHabit: ${habit.title}\nCurrent Streak: ${habit.currentStreak} days 🔥\nBest Streak: ${habit.bestStreak} days\nCompleted: ${completedDatesSet.size} times!"
-                                )
+                                putExtra(Intent.EXTRA_TEXT, shareText)
                             }
-                            context.startActivity(Intent.createChooser(shareIntent, "Share Habit Progress"))
+                            context.startActivity(
+                                Intent.createChooser(
+                                    shareIntent,
+                                    LanguageService.getLocalizedString(context, R.string.habit_share_progress)
+                                )
+                            )
                         },
                         modifier = Modifier.testTag("habit_detail_share_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Share,
-                            contentDescription = "Share Habit",
+                            contentDescription = stringResource(R.string.habit_share_cd),
                             tint = PureWhite
                         )
                     }
@@ -216,7 +235,7 @@ fun HabitDetailScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MoreVert,
-                                contentDescription = "More Options",
+                                contentDescription = stringResource(R.string.goal_card_more_cd),
                                 tint = PureWhite
                             )
                         }
@@ -226,7 +245,7 @@ fun HabitDetailScreen(
                             modifier = Modifier.background(darkCardBg)
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Edit Habit Details", color = PureWhite) },
+                                text = { Text(stringResource(R.string.habit_edit_details), color = PureWhite) },
                                 leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = PureWhite) },
                                 onClick = {
                                     showMenu = false
@@ -234,7 +253,7 @@ fun HabitDetailScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Delete Habit", color = Color(0xFFEF4444)) },
+                                text = { Text(stringResource(R.string.goals_delete_habit), color = Color(0xFFEF4444)) },
                                 leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = Color(0xFFEF4444)) },
                                 onClick = {
                                     showMenu = false
@@ -267,7 +286,7 @@ fun HabitDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    HabitPillBadge(text = habit.timeOfDay.ifBlank { "ANYTIME" })
+                    HabitPillBadge(text = habit.timeOfDay.ifBlank { stringResource(R.string.habit_anytime) })
                     HabitPillBadge(text = habit.frequency.ifBlank { "EVERYDAY" })
                     HabitPillBadge(text = habit.repsLabel.ifBlank { "1 REP" })
                     HabitPillBadge(text = habit.category, color = readableHabitColor.copy(alpha = 0.22f), textColor = readableHabitColor)
@@ -316,17 +335,28 @@ fun HabitDetailScreen(
                             }
                             Column {
                                 Text(
-                                    text = if (isDoneToday) "COMPLETED FOR TODAY!" else "NOT CHECKED TODAY",
+                                    text = stringResource(
+                                        if (isDoneToday) R.string.habit_completed_today
+                                        else R.string.habit_not_checked_today
+                                    ),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.8.sp,
-                                    color = if (isDoneToday) readableHabitColor else Color(0xFF94A3B8)
+                                    color = if (isDoneToday) readableHabitColor else Color(0xFF94A3B8),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (isDoneToday) "Streak: ${habit.currentStreak} Days Active 🔥" else "Tap here to tick done for today",
+                                    text = if (isDoneToday) {
+                                        stringResource(R.string.habit_streak_active, habit.currentStreak)
+                                    } else {
+                                        stringResource(R.string.habit_tap_tick)
+                                    },
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = PureWhite
+                                    color = PureWhite,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -340,7 +370,10 @@ fun HabitDetailScreen(
                             modifier = Modifier.clip(RoundedCornerShape(10.dp))
                         ) {
                             Text(
-                                text = if (isDoneToday) "DONE ✓" else "TICK DONE",
+                                text = stringResource(
+                                    if (isDoneToday) R.string.habit_done_btn
+                                    else R.string.habit_tick_done_btn
+                                ),
                                 color = if (isDoneToday) habitOnColor else PureWhite,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 12.sp,
@@ -364,9 +397,9 @@ fun HabitDetailScreen(
                     StatCard(
                         modifier = Modifier.weight(1f),
                         backgroundColor = Color(0xFF1E78FF),
-                        title = "CURRENT\nSTREAK",
+                        title = stringResource(R.string.habit_current_streak),
                         value = "${habit.currentStreak}",
-                        subtext = "Best Streak: ${habit.bestStreak}",
+                        subtext = stringResource(R.string.habit_best_streak, habit.bestStreak),
                         testTag = "habit_stat_streak"
                     )
 
@@ -374,9 +407,9 @@ fun HabitDetailScreen(
                     StatCard(
                         modifier = Modifier.weight(1f),
                         backgroundColor = Color(0xFFE53935),
-                        title = "HABIT\nFINISHED",
+                        title = stringResource(R.string.habit_finished),
                         value = "$totalFinishedCount",
-                        subtext = "This week: $thisWeekCount",
+                        subtext = stringResource(R.string.habit_this_week, thisWeekCount),
                         testTag = "habit_stat_finished"
                     )
 
@@ -384,9 +417,9 @@ fun HabitDetailScreen(
                     StatCard(
                         modifier = Modifier.weight(1f),
                         backgroundColor = Color(0xFFB45309),
-                        title = "COMPLETION\nRATE",
+                        title = stringResource(R.string.habit_completion_rate),
                         value = "${completionRatePct.first}%",
-                        subtext = "${completionRatePct.second} habits",
+                        subtext = completionRatePct.second,
                         testTag = "habit_stat_completion_rate"
                     )
                 }
@@ -408,7 +441,8 @@ fun HabitDetailScreen(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Info,
@@ -417,23 +451,25 @@ fun HabitDetailScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
-                                    text = "Habit Purpose & Description",
+                                    text = stringResource(R.string.habit_purpose_title),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp,
-                                    color = PureWhite
+                                    color = PureWhite,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             TextButton(
                                 onClick = { showEditDialog = true },
                                 contentPadding = PaddingValues(0.dp)
                             ) {
-                                Text("Edit", color = readableHabitColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.action_edit), color = readableHabitColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (habit.description.isNotBlank()) habit.description else "No description provided yet. Click Edit to add details about what this habit involves, your motivations, and goals.",
+                            text = if (habit.description.isNotBlank()) habit.description else stringResource(R.string.habit_no_desc),
                             fontSize = 13.5.sp,
                             color = if (habit.description.isNotBlank()) Color(0xFFCFD6E6) else Color(0xFF8E99AF),
                             lineHeight = 20.sp
@@ -448,12 +484,12 @@ fun HabitDetailScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column {
-                                Text("TARGET COMMITMENT", fontSize = 10.sp, color = Color(0xFF8E99AF), fontWeight = FontWeight.Bold)
-                                Text("${habit.targetDaysPerWeek} Days Per Week", fontSize = 13.sp, color = PureWhite, fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.habit_target_commitment), fontSize = 10.sp, color = Color(0xFF8E99AF), fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.habit_days_per_week, habit.targetDaysPerWeek), fontSize = 13.sp, color = PureWhite, fontWeight = FontWeight.SemiBold)
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                Text("PREFERRED TIME", fontSize = 10.sp, color = Color(0xFF8E99AF), fontWeight = FontWeight.Bold)
-                                Text(habit.timeOfDay.ifBlank { "Anytime" }, fontSize = 13.sp, color = PureWhite, fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.habit_preferred_time), fontSize = 10.sp, color = Color(0xFF8E99AF), fontWeight = FontWeight.Bold)
+                                Text(habit.timeOfDay.ifBlank { stringResource(R.string.habit_anytime) }, fontSize = 13.sp, color = PureWhite, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -490,7 +526,7 @@ fun HabitDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ChevronLeft,
-                                    contentDescription = "Previous Month",
+                                    contentDescription = stringResource(R.string.home_prev_month),
                                     tint = Color(0xFF8E99AF),
                                     modifier = Modifier.size(24.dp)
                                 )
@@ -514,7 +550,7 @@ fun HabitDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ChevronRight,
-                                    contentDescription = "Next Month",
+                                    contentDescription = stringResource(R.string.home_next_month),
                                     tint = Color(0xFF8E99AF),
                                     modifier = Modifier.size(24.dp)
                                 )
@@ -523,18 +559,20 @@ fun HabitDetailScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Weekday labels: SUN, MON, TUE, WED, THU, FRI, SAT
+                        // Weekday labels localized for active language
                         Row(
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT").forEach { dayLabel ->
+                            weekdayLabels.forEach { dayLabel ->
                                 Text(
                                     text = dayLabel,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF94A3B8),
                                     modifier = Modifier.weight(1f),
-                                    textAlign = TextAlign.Center
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -561,9 +599,12 @@ fun HabitDetailScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "💡 Tap any day number to tick/untick",
+                                text = stringResource(R.string.habit_tap_day_hint),
                                 fontSize = 11.5.sp,
-                                color = Color(0xFF8E99AF)
+                                color = Color(0xFF8E99AF),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -575,7 +616,7 @@ fun HabitDetailScreen(
                                     modifier = Modifier.size(10.dp)
                                 ) {}
                                 Text(
-                                    text = "Done (${completedDatesSet.size})",
+                                    text = stringResource(R.string.habit_done_count, completedDatesSet.size),
                                     fontSize = 11.5.sp,
                                     color = PureWhite,
                                     fontWeight = FontWeight.Bold
@@ -617,16 +658,16 @@ fun HabitDetailScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
                 ) {
-                    Text("Delete", color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_delete), color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirmDialog = false }) {
-                    Text("Cancel", color = PureWhite)
+                    Text(stringResource(R.string.action_cancel), color = PureWhite)
                 }
             },
-            title = { Text("Delete Habit?", fontWeight = FontWeight.Bold) },
-            text = { Text("Are you sure you want to delete '${habit.title}'? All historical streak records will be removed.") },
+            title = { Text(stringResource(R.string.goals_delete_habit_title), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.goals_delete_habit_body, habit.title)) },
             containerColor = darkCardBg,
             titleContentColor = PureWhite,
             textContentColor = Color(0xFFCFD6E6)
@@ -689,7 +730,9 @@ private fun StatCard(
                 fontWeight = FontWeight.ExtraBold,
                 color = PureWhite.copy(alpha = 0.9f),
                 lineHeight = 13.sp,
-                letterSpacing = 0.5.sp
+                letterSpacing = 0.5.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
 
             Text(
@@ -704,7 +747,7 @@ private fun StatCard(
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Medium,
                 color = PureWhite.copy(alpha = 0.85f),
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -911,15 +954,15 @@ private fun EditHabitDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E78FF)),
                 modifier = Modifier.testTag("edit_habit_save_button")
             ) {
-                Text("Save Changes", color = PureWhite, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.action_save_changes), color = PureWhite, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = PureWhite)
+                Text(stringResource(R.string.action_cancel), color = PureWhite)
             }
         },
-        title = { Text("Edit Habit Details", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(R.string.habit_edit_details), fontWeight = FontWeight.Bold) },
         containerColor = Color(0xFF1C2230),
         titleContentColor = PureWhite,
         textContentColor = Color(0xFFCFD6E6),
@@ -933,7 +976,7 @@ private fun EditHabitDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Habit Title", color = Color(0xFF8E99AF)) },
+                    label = { Text(stringResource(R.string.habit_edit_title_label), color = Color(0xFF8E99AF)) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = PureWhite,
@@ -947,7 +990,7 @@ private fun EditHabitDialog(
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Description & Lifestyle Purpose", color = Color(0xFF8E99AF)) },
+                    label = { Text(stringResource(R.string.habit_edit_purpose_label), color = Color(0xFF8E99AF)) },
                     maxLines = 4,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = PureWhite,
@@ -959,7 +1002,7 @@ private fun EditHabitDialog(
                 )
 
                 // Category selector chips
-                Text("Category", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+                Text(stringResource(R.string.label_category), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PureWhite)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -997,7 +1040,7 @@ private fun EditHabitDialog(
 
                 // Target Days Per Week quick chips (1..7)
                 Text(
-                    text = "Target Days Per Week ($targetDays / 7)",
+                    text = stringResource(R.string.habit_target_days_of_7, targetDays),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = PureWhite
@@ -1041,7 +1084,7 @@ private fun EditHabitDialog(
                     OutlinedTextField(
                         value = frequency,
                         onValueChange = { frequency = it },
-                        label = { Text("Frequency", color = Color(0xFF8E99AF)) },
+                        label = { Text(stringResource(R.string.goals_habit_freq_label), color = Color(0xFF8E99AF)) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = PureWhite,
@@ -1054,7 +1097,7 @@ private fun EditHabitDialog(
                     OutlinedTextField(
                         value = repsLabel,
                         onValueChange = { repsLabel = it },
-                        label = { Text("Reps / Target", color = Color(0xFF8E99AF)) },
+                        label = { Text(stringResource(R.string.goals_habit_reps_label), color = Color(0xFF8E99AF)) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = PureWhite,
@@ -1069,7 +1112,7 @@ private fun EditHabitDialog(
                 OutlinedTextField(
                     value = timeOfDay,
                     onValueChange = { timeOfDay = it },
-                    label = { Text("Preferred Time (e.g. ANYTIME, MORNING)", color = Color(0xFF8E99AF)) },
+                    label = { Text(stringResource(R.string.habit_preferred_time_label), color = Color(0xFF8E99AF)) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = PureWhite,
@@ -1080,7 +1123,7 @@ private fun EditHabitDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text("Habit Theme Color", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+                Text(stringResource(R.string.goals_habit_color_label), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PureWhite)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

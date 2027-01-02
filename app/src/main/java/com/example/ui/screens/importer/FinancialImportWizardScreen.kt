@@ -8,7 +8,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,9 +25,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,17 +35,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.data.local.ImportBatchEntity
 import com.example.domain.CurrencyService
+import com.example.domain.LanguageService
 import com.example.domain.importer.*
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Full-screen 8-Stage Intelligent Financial Data Import & Migration Wizard:
@@ -115,7 +113,7 @@ fun FinancialImportWizardDialog(
                     drafts = doc.drafts
                     currentStage = ImportStage.ANALYSE
                 } else {
-                    errorBanner = err ?: "Could not inspect file."
+                    errorBanner = err ?: LanguageService.getLocalizedString(context, R.string.import_inspect_error)
                 }
             }
         }
@@ -155,7 +153,7 @@ fun FinancialImportWizardDialog(
             ImportStage.ANALYSE -> {
                 if (doc == null) return
                 if (doc.requiresPassphrase) {
-                    errorBanner = "Please unlock this encrypted file with your recovery passphrase first."
+                    errorBanner = LanguageService.getLocalizedString(context, R.string.import_unlock_first)
                     return
                 }
                 if (doc.isStructuredNative) {
@@ -288,13 +286,13 @@ fun FinancialImportWizardDialog(
                                         } else {
                                             Icons.AutoMirrored.Filled.ArrowBack
                                         },
-                                        contentDescription = "Back",
+                                        contentDescription = stringResource(R.string.action_back),
                                         tint = PureWhite
                                     )
                                 }
                                 Column {
                                     Text(
-                                        text = currentStage.title,
+                                        text = localizedStageTitle(currentStage),
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 16.sp,
                                         color = PureWhite,
@@ -302,7 +300,11 @@ fun FinancialImportWizardDialog(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Step ${currentStage.stepIndex + 1} of ${ImportStage.values().size} • Intelligent Import",
+                                        text = stringResource(
+                                            R.string.import_step_header,
+                                            currentStage.stepIndex + 1,
+                                            ImportStage.values().size
+                                        ),
                                         fontSize = 11.sp,
                                         color = SlateGrey300
                                     )
@@ -313,7 +315,7 @@ fun FinancialImportWizardDialog(
                                     onClick = onDismiss,
                                     enabled = !isProcessing
                                 ) {
-                                    Text("Close", color = SlateGrey200, fontSize = 12.sp)
+                                    Text(stringResource(R.string.action_close), color = SlateGrey200, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -339,7 +341,7 @@ fun FinancialImportWizardDialog(
                                     }
                                 ) {
                                     Text(
-                                        text = "${stage.stepIndex + 1}. ${stage.shortLabel}",
+                                        text = "${stage.stepIndex + 1}. ${localizedStageShortLabel(stage)}",
                                         fontSize = 10.sp,
                                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                                         color = when {
@@ -387,7 +389,9 @@ fun FinancialImportWizardDialog(
                         ) {
                             CircularProgressIndicator(color = colorScheme.primary)
                             Text(
-                                text = if (currentStage == ImportStage.CONFIRM) "Importing & verifying balances..." else "Analyzing financial data...",
+                                text = stringResource(
+                                    if (currentStage == ImportStage.CONFIRM) R.string.import_committing else R.string.import_analyzing
+                                ),
                                 fontWeight = FontWeight.SemiBold,
                                 color = colorScheme.onSurface
                             )
@@ -404,8 +408,12 @@ fun FinancialImportWizardDialog(
                                     try {
                                         filePickerLauncher.launch(arrayOf("*/*"))
                                     } catch (_: ActivityNotFoundException) {
-                                        errorBanner = "No file picker app is installed on this device. You can paste CSV or JSON data below instead."
-                                        Toast.makeText(context, "No file picker available on this device.", Toast.LENGTH_LONG).show()
+                                        errorBanner = LanguageService.getLocalizedString(context, R.string.import_no_picker_paste)
+                                        Toast.makeText(
+                                            context,
+                                            LanguageService.getLocalizedString(context, R.string.backup_no_picker_app),
+                                            Toast.LENGTH_LONG
+                                        ).show()
                                     }
                                 },
                                 onParsePasted = {
@@ -425,14 +433,18 @@ fun FinancialImportWizardDialog(
                                             drafts = doc.drafts
                                             currentStage = ImportStage.ANALYSE
                                         } else {
-                                            errorBanner = err ?: "Could not parse pasted text."
+                                            errorBanner = err ?: LanguageService.getLocalizedString(context, R.string.import_parse_paste_err)
                                         }
                                     }
                                 },
                                 onDownloadTemplate = {
                                     val ok = viewModel.shareOfficialExcelTemplate(context)
                                     if (ok) {
-                                        Toast.makeText(context, "GFinance Excel Template (.xlsx) ready to save or share", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            context,
+                                            LanguageService.getLocalizedString(context, R.string.backup_template_ready),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 },
                                 onRequestRollback = { batchToRollback = it }
@@ -482,22 +494,29 @@ fun FinancialImportWizardDialog(
                                     document = doc,
                                     savedProfiles = savedProfiles,
                                     onUpdateColumnField = { colIndex, newField ->
+                                        val selectedReason = LanguageService.getLocalizedString(context, R.string.label_selected)
+                                        val unassignedReason = LanguageService.getLocalizedString(context, R.string.label_unassigned)
                                         val updatedMappings = doc.columnMappings.map { entry ->
                                             if (entry.columnIndex == colIndex) {
-                                                entry.copy(mappedField = newField, confidence = MappingConfidence.HIGH, reason = "Confirmed by user")
+                                                entry.copy(mappedField = newField, confidence = MappingConfidence.HIGH, reason = selectedReason)
                                             } else if (newField != CanonicalField.IGNORE && entry.mappedField == newField) {
-                                                entry.copy(mappedField = CanonicalField.IGNORE, reason = "Reassigned to another column")
+                                                entry.copy(mappedField = CanonicalField.IGNORE, reason = unassignedReason)
                                             } else entry
                                         }
                                         recomputeTabularDoc(doc, newMappings = updatedMappings)
                                     },
                                     onApplyProfile = { profile ->
+                                        val profileReason = LanguageService.getLocalizedString(context, R.string.import_profile_label, profile.name)
                                         val updatedMappings = doc.columnMappings.map { entry ->
                                             val mapped = profile.fieldByColumnIndex[entry.columnIndex] ?: CanonicalField.IGNORE
-                                            entry.copy(mappedField = mapped, confidence = MappingConfidence.HIGH, reason = "Profile: ${profile.name}")
+                                            entry.copy(mappedField = mapped, confidence = MappingConfidence.HIGH, reason = profileReason)
                                         }
                                         recomputeTabularDoc(doc, newMappings = updatedMappings, newDateOrder = profile.dateOrder)
-                                        Toast.makeText(context, "Applied profile '${profile.name}'", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            context,
+                                            LanguageService.getLocalizedString(context, R.string.import_profile_applied, profile.name),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     },
                                     onOpenSaveProfile = {
                                         newProfileName = doc.metadata.fileName.substringBeforeLast(".")
@@ -581,7 +600,7 @@ fun FinancialImportWizardDialog(
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Back", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(R.string.action_back), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
 
                             val nextEnabled = !isProcessing && when (currentStage) {
@@ -591,13 +610,15 @@ fun FinancialImportWizardDialog(
                             }
 
                             val nextLabel = when (currentStage) {
-                                ImportStage.ANALYSE -> if (parsedDoc?.isStructuredNative == true) "Reconcile" else "Map Fields"
-                                ImportStage.MAP_FIELDS -> "Reconcile"
-                                ImportStage.RECONCILE -> "Validate"
-                                ImportStage.VALIDATE -> "Preview ($includedCount)"
-                                ImportStage.PREVIEW -> "Review Summary"
-                                ImportStage.CONFIRM -> "Import ($includedCount)"
-                                else -> "Next"
+                                ImportStage.ANALYSE -> stringResource(
+                                    if (parsedDoc?.isStructuredNative == true) R.string.import_stage_reconcile else R.string.import_stage_map
+                                )
+                                ImportStage.MAP_FIELDS -> stringResource(R.string.import_stage_reconcile)
+                                ImportStage.RECONCILE -> stringResource(R.string.import_stage_validate)
+                                ImportStage.VALIDATE -> stringResource(R.string.import_stage_preview, includedCount)
+                                ImportStage.PREVIEW -> stringResource(R.string.import_stage_summary)
+                                ImportStage.CONFIRM -> stringResource(R.string.import_stage_commit, includedCount)
+                                else -> stringResource(R.string.action_next)
                             }
 
                             Button(
@@ -637,12 +658,12 @@ fun FinancialImportWizardDialog(
         val doc = parsedDoc
         AlertDialog(
             onDismissRequest = { showSaveProfileDialog = false },
-            title = { Text("Save Import Mapping Profile", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.import_save_profile_title), fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = newProfileName,
                     onValueChange = { newProfileName = it },
-                    label = { Text("Profile Name (e.g. Money Manager Excel)") },
+                    label = { Text(stringResource(R.string.import_profile_name_hint)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -667,11 +688,11 @@ fun FinancialImportWizardDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary, contentColor = PureWhite)
                 ) {
-                    Text("Save Profile")
+                    Text(stringResource(R.string.import_save_profile_btn))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showSaveProfileDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showSaveProfileDialog = false }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
@@ -680,11 +701,9 @@ fun FinancialImportWizardDialog(
     pendingCompleteRollbackUuid?.let { batchUuid ->
         AlertDialog(
             onDismissRequest = { pendingCompleteRollbackUuid = null },
-            title = { Text("Rollback Completed Import?", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.import_rollback_title), fontWeight = FontWeight.Bold) },
             text = {
-                Text(
-                    "This will permanently remove every record imported in this batch and restore your prior account balances. Continue?"
-                )
+                Text(stringResource(R.string.import_rollback_body))
             },
             confirmButton = {
                 Button(
@@ -696,11 +715,11 @@ fun FinancialImportWizardDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CrimsonExpense, contentColor = PureWhite)
                 ) {
-                    Text("Confirm Rollback", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.import_confirm_rollback), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingCompleteRollbackUuid = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingCompleteRollbackUuid = null }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
@@ -709,11 +728,9 @@ fun FinancialImportWizardDialog(
     batchToRollback?.let { batch ->
         AlertDialog(
             onDismissRequest = { batchToRollback = null },
-            title = { Text("Rollback Import Batch?", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.import_rollback_batch_title), fontWeight = FontWeight.Bold) },
             text = {
-                Text(
-                    "This will permanently remove all ${batch.importedCount} transactions imported from '${batch.fileName}' and reverse their exact account balance effects."
-                )
+                Text(stringResource(R.string.import_rollback_body))
             },
             confirmButton = {
                 Button(
@@ -723,14 +740,68 @@ fun FinancialImportWizardDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CrimsonExpense, contentColor = PureWhite)
                 ) {
-                    Text("Rollback Batch", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.import_rollback_batch_btn), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { batchToRollback = null }) { Text("Cancel") }
+                TextButton(onClick = { batchToRollback = null }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
+}
+
+@Composable
+private fun localizedStageTitle(stage: ImportStage): String = when (stage) {
+    ImportStage.UPLOAD -> stringResource(R.string.import_hero_title)
+    ImportStage.ANALYSE -> stringResource(R.string.import_dataset_breakdown)
+    ImportStage.MAP_FIELDS -> stringResource(R.string.import_confirm_columns)
+    ImportStage.RECONCILE -> stringResource(R.string.import_stage_reconcile)
+    ImportStage.VALIDATE -> stringResource(R.string.import_stage_validate)
+    ImportStage.PREVIEW -> stringResource(R.string.import_stage_summary)
+    ImportStage.CONFIRM -> stringResource(R.string.import_ready_title)
+    ImportStage.COMPLETE -> stringResource(R.string.import_completed_title)
+}
+
+@Composable
+private fun localizedStageShortLabel(stage: ImportStage): String = when (stage) {
+    ImportStage.UPLOAD -> stringResource(R.string.import_choose_file_btn)
+    ImportStage.ANALYSE -> stringResource(R.string.action_view_details)
+    ImportStage.MAP_FIELDS -> stringResource(R.string.import_stage_map)
+    ImportStage.RECONCILE -> stringResource(R.string.import_stage_reconcile)
+    ImportStage.VALIDATE -> stringResource(R.string.import_stage_validate)
+    ImportStage.PREVIEW -> stringResource(R.string.import_stage_summary)
+    ImportStage.CONFIRM -> stringResource(R.string.action_confirm)
+    ImportStage.COMPLETE -> stringResource(R.string.action_done)
+}
+
+@Composable
+private fun localizedCanonicalFieldLabel(field: CanonicalField): String = when (field) {
+    CanonicalField.DATE -> stringResource(R.string.label_date_time)
+    CanonicalField.AMOUNT -> stringResource(R.string.label_amount)
+    CanonicalField.DEBIT -> stringResource(R.string.type_expense)
+    CanonicalField.CREDIT -> stringResource(R.string.type_income)
+    CanonicalField.TYPE -> stringResource(R.string.type_all)
+    CanonicalField.ACCOUNT -> stringResource(R.string.label_account)
+    CanonicalField.TO_ACCOUNT -> stringResource(R.string.label_to_account)
+    CanonicalField.CATEGORY -> stringResource(R.string.label_category)
+    CanonicalField.SUBCATEGORY -> stringResource(R.string.label_subcategory)
+    CanonicalField.TITLE -> stringResource(R.string.import_title_desc_label)
+    CanonicalField.NOTES -> stringResource(R.string.label_notes)
+    CanonicalField.CURRENCY -> stringResource(R.string.set_curr_tab_currencies)
+    CanonicalField.FEE -> stringResource(R.string.label_fees)
+    CanonicalField.REFERENCE -> field.displayName
+    CanonicalField.TAGS -> field.displayName
+    CanonicalField.IGNORE -> stringResource(R.string.action_skip)
+}
+
+@Composable
+private fun localizedSummaryStatKey(key: String): String = when (key) {
+    "Accounts" -> stringResource(R.string.label_accounts)
+    "Categories" -> stringResource(R.string.label_categories)
+    "Expenses" -> stringResource(R.string.type_expenses)
+    "Income" -> stringResource(R.string.type_income)
+    "Transfers" -> stringResource(R.string.type_transfer)
+    else -> key
 }
 
 // =============================================================================
@@ -751,7 +822,6 @@ private fun UploadStageContent(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val financeColors = LocalFinanceColors.current
-    val dateFmt = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.US) }
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -781,13 +851,13 @@ private fun UploadStageContent(
                     }
 
                     Text(
-                        text = "Import Financial Records Safely",
+                        text = stringResource(R.string.import_hero_title),
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 17.sp,
                         color = colorScheme.onSurface
                     )
                     Text(
-                        text = "Supports Money Manager (.mmbak), Excel (.xlsx / .xls), CSV, and GFinance JSON backups. Nothing is saved until you reconcile accounts, categories, and confirm.",
+                        text = stringResource(R.string.import_hero_desc),
                         fontSize = 12.sp,
                         color = colorScheme.onSurfaceVariant,
                         lineHeight = 17.sp
@@ -822,7 +892,7 @@ private fun UploadStageContent(
                         Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Select File (.mmbak / Excel / JSON)",
+                            text = stringResource(R.string.import_choose_file_btn),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                             maxLines = 1,
@@ -844,7 +914,7 @@ private fun UploadStageContent(
                         ) {
                             Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Template", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(R.string.backup_template_btn), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
 
                         OutlinedButton(
@@ -856,7 +926,7 @@ private fun UploadStageContent(
                             Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (showPasteInput) "Hide Paste" else "Paste Data",
+                                text = stringResource(if (showPasteInput) R.string.import_hide_paste else R.string.import_paste_data),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -869,7 +939,7 @@ private fun UploadStageContent(
                         OutlinedTextField(
                             value = pastedText,
                             onValueChange = onPastedTextChange,
-                            label = { Text("Paste CSV or JSON rows") },
+                            label = { Text(stringResource(R.string.import_paste_hint)) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(120.dp),
@@ -881,7 +951,7 @@ private fun UploadStageContent(
                             colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = PureWhite),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Analyse Pasted Data", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.import_analyze_pasted), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -891,7 +961,7 @@ private fun UploadStageContent(
         // Import History Section
         item {
             Text(
-                text = "RECENT IMPORT HISTORY (${importBatches.size})",
+                text = stringResource(R.string.import_history_header, importBatches.size),
                 style = MaterialTheme.typography.labelSmall,
                 color = colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Bold,
@@ -909,7 +979,7 @@ private fun UploadStageContent(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "No previous import batches yet. Completed imports will appear here with full counts and safe rollback support.",
+                        text = stringResource(R.string.import_history_empty),
                         fontSize = 12.sp,
                         color = colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp)
@@ -940,12 +1010,19 @@ private fun UploadStageContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${batch.fileFormat} • ${dateFmt.format(Date(batch.importedAtMillis))}",
+                                text = "${batch.fileFormat} • ${LanguageService.formatLocalizedDate(batch.importedAtMillis, "dd MMM yyyy, HH:mm")}",
                                 fontSize = 11.sp,
                                 color = colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "${batch.importedCount} imported (${batch.expensesCount} exp, ${batch.incomeCount} inc, ${batch.transfersCount} trf) • ${batch.skippedCount} skipped",
+                                text = stringResource(
+                                    R.string.import_batch_summary,
+                                    batch.importedCount,
+                                    batch.expensesCount,
+                                    batch.incomeCount,
+                                    batch.transfersCount,
+                                    batch.skippedCount
+                                ),
                                 fontSize = 11.sp,
                                 color = if (isRolledBack) colorScheme.onSurfaceVariant else financeColors.positive
                             )
@@ -953,7 +1030,7 @@ private fun UploadStageContent(
                         if (isRolledBack) {
                             Surface(shape = RoundedCornerShape(6.dp), color = colorScheme.surfaceVariant) {
                                 Text(
-                                    text = "ROLLED BACK",
+                                    text = stringResource(R.string.import_rolled_back_badge),
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = colorScheme.onSurfaceVariant,
@@ -965,7 +1042,7 @@ private fun UploadStageContent(
                                 onClick = { onRequestRollback(batch) },
                                 colors = ButtonDefaults.textButtonColors(contentColor = financeColors.expense)
                             ) {
-                                Text("Rollback", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.import_rollback_btn), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -1031,7 +1108,11 @@ private fun AnalyseStageContent(
                     }
                 }
                 Text(
-                    text = "Size: ${document.metadata.fileSizeBytes / 1024} KB • ${document.drafts.size} logical records detected",
+                    text = stringResource(
+                        R.string.import_file_size_info,
+                        (document.metadata.fileSizeBytes / 1024).toInt(),
+                        document.drafts.size
+                    ),
                     fontSize = 12.sp,
                     color = colorScheme.onSurfaceVariant
                 )
@@ -1050,7 +1131,7 @@ private fun AnalyseStageContent(
                         ) {
                             Icon(Icons.Default.WarningAmber, contentDescription = null, tint = financeColors.warning, modifier = Modifier.size(18.dp))
                             Text(
-                                text = "This exact file was previously imported (${prev.importedCount} entries). Duplicate detection will protect your ledger.",
+                                text = stringResource(R.string.import_prev_imported_warn, prev.importedCount),
                                 fontSize = 11.5.sp,
                                 color = financeColors.warning
                             )
@@ -1069,11 +1150,11 @@ private fun AnalyseStageContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Encrypted Backup Detected", fontWeight = FontWeight.Bold, color = colorScheme.onSurface)
+                    Text(stringResource(R.string.import_encrypted_detected), fontWeight = FontWeight.Bold, color = colorScheme.onSurface)
                     OutlinedTextField(
                         value = decryptPassphrase,
                         onValueChange = onDecryptPassphraseChange,
-                        label = { Text("Recovery Passphrase") },
+                        label = { Text(stringResource(R.string.backup_passphrase_label)) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -1083,7 +1164,7 @@ private fun AnalyseStageContent(
                         colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary, contentColor = PureWhite),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Unlock & Analyse", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.import_unlock_analyze), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1092,7 +1173,7 @@ private fun AnalyseStageContent(
         // Multi-Sheet Picker (for multi-sheet Excel files)
         if (document.sheets.size > 1) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Select Worksheet to Import", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = colorScheme.onSurface)
+                Text(stringResource(R.string.action_select), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = colorScheme.onSurface)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1119,7 +1200,7 @@ private fun AnalyseStageContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Detected Dataset Breakdown", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = colorScheme.onSurface)
+                    Text(stringResource(R.string.import_dataset_breakdown), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = colorScheme.onSurface)
                     selectedSheet.summaryStats.entries.chunked(3).forEach { rowItems ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             rowItems.forEach { (k, v) ->
@@ -1133,7 +1214,7 @@ private fun AnalyseStageContent(
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         Text(v.toString(), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = colorScheme.primary)
-                                        Text(k, fontSize = 10.5.sp, color = colorScheme.onSurfaceVariant)
+                                        Text(localizedSummaryStatKey(k), fontSize = 10.5.sp, color = colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -1153,7 +1234,9 @@ private fun AnalyseStageContent(
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = if (document.dateAmbiguityDetected) "Confirm Date Order (Ambiguous Dates Detected)" else "Date Parsing Order",
+                        text = stringResource(
+                            if (document.dateAmbiguityDetected) R.string.import_date_order_title else R.string.import_date_parsing_order
+                        ),
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.5.sp,
                         color = colorScheme.onSurface
@@ -1195,7 +1278,7 @@ private fun AnalyseStageContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Sample Rows Preview", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = colorScheme.onSurface)
+                    Text(stringResource(R.string.import_sample_rows), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = colorScheme.onSurface)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1264,7 +1347,7 @@ private fun MapFieldsStageContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Confirm Auto-Detected Columns",
+                    text = stringResource(R.string.import_confirm_columns),
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
                     color = colorScheme.onSurface
@@ -1272,7 +1355,7 @@ private fun MapFieldsStageContent(
                 TextButton(onClick = onOpenSaveProfile) {
                     Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Save Profile", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.import_save_profile_btn), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1288,7 +1371,7 @@ private fun MapFieldsStageContent(
                     savedProfiles.forEach { profile ->
                         AssistChip(
                             onClick = { onApplyProfile(profile) },
-                            label = { Text("Load: ${profile.name}", fontSize = 11.sp) },
+                            label = { Text(stringResource(R.string.import_load_profile, profile.name), fontSize = 11.sp) },
                             leadingIcon = { Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(14.dp)) }
                         )
                     }
@@ -1312,14 +1395,14 @@ private fun MapFieldsStageContent(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Col ${entry.columnIndex + 1}: ${entry.headerName}",
+                                text = stringResource(R.string.import_col_header, entry.columnIndex + 1, entry.headerName),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 color = colorScheme.onSurface
                             )
                             if (entry.sampleValues.isNotEmpty()) {
                                 Text(
-                                    text = "Samples: ${entry.sampleValues.joinToString(" | ").take(70)}",
+                                    text = stringResource(R.string.import_samples_val, entry.sampleValues.joinToString(" | ").take(70)),
                                     fontSize = 11.sp,
                                     color = colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -1340,13 +1423,13 @@ private fun MapFieldsStageContent(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 shape = RoundedCornerShape(8.dp)
                             ) {
-                                Text(entry.mappedField.displayName, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text(localizedCanonicalFieldLabel(entry.mappedField), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                                 Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
                             }
                             DropdownMenu(expanded = showDropdown, onDismissRequest = { showDropdown = false }) {
                                 CanonicalField.values().forEach { field ->
                                     DropdownMenuItem(
-                                        text = { Text(field.displayName, fontSize = 12.5.sp) },
+                                        text = { Text(localizedCanonicalFieldLabel(field), fontSize = 12.5.sp) },
                                         onClick = {
                                             onUpdateColumnField(entry.columnIndex, field)
                                             showDropdown = false
@@ -1389,13 +1472,13 @@ private fun ConfirmStageContent(
                 Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = colorScheme.onPrimaryContainer)
                 Column {
                     Text(
-                        text = "Ready for Atomic Import",
+                        text = stringResource(R.string.import_ready_title),
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 15.sp,
                         color = colorScheme.onPrimaryContainer
                     )
                     Text(
-                        text = "Source: $fileName — All changes run in a single database transaction. Existing records will never be overwritten.",
+                        text = stringResource(R.string.import_ready_desc, fileName),
                         fontSize = 11.5.sp,
                         color = colorScheme.onPrimaryContainer
                     )
@@ -1410,17 +1493,17 @@ private fun ConfirmStageContent(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Records to Import", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = colorScheme.onSurface)
-                SummaryLine("Total Entries to Commit", "${preview.totalIncluded} / ${preview.totalRead}")
-                SummaryLine("Expenses", "${preview.expenseCount}")
-                SummaryLine("Income", "${preview.incomeCount}")
-                SummaryLine("Transfers", "${preview.transferCount}")
-                SummaryLine("Skipped (including ${preview.duplicatesSkippedCount} duplicates)", "${preview.skippedCount}")
+                Text(stringResource(R.string.import_records_to_import), fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = colorScheme.onSurface)
+                SummaryLine(stringResource(R.string.import_total_commit), "${preview.totalIncluded} / ${preview.totalRead}")
+                SummaryLine(stringResource(R.string.type_expenses), "${preview.expenseCount}")
+                SummaryLine(stringResource(R.string.type_income), "${preview.incomeCount}")
+                SummaryLine(stringResource(R.string.type_transfer), "${preview.transferCount}")
+                SummaryLine(stringResource(R.string.import_skipped_dups, preview.duplicatesSkippedCount), "${preview.skippedCount}")
                 HorizontalDivider(color = financeColors.cardBorder)
-                SummaryLine("Existing Accounts Linked", "${preview.accountsToLink}")
-                SummaryLine("New Accounts to Create", "${preview.accountsToCreate.size}")
-                SummaryLine("New Categories to Create", "${preview.categoriesToCreate.size}")
-                SummaryLine("New Sub-categories to Create", "${preview.subcategoriesToCreate.size}")
+                SummaryLine(stringResource(R.string.import_existing_acc_linked), "${preview.accountsToLink}")
+                SummaryLine(stringResource(R.string.import_new_acc_create), "${preview.accountsToCreate.size}")
+                SummaryLine(stringResource(R.string.import_new_cat_create), "${preview.categoriesToCreate.size}")
+                SummaryLine(stringResource(R.string.import_new_sub_create), "${preview.subcategoriesToCreate.size}")
             }
         }
 
@@ -1432,7 +1515,7 @@ private fun ConfirmStageContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Projected Net Balance Impact by Account", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = colorScheme.onSurface)
+                    Text(stringResource(R.string.import_balance_impact), fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = colorScheme.onSurface)
                     preview.netBalanceImpactByAccount.forEach { (accName, pair) ->
                         val (delta, curr) = pair
                         Row(
@@ -1494,13 +1577,13 @@ private fun CompleteStageContent(
             }
         }
         Text(
-            text = "Import Completed Successfully!",
+            text = stringResource(R.string.import_completed_title),
             fontWeight = FontWeight.ExtraBold,
             fontSize = 19.sp,
             color = colorScheme.onSurface
         )
         Text(
-            text = "Batch ID: ${report.batchUuid} • ${report.fileName}",
+            text = stringResource(R.string.import_batch_id_val, report.batchUuid, report.fileName),
             fontSize = 11.5.sp,
             color = colorScheme.onSurfaceVariant
         )
@@ -1512,13 +1595,22 @@ private fun CompleteStageContent(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SummaryLine("Total Records Imported", "${report.importedCount}")
-                SummaryLine("Expenses / Income / Transfers", "${report.expensesCount} / ${report.incomeCount} / ${report.transfersCount}")
-                SummaryLine("Skipped / Duplicates Excluded", "${report.skippedCount} (${report.duplicatesSkippedCount} duplicates)")
+                SummaryLine(stringResource(R.string.import_total_imported), "${report.importedCount}")
+                SummaryLine(stringResource(R.string.import_breakdown_types), "${report.expensesCount} / ${report.incomeCount} / ${report.transfersCount}")
+                SummaryLine(
+                    stringResource(R.string.import_skipped_excluded),
+                    stringResource(R.string.import_skipped_dup_val, report.skippedCount, report.duplicatesSkippedCount)
+                )
                 HorizontalDivider(color = financeColors.cardBorder)
-                SummaryLine("Accounts Linked / Created", "${report.accountsLinked} linked • ${report.accountsCreated} created")
-                SummaryLine("Categories Linked / Created", "${report.categoriesLinked} linked • ${report.categoriesCreated} created")
-                SummaryLine("Sub-categories Added", "${report.subcategoriesCreated}")
+                SummaryLine(
+                    stringResource(R.string.import_acc_linked_created),
+                    stringResource(R.string.import_linked_created_val, report.accountsLinked, report.accountsCreated)
+                )
+                SummaryLine(
+                    stringResource(R.string.import_cat_linked_created),
+                    stringResource(R.string.import_linked_created_val, report.categoriesLinked, report.categoriesCreated)
+                )
+                SummaryLine(stringResource(R.string.import_subs_added), "${report.subcategoriesCreated}")
             }
         }
 
@@ -1531,7 +1623,7 @@ private fun CompleteStageContent(
                 .height(48.dp)
                 .testTag("import_complete_done_button")
         ) {
-            Text("Done & View Records", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(stringResource(R.string.import_done_view_records), fontWeight = FontWeight.Bold, fontSize = 14.sp)
         }
 
         OutlinedButton(
@@ -1543,7 +1635,7 @@ private fun CompleteStageContent(
         ) {
             Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Rollback This Import Batch", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+            Text(stringResource(R.string.import_rollback_this_batch), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
         }
     }
 }

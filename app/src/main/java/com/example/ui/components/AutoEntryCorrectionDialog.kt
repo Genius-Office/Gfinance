@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.data.local.AccountEntity
 import com.example.data.local.TransactionEntity
 import com.example.domain.CategoryRegistry
@@ -133,11 +135,11 @@ fun AutoEntryCorrectionDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Correct Auto Entry",
+                            text = stringResource(R.string.auto_correct_title),
                             color = textWhite,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
@@ -155,12 +157,12 @@ fun AutoEntryCorrectionDialog(
                             ) {
                                 Icon(
                                     imageVector = if (transaction.needsCheck) Icons.Default.Flag else Icons.Default.Bolt,
-                                    contentDescription = if (transaction.needsCheck) "Needs check" else "Auto verified",
+                                    contentDescription = if (transaction.needsCheck) stringResource(R.string.label_needs_check) else stringResource(R.string.label_auto_verified),
                                     tint = flagInk,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = if (transaction.needsCheck) "CHECK" else "AUTO",
+                                    text = stringResource(if (transaction.needsCheck) R.string.badge_check else R.string.badge_auto),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = flagInk
@@ -175,7 +177,7 @@ fun AutoEntryCorrectionDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = stringResource(R.string.action_close),
                             tint = textGrey,
                             modifier = Modifier.size(24.dp)
                         )
@@ -226,10 +228,12 @@ fun AutoEntryCorrectionDialog(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Expense",
+                                    text = stringResource(R.string.type_expense),
                                     color = if (type == "EXPENSE") textWhite else textGrey,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp
+                                    fontSize = 13.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -262,10 +266,12 @@ fun AutoEntryCorrectionDialog(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Income",
+                                    text = stringResource(R.string.type_income),
                                     color = if (type == "INCOME") Color(0xFF06281E) else textGrey,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp
+                                    fontSize = 13.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -286,7 +292,7 @@ fun AutoEntryCorrectionDialog(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.SwapHoriz,
-                                contentDescription = "Change to Transfer",
+                                contentDescription = stringResource(R.string.auto_correct_change_transfer),
                                 tint = if (type == "TRANSFER") Color(0xFF06281E) else mintAccent,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -297,7 +303,7 @@ fun AutoEntryCorrectionDialog(
                 if (type == "TRANSFER") {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Transfer Mode: Moving funds between accounts",
+                        text = stringResource(R.string.auto_correct_transfer_mode),
                         color = mintAccent,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -335,7 +341,7 @@ fun AutoEntryCorrectionDialog(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = if (isFlagged) "Needs Review — saving clears this flag" else "Verified SMS Entry",
+                                        text = if (isFlagged) stringResource(R.string.auto_correct_needs_review) else stringResource(R.string.auto_correct_verified_sms),
                                         color = if (isFlagged) Color(0xFFFCA5A5) else mintAccent,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp
@@ -346,7 +352,11 @@ fun AutoEntryCorrectionDialog(
                                 }
                                 if (transaction.balanceGap != null && kotlin.math.abs(transaction.balanceGap) > 0.01) {
                                     Text(
-                                        text = "Balance gap: ${transaction.currency} ${String.format(java.util.Locale.US, "%,.2f", transaction.balanceGap)}",
+                                        text = stringResource(
+                                            R.string.records_balance_gap,
+                                            transaction.currency,
+                                            String.format(java.util.Locale.US, "%,.2f", transaction.balanceGap)
+                                        ),
                                         color = Color(0xFFFCA5A5),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -354,21 +364,30 @@ fun AutoEntryCorrectionDialog(
                                 }
                                 if (transaction.possibleDuplicateOf != null) {
                                     Text(
-                                        text = "Possible duplicate of entry #${transaction.possibleDuplicateOf}",
+                                        text = stringResource(R.string.records_possible_duplicate, transaction.possibleDuplicateOf),
                                         color = Color(0xFFFCA5A5),
                                         fontSize = 11.sp
                                     )
                                 }
+                                val refPart = transaction.referenceCode.takeIf { it.isNotBlank() }?.let {
+                                    stringResource(R.string.label_ref_code, it)
+                                }
+                                val feePart = transaction.transferRateOrFee.takeIf { it > 0.0 }?.let {
+                                    stringResource(
+                                        R.string.label_fee_amount,
+                                        "${transaction.currency} ${String.format(java.util.Locale.US, "%,.2f", it)}"
+                                    )
+                                }
                                 val metaLine = listOfNotNull(
                                     transaction.provider.takeIf { it.isNotBlank() },
-                                    transaction.referenceCode.takeIf { it.isNotBlank() }?.let { "Ref: $it" },
-                                    transaction.transferRateOrFee.takeIf { it > 0.0 }?.let { "Fee: ${transaction.currency} ${String.format(java.util.Locale.US, "%,.2f", it)}" }
+                                    refPart,
+                                    feePart
                                 ).joinToString(" • ")
                                 if (metaLine.isNotBlank()) {
                                     Text(text = metaLine, color = textGrey, fontSize = 10.5.sp)
                                 }
                                 Text(
-                                    text = "Saving remembers this merchant's category for future SMS.",
+                                    text = stringResource(R.string.auto_correct_remembers_merchant),
                                     color = textMuted,
                                     fontSize = 10.sp
                                 )
@@ -380,7 +399,7 @@ fun AutoEntryCorrectionDialog(
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
-                        label = { Text("Title / Counterparty Name") },
+                        label = { Text(stringResource(R.string.auto_correct_title_label)) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.PersonOutline,
@@ -394,7 +413,7 @@ fun AutoEntryCorrectionDialog(
                                 IconButton(onClick = { title = "" }, modifier = Modifier.size(40.dp)) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
-                                        contentDescription = "Clear",
+                                        contentDescription = stringResource(R.string.action_clear),
                                         tint = textGrey,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -428,7 +447,7 @@ fun AutoEntryCorrectionDialog(
                                 filtered
                             }
                         },
-                        label = { Text("Amount (${transaction.currency})") },
+                        label = { Text(stringResource(R.string.records_amount_currency, transaction.currency)) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Savings,
@@ -459,7 +478,7 @@ fun AutoEntryCorrectionDialog(
                             value = category,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Category") },
+                            label = { Text(stringResource(R.string.label_category)) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Default.GridView,
@@ -471,7 +490,7 @@ fun AutoEntryCorrectionDialog(
                             trailingIcon = {
                                 Icon(
                                     imageVector = Icons.Default.KeyboardArrowDown,
-                                    contentDescription = "Select Category",
+                                    contentDescription = stringResource(R.string.split_pick_category),
                                     tint = textGrey
                                 )
                             },
@@ -505,8 +524,8 @@ fun AutoEntryCorrectionDialog(
                             value = subcategory,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Sub Category") },
-                            placeholder = { Text("Select sub category", color = textGrey) },
+                            label = { Text(stringResource(R.string.label_subcategory)) },
+                            placeholder = { Text("${stringResource(R.string.action_select)} ${stringResource(R.string.label_subcategory)}", color = textGrey) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Default.LocalOffer,
@@ -518,7 +537,7 @@ fun AutoEntryCorrectionDialog(
                             trailingIcon = {
                                 Icon(
                                     imageVector = Icons.Default.KeyboardArrowDown,
-                                    contentDescription = "Select Sub Category",
+                                    contentDescription = stringResource(R.string.label_subcategory),
                                     tint = textGrey
                                 )
                             },
@@ -548,13 +567,14 @@ fun AutoEntryCorrectionDialog(
                     // Field 5: Account Selection
                     if (type == "TRANSFER") {
                         // From Account
-                        val fromAccountName = accounts.find { it.id == fromAccountId }?.name ?: "Select Source Account"
+                        val fromAccountName = accounts.find { it.id == fromAccountId }?.name
+                            ?: "${stringResource(R.string.action_select)} ${stringResource(R.string.label_account)}"
                         Box(modifier = Modifier.fillMaxWidth()) {
                             OutlinedTextField(
                                 value = fromAccountName,
                                 onValueChange = {},
                                 readOnly = true,
-                                label = { Text("From Account") },
+                                label = { Text("${stringResource(R.string.label_from)} ${stringResource(R.string.label_account)}") },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.AccountBalance,
@@ -583,13 +603,14 @@ fun AutoEntryCorrectionDialog(
                         }
 
                         // To Account
-                        val toAccountName = accounts.find { it.id == toAccountId }?.name ?: "Select Destination Account"
+                        val toAccountName = accounts.find { it.id == toAccountId }?.name
+                            ?: "${stringResource(R.string.action_select)} ${stringResource(R.string.label_to_account)}"
                         Box(modifier = Modifier.fillMaxWidth()) {
                             OutlinedTextField(
                                 value = toAccountName,
                                 onValueChange = {},
                                 readOnly = true,
-                                label = { Text("To Account") },
+                                label = { Text(stringResource(R.string.label_to_account)) },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.AccountBalanceWallet,
@@ -619,13 +640,14 @@ fun AutoEntryCorrectionDialog(
                     } else {
                         // Single Account for Expense or Income
                         val currentAccountId = if (type == "EXPENSE") fromAccountId else toAccountId
-                        val accountName = accounts.find { it.id == currentAccountId }?.name ?: "Select Account"
+                        val accountName = accounts.find { it.id == currentAccountId }?.name
+                            ?: "${stringResource(R.string.action_select)} ${stringResource(R.string.label_account)}"
                         Box(modifier = Modifier.fillMaxWidth()) {
                             OutlinedTextField(
                                 value = accountName,
                                 onValueChange = {},
                                 readOnly = true,
-                                label = { Text(if (type == "EXPENSE") "Paying Account" else "Receiving Account") },
+                                label = { Text(if (type == "EXPENSE") stringResource(R.string.label_paying_account) else stringResource(R.string.label_receiving_account)) },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.AccountBalance,
@@ -658,7 +680,7 @@ fun AutoEntryCorrectionDialog(
                     OutlinedTextField(
                         value = notes,
                         onValueChange = { notes = it },
-                        label = { Text("Notes / Sensor Info") },
+                        label = { Text(stringResource(R.string.auto_correct_notes_label)) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Description,
@@ -687,8 +709,8 @@ fun AutoEntryCorrectionDialog(
                     OutlinedTextField(
                         value = description,
                         onValueChange = { description = it },
-                        label = { Text("Description") },
-                        placeholder = { Text("Add a brief description (optional)", color = textGrey) },
+                        label = { Text(stringResource(R.string.label_description)) },
+                        placeholder = { Text(stringResource(R.string.auto_correct_desc_hint), color = textGrey) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Info,
@@ -735,10 +757,12 @@ fun AutoEntryCorrectionDialog(
                         )
                     ) {
                         Text(
-                            text = "Cancel",
+                            text = stringResource(R.string.action_cancel),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = mintAccent
+                            color = mintAccent,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -770,11 +794,11 @@ fun AutoEntryCorrectionDialog(
                         )
                     ) {
                         Text(
-                            text = "Save Corrections",
+                            text = stringResource(R.string.auto_correct_save_btn),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF06281E),
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -797,7 +821,7 @@ fun AutoEntryCorrectionDialog(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Split Expense into Separate Entries")
+                        Text(stringResource(R.string.auto_correct_split_btn), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -815,7 +839,7 @@ fun AutoEntryCorrectionDialog(
         }
         AlertDialog(
             onDismissRequest = { showCategoryPicker = false },
-            title = { Text("Select Category", fontWeight = FontWeight.Bold, color = textWhite) },
+            title = { Text(stringResource(R.string.split_pick_category), fontWeight = FontWeight.Bold, color = textWhite) },
             containerColor = darkCardBackground,
             text = {
                 Column(
@@ -853,7 +877,7 @@ fun AutoEntryCorrectionDialog(
             },
             confirmButton = {
                 TextButton(onClick = { showCategoryPicker = false }) {
-                    Text("Close", color = mintAccent)
+                    Text(stringResource(R.string.action_close), color = mintAccent)
                 }
             }
         )
@@ -863,7 +887,7 @@ fun AutoEntryCorrectionDialog(
         var customSubInput by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showSubcategoryPicker = false },
-            title = { Text("Select Sub Category", fontWeight = FontWeight.Bold, color = textWhite) },
+            title = { Text("${stringResource(R.string.action_select)} ${stringResource(R.string.label_subcategory)}", fontWeight = FontWeight.Bold, color = textWhite) },
             containerColor = darkCardBackground,
             text = {
                 Column(
@@ -901,12 +925,12 @@ fun AutoEntryCorrectionDialog(
                     }
 
                     // Custom subcategory input
-                    Text("Or enter custom subcategory:", fontSize = 12.sp, color = textGrey)
+                    Text(stringResource(R.string.auto_correct_custom_sub_hint), fontSize = 12.sp, color = textGrey)
                     Spacer(modifier = Modifier.height(6.dp))
                     OutlinedTextField(
                         value = customSubInput,
                         onValueChange = { customSubInput = it },
-                        label = { Text("Custom Subcategory") },
+                        label = { Text(stringResource(R.string.auto_correct_custom_sub_label)) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = mintAccent,
@@ -932,12 +956,12 @@ fun AutoEntryCorrectionDialog(
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = mintAccent)
                         ) {
-                            Text("Use Custom", color = Color(0xFF06281E))
+                            Text(stringResource(R.string.auto_correct_use_custom), color = Color(0xFF06281E))
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     TextButton(onClick = { showSubcategoryPicker = false }) {
-                        Text("Cancel", color = textGrey)
+                        Text(stringResource(R.string.action_cancel), color = textGrey)
                     }
                 }
             }
@@ -946,7 +970,7 @@ fun AutoEntryCorrectionDialog(
 
     if (showFromAccountPicker) {
         AccountSelectionDialog(
-            title = "Select Source (From) Account",
+            title = "${stringResource(R.string.label_from)} ${stringResource(R.string.label_account)}",
             accounts = accounts,
             selectedId = fromAccountId,
             darkCardBackground = darkCardBackground,
@@ -962,7 +986,7 @@ fun AutoEntryCorrectionDialog(
 
     if (showToAccountPicker) {
         AccountSelectionDialog(
-            title = "Select Destination (To) Account",
+            title = stringResource(R.string.label_to_account),
             accounts = accounts,
             selectedId = toAccountId,
             darkCardBackground = darkCardBackground,
@@ -979,7 +1003,7 @@ fun AutoEntryCorrectionDialog(
     if (showSingleAccountPicker) {
         val currentAccountId = if (type == "EXPENSE") fromAccountId else toAccountId
         AccountSelectionDialog(
-            title = if (type == "EXPENSE") "Select Paying Account" else "Select Receiving Account",
+            title = if (type == "EXPENSE") stringResource(R.string.label_paying_account) else stringResource(R.string.label_receiving_account),
             accounts = accounts,
             selectedId = currentAccountId,
             darkCardBackground = darkCardBackground,
@@ -1053,7 +1077,7 @@ private fun AccountSelectionDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = mintAccent)
+                Text(stringResource(R.string.action_close), color = mintAccent)
             }
         }
     )

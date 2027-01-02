@@ -38,12 +38,15 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
+import com.example.R
+import com.example.domain.LanguageService
 import com.example.domain.security.AppLockManager
 import com.example.domain.security.AuthMethod
 import com.example.domain.security.BiometricStatus
@@ -94,15 +97,15 @@ fun AppLockScreen(
     }
 
     fun launchBiometricPrompt(
-        title: String = "Unlock GFinance",
-        subtitle: String = "Confirm biometric credential to access your financial records"
+        title: String = LanguageService.getLocalizedString(context, R.string.lock_unlock_title),
+        subtitle: String = LanguageService.getLocalizedString(context, R.string.lock_biometric_subtitle)
     ) {
         if (activity == null || biometricStatus != BiometricStatus.AVAILABLE) return
         AppLockManager.authenticateWithBiometrics(
             activity = activity,
             title = title,
             subtitle = subtitle,
-            negativeButtonText = "Use PIN",
+            negativeButtonText = LanguageService.getLocalizedString(context, R.string.lock_use_pin),
             onSuccess = {
                 onUnlocked()
             },
@@ -112,13 +115,13 @@ fun AppLockScreen(
                         errorCode == BiometricPrompt.ERROR_CANCELED
                 if (!isUserCancel) {
                     errorMessage = errString.toString().ifBlank {
-                        "Biometric authentication unavailable. Enter your PIN."
+                        LanguageService.getLocalizedString(context, R.string.lock_bio_unavailable)
                     }
                 }
             },
             onFailed = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                errorMessage = "Biometric authentication failed. Try again or use PIN."
+                errorMessage = LanguageService.getLocalizedString(context, R.string.lock_bio_failed)
             }
         )
     }
@@ -137,12 +140,20 @@ fun AppLockScreen(
                     if (AppLockManager.isLockoutActive()) {
                         isLockoutActive = true
                         lockoutSeconds = AppLockManager.getRemainingLockoutSeconds()
-                        errorMessage = "Too many failed attempts. Locked for $lockoutSeconds s."
+                        errorMessage = LanguageService.getLocalizedString(
+                            context,
+                            R.string.lock_too_many_attempts,
+                            lockoutSeconds
+                        )
                     } else {
                         val attempts = AppLockManager.getFailedAttempts()
                         val nextLockoutAt = if (attempts < 5) 5 else 10
                         val attemptsLeft = (nextLockoutAt - attempts).coerceAtLeast(1)
-                        errorMessage = "Incorrect PIN. $attemptsLeft attempt${if (attemptsLeft == 1) "" else "s"} remaining."
+                        errorMessage = LanguageService.getLocalizedString(
+                            context,
+                            R.string.lock_incorrect_pin,
+                            attemptsLeft
+                        )
                     }
                     enteredPin = ""
                 }
@@ -211,7 +222,9 @@ fun AppLockScreen(
             },
             title = {
                 Text(
-                    text = if (confirmResetStep) "Verify Device Identity" else "Forgot Your PIN?",
+                    text = stringResource(
+                        if (confirmResetStep) R.string.lock_verify_identity else R.string.lock_forgot_pin_title
+                    ),
                     fontWeight = FontWeight.Bold,
                     color = PureWhite
                 )
@@ -220,17 +233,19 @@ fun AppLockScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (!confirmResetStep) {
                         Text(
-                            text = if (biometricStatus == BiometricStatus.AVAILABLE && activity != null) {
-                                "You can unlock immediately using your enrolled device biometrics, or verify your Android screen lock (PIN, pattern, password, or biometric) to reset GFinance App Lock. Your financial records remain intact."
-                            } else {
-                                "To protect your financial records, resetting a forgotten App Lock PIN requires verifying your Android device screen lock (PIN, pattern, password, or biometric)."
-                            },
+                            text = stringResource(
+                                if (biometricStatus == BiometricStatus.AVAILABLE && activity != null) {
+                                    R.string.lock_forgot_pin_bio_body
+                                } else {
+                                    R.string.lock_forgot_pin_body
+                                }
+                            ),
                             fontSize = 13.5.sp,
                             color = Color(0xFFCBD5E1)
                         )
                     } else {
                         Text(
-                            text = "Confirm your Android device screen lock next to disable GFinance App Lock and clear the forgotten PIN. You can set a new PIN afterward in Security Settings.",
+                            text = stringResource(R.string.lock_forgot_pin_confirm_body),
                             fontSize = 13.5.sp,
                             color = Color(0xFFCBD5E1)
                         )
@@ -241,14 +256,18 @@ fun AppLockScreen(
                 if (!confirmResetStep && biometricStatus == BiometricStatus.AVAILABLE && activity != null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { confirmResetStep = true }) {
-                            Text("Reset Lock", color = ExpenseRedDarkSurface, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = stringResource(R.string.lock_reset_lock_btn),
+                                color = ExpenseRedDarkSurface,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                         Button(
                             onClick = {
                                 showForgotPinDialog = false
                                 launchBiometricPrompt(
-                                    title = "Emergency Biometric Unlock",
-                                    subtitle = "Verify biometrics to unlock GFinance"
+                                    title = LanguageService.getLocalizedString(context, R.string.lock_emergency_bio_title),
+                                    subtitle = LanguageService.getLocalizedString(context, R.string.lock_emergency_bio_sub)
                                 )
                             },
                             colors = ButtonDefaults.buttonColors(
@@ -256,7 +275,7 @@ fun AppLockScreen(
                                 contentColor = Color(0xFF07121B)
                             )
                         ) {
-                            Text("Use Biometrics", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.lock_use_biometrics), fontWeight = FontWeight.Bold)
                         }
                     }
                 } else if (!confirmResetStep) {
@@ -267,7 +286,7 @@ fun AppLockScreen(
                             contentColor = PureWhite
                         )
                     ) {
-                        Text("Reset App Lock", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.lock_reset_app_lock), fontWeight = FontWeight.Bold)
                     }
                 } else {
                     Button(
@@ -277,20 +296,20 @@ fun AppLockScreen(
                             if (activity != null) {
                                 AppLockManager.authenticateWithDeviceCredential(
                                     activity = activity,
-                                    title = "Verify Device Screen Lock",
-                                    subtitle = "Confirm device ownership to reset GFinance App Lock",
+                                    title = LanguageService.getLocalizedString(context, R.string.lock_verify_screen_title),
+                                    subtitle = LanguageService.getLocalizedString(context, R.string.lock_verify_screen_sub),
                                     onSuccess = {
                                         AppLockManager.resetLockWithVerification()
                                         onUnlocked()
                                     },
                                     onError = { _, errMsg ->
                                         errorMessage = errMsg.toString().ifBlank {
-                                            "Device credential verification is required to reset App Lock."
+                                            LanguageService.getLocalizedString(context, R.string.lock_device_cred_required)
                                         }
                                     }
                                 )
                             } else {
-                                errorMessage = "Unable to verify device credentials right now. Please reopen GFinance and try again."
+                                errorMessage = LanguageService.getLocalizedString(context, R.string.lock_device_cred_failed)
                             }
                         },
                         colors = ButtonDefaults.buttonColors(
@@ -298,7 +317,7 @@ fun AppLockScreen(
                             contentColor = PureWhite
                         )
                     ) {
-                        Text("Verify & Reset", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.lock_verify_reset_btn), fontWeight = FontWeight.Bold)
                     }
                 }
             },
@@ -309,7 +328,7 @@ fun AppLockScreen(
                         confirmResetStep = false
                     }
                 ) {
-                    Text("Cancel", color = Color(0xFF88A2B8))
+                    Text(stringResource(R.string.action_cancel), color = Color(0xFF88A2B8))
                 }
             },
             containerColor = Color(0xFF0C1D2E),
@@ -378,10 +397,10 @@ fun AppLockScreen(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = when {
-                        isLockoutActive -> "Locked due to failed attempts"
-                        showBioButton -> "Touch fingerprint sensor or enter your $configuredPinLength-digit PIN"
-                        hasExplicitLength -> "Enter your $configuredPinLength-digit PIN to unlock"
-                        else -> "Enter PIN to unlock your financial data"
+                        isLockoutActive -> stringResource(R.string.lock_locked_failed_sub)
+                        showBioButton -> stringResource(R.string.lock_touch_bio_or_pin, configuredPinLength)
+                        hasExplicitLength -> stringResource(R.string.lock_enter_n_pin, configuredPinLength)
+                        else -> stringResource(R.string.lock_enter_pin_generic)
                     },
                     fontSize = 13.sp,
                     color = if (isLockoutActive) ExpenseRedDarkSurface else Color(0xFF88A2B8),
@@ -447,7 +466,7 @@ fun AppLockScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Device security keys changed. Verify your Android screen lock via 'Forgot PIN?' to reset App Lock safely.",
+                            text = stringResource(R.string.lock_keys_changed),
                             color = Color(0xFFFDE68A),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -461,7 +480,7 @@ fun AppLockScreen(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "Recover with Device Lock",
+                                text = stringResource(R.string.lock_recover_device_btn),
                                 color = Color(0xFF00E599),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
@@ -485,7 +504,7 @@ fun AppLockScreen(
                 ) {
                     Text(
                         text = if (isLockoutActive) {
-                            "Temporary lockout active: wait $lockoutSeconds seconds"
+                            stringResource(R.string.lock_wait_seconds, lockoutSeconds)
                         } else {
                             errorMessage ?: ""
                         },
@@ -538,10 +557,7 @@ fun AppLockScreen(
                                             when (key) {
                                                 "BIO" -> {
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    launchBiometricPrompt(
-                                                        title = "Unlock GFinance",
-                                                        subtitle = "Confirm biometric credential"
-                                                    )
+                                                    launchBiometricPrompt()
                                                 }
                                                 "OK" -> submitPin(enteredPin)
                                                 "DEL" -> handleBackspace()
@@ -561,7 +577,7 @@ fun AppLockScreen(
                                             "DEL" -> {
                                                 Icon(
                                                     imageVector = Icons.AutoMirrored.Filled.Backspace,
-                                                    contentDescription = "Backspace",
+                                                    contentDescription = stringResource(R.string.lock_backspace_cd),
                                                     tint = Color(0xFF88A2B8),
                                                     modifier = Modifier.size(20.dp)
                                                 )
@@ -569,7 +585,7 @@ fun AppLockScreen(
                                             "BIO" -> {
                                                 Icon(
                                                     imageVector = Icons.Default.Fingerprint,
-                                                    contentDescription = "Biometric Unlock",
+                                                    contentDescription = stringResource(R.string.lock_biometric_cd),
                                                     tint = Color(0xFF00E599),
                                                     modifier = Modifier.size(24.dp)
                                                 )
@@ -577,7 +593,7 @@ fun AppLockScreen(
                                             "OK" -> {
                                                 Icon(
                                                     imageVector = Icons.Default.Check,
-                                                    contentDescription = "Submit PIN",
+                                                    contentDescription = stringResource(R.string.lock_submit_pin_cd),
                                                     tint = if (keyEnabled) Color(0xFF00E599) else Color(0xFF47637A),
                                                     modifier = Modifier.size(22.dp)
                                                 )
@@ -614,7 +630,7 @@ fun AppLockScreen(
                     )
                 ) {
                     Text(
-                        text = "Unlock GFinance",
+                        text = stringResource(R.string.lock_unlock_title),
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
@@ -630,7 +646,7 @@ fun AppLockScreen(
                 modifier = Modifier.testTag("app_lock_forgot_pin")
             ) {
                 Text(
-                    text = "Forgot PIN?",
+                    text = stringResource(R.string.lock_forgot_pin_btn),
                     color = Color(0xFF88A2B8),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold

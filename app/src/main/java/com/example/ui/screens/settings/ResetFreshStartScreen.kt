@@ -24,6 +24,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -32,14 +34,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
+import com.example.R
+import com.example.domain.LanguageService
 import com.example.domain.reset.*
 import com.example.domain.security.AppLockManager
 import com.example.domain.security.BiometricStatus
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 private enum class ResetWizardStage {
@@ -73,6 +75,7 @@ fun ResetFreshStartScreen(
     val isLoadingInventory by viewModel.isResetInventoryLoading.collectAsState()
     val isCloudAuthorized by viewModel.isCloudAuthorized.collectAsState()
     val isAppLockEnabled by AppLockManager.isAppLockEnabledFlow.collectAsState()
+    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
     var stageName by rememberSaveable { mutableStateOf(ResetWizardStage.SELECTION.name) }
@@ -197,9 +200,9 @@ fun ResetFreshStartScreen(
                                     } else {
                                         val rem = AppLockManager.getRemainingLockoutSeconds()
                                         pinError = if (rem > 0) {
-                                            "Too many attempts. Try again in ${rem}s."
+                                            LanguageService.getLocalizedString(context, R.string.reset_too_many_attempts, rem)
                                         } else {
-                                            "Incorrect PIN. Please try again."
+                                            LanguageService.getLocalizedString(context, R.string.sec_incorrect_pin_retry)
                                         }
                                     }
                                 } finally {
@@ -224,7 +227,7 @@ fun ResetFreshStartScreen(
 
             ResetWizardStage.EXECUTING -> {
                 ResetExecutingView(
-                    progress = resetProgress ?: ResetProgressState(1, 10, "Preparing atomic reset...")
+                    progress = resetProgress ?: ResetProgressState(1, 10, stringResource(R.string.reset_preparing))
                 )
             }
 
@@ -317,13 +320,13 @@ private fun ResetSelectionView(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Selective Reset & Fresh Start",
+                                    text = stringResource(R.string.reset_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = PureWhite
                                 )
                                 Text(
-                                    text = "Choose specific departments to clear or use Reset All for a clean fresh-start workspace. Essential default accounts and categories remain protected.",
+                                    text = stringResource(R.string.reset_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = SlateGrey300
                                 )
@@ -340,7 +343,16 @@ private fun ResetSelectionView(
                                 color = DarkNavyCard
                             ) {
                                 Text(
-                                    text = if (isLoading) "Scanning records..." else "${selection.selectedDepartments.size}/${ResetDepartment.entries.size} selected • ~$estimatedSelectedTotal records",
+                                    text = if (isLoading) {
+                                        stringResource(R.string.reset_scanning)
+                                    } else {
+                                        stringResource(
+                                            R.string.reset_selected_stats,
+                                            selection.selectedDepartments.size,
+                                            ResetDepartment.entries.size,
+                                            estimatedSelectedTotal
+                                        )
+                                    },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MintAccent,
@@ -360,7 +372,7 @@ private fun ResetSelectionView(
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = "Reset Log ($auditCount)",
+                                    text = stringResource(R.string.reset_log_btn, auditCount),
                                     fontSize = 12.sp,
                                     color = MintAccent
                                 )
@@ -407,7 +419,7 @@ private fun ResetSelectionView(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = "RESET ALL",
+                                        text = stringResource(R.string.reset_all_label),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = if (isAll) colorScheme.onErrorContainer else colorScheme.onSurface
@@ -418,7 +430,7 @@ private fun ResetSelectionView(
                                             color = colorScheme.error
                                         ) {
                                             Text(
-                                                text = "FRESH START MODE",
+                                                text = stringResource(R.string.reset_fresh_mode_badge),
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = colorScheme.onError,
@@ -428,7 +440,7 @@ private fun ResetSelectionView(
                                     }
                                 }
                                 Text(
-                                    text = "Select this option to reset all personal data, financial records, customised configurations and user-generated information across GFinance.",
+                                    text = stringResource(R.string.reset_all_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (isAll) colorScheme.onErrorContainer.copy(alpha = 0.88f) else colorScheme.onSurfaceVariant
                                 )
@@ -437,11 +449,6 @@ private fun ResetSelectionView(
 
                         if (isAll) {
                             HorizontalDivider(color = colorScheme.error.copy(alpha = 0.25f))
-                            Text(
-                                text = "This will restore GFinance to a clean fresh-start state while preserving default accounts, built-in categories, and your local/cloud backup files.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colorScheme.onErrorContainer
-                            )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
@@ -455,7 +462,7 @@ private fun ResetSelectionView(
                                     onCheckedChange = { onUpdateSubOption(null, null, null, it) }
                                 )
                                 Text(
-                                    text = "Also clear previous Reset Activity History",
+                                    text = stringResource(R.string.reset_clear_audit_opt),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colorScheme.onErrorContainer
                                 )
@@ -488,7 +495,7 @@ private fun ResetSelectionView(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
-                                    text = "Dependency & Integrity Notice (${dependencies.size})",
+                                    text = stringResource(R.string.reset_dep_notice, dependencies.size),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = colorScheme.onSurface
@@ -538,7 +545,7 @@ private fun ResetSelectionView(
                                                     )
                                                     Text(
                                                         text = if (choice == DependencyResolutionChoice.INCLUDE_DEPENDENT_DEPARTMENT) {
-                                                            "Also include ${dep.relatedDepartment.title}"
+                                                            stringResource(R.string.reset_also_include, stringResource(dep.relatedDepartment.titleRes))
                                                         } else {
                                                             choice.label
                                                         },
@@ -563,14 +570,14 @@ private fun ResetSelectionView(
                 item(key = "header_${group.name}") {
                     Column(modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)) {
                         Text(
-                            text = "${group.code}. ${group.title.uppercase(Locale.ROOT)}",
+                            text = "${group.code}. ${stringResource(group.titleRes).uppercase(Locale.getDefault())}",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 0.8.sp,
                             color = colorScheme.primary
                         )
                         Text(
-                            text = group.subtitle,
+                            text = stringResource(group.subtitleRes),
                             fontSize = 11.sp,
                             color = colorScheme.onSurfaceVariant
                         )
@@ -618,11 +625,11 @@ private fun ResetSelectionView(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (selection.isResetAllSelected) {
-                                "Full Fresh Start selected"
+                                stringResource(R.string.reset_full_selected)
                             } else if (selection.hasAnySelection) {
-                                "${selection.selectedDepartments.size} department(s) selected"
+                                stringResource(R.string.reset_depts_selected, selection.selectedDepartments.size)
                             } else {
-                                "Select departments to reset"
+                                stringResource(R.string.reset_title)
                             },
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
@@ -630,9 +637,9 @@ private fun ResetSelectionView(
                         )
                         Text(
                             text = if (selection.hasAnySelection) {
-                                "Approx. $estimatedSelectedTotal record(s) affected"
+                                stringResource(R.string.reset_approx_records, estimatedSelectedTotal)
                             } else {
-                                "Nothing will be deleted until confirmed"
+                                stringResource(R.string.reset_nothing_deleted_yet)
                             },
                             fontSize = 11.sp,
                             color = colorScheme.onSurfaceVariant
@@ -649,7 +656,7 @@ private fun ResetSelectionView(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.testTag("reset_review_summary_button")
                     ) {
-                        Text("Review Summary", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.reset_review_summary_btn), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -705,7 +712,7 @@ private fun ResetDepartmentCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = department.title,
+                            text = stringResource(department.titleRes),
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                             color = colorScheme.onSurface,
@@ -719,7 +726,7 @@ private fun ResetDepartmentCard(
                         ) {
                             Icon(
                                 imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = if (expanded) "Hide details" else "Show affected records",
+                                contentDescription = stringResource(if (expanded) R.string.reset_hide_details else R.string.reset_show_affected),
                                 tint = colorScheme.onSurfaceVariant
                             )
                         }
@@ -769,7 +776,7 @@ private fun ResetDepartmentCard(
                             onCheckedChange = { onUpdateSubOption(it, null, null, null) }
                         )
                         Text(
-                            text = "Also reset Language & Light/Dark Theme to default",
+                            text = stringResource(R.string.reset_also_lang_theme),
                             fontSize = 12.sp,
                             color = colorScheme.onSurface
                         )
@@ -787,7 +794,7 @@ private fun ResetDepartmentCard(
                 ) {
                     Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Protected Backup Files (unchecked by default)",
+                            text = stringResource(R.string.reset_protected_backups_header),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = colorScheme.onErrorContainer
@@ -804,7 +811,7 @@ private fun ResetDepartmentCard(
                                 modifier = Modifier.testTag("reset_delete_local_backups_checkbox")
                             )
                             Text(
-                                text = "Also permanently delete local backup files on this device",
+                                text = stringResource(R.string.reset_delete_local_opt),
                                 fontSize = 12.sp,
                                 color = colorScheme.onErrorContainer
                             )
@@ -824,11 +831,9 @@ private fun ResetDepartmentCard(
                                 modifier = Modifier.testTag("reset_delete_cloud_backups_checkbox")
                             )
                             Text(
-                                text = if (isCloudAuthorized) {
-                                    "Also permanently delete Google Drive cloud recovery backups"
-                                } else {
-                                    "Google Drive cloud backups (not connected — protected)"
-                                },
+                                text = stringResource(
+                                    if (isCloudAuthorized) R.string.reset_delete_cloud_opt else R.string.reset_cloud_not_connected
+                                ),
                                 fontSize = 12.sp,
                                 color = colorScheme.onErrorContainer.copy(alpha = if (isCloudAuthorized) 1f else 0.65f)
                             )
@@ -848,7 +853,7 @@ private fun ResetDepartmentCard(
                     HorizontalDivider(color = financeColors.cardBorder)
                     if (inventory != null && inventory.detailLines.isNotEmpty()) {
                         Text(
-                            text = "Current Workspace Breakdown:",
+                            text = stringResource(R.string.reset_current_breakdown),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = colorScheme.primary
@@ -858,7 +863,7 @@ private fun ResetDepartmentCard(
                         }
                     }
                     Text(
-                        text = "Will be deleted:",
+                        text = stringResource(R.string.reset_will_delete),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = colorScheme.error
@@ -867,7 +872,7 @@ private fun ResetDepartmentCard(
                         Text(text = "• $item", fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
                     }
                     Text(
-                        text = "Will be preserved:",
+                        text = stringResource(R.string.reset_will_preserve),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = financeColors.positive
@@ -903,13 +908,13 @@ private fun ResetSummaryReviewView(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "RESET SUMMARY",
+                text = stringResource(R.string.reset_summary_header),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.ExtraBold,
                 color = colorScheme.onBackground
             )
             Text(
-                text = "Review every selected department and record estimate carefully before proceeding to final confirmation. Nothing has been deleted yet.",
+                text = stringResource(R.string.reset_summary_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = colorScheme.onSurfaceVariant
             )
@@ -923,7 +928,7 @@ private fun ResetSummaryReviewView(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Selected Departments (${plan.selection.selectedDepartments.size})",
+                        text = stringResource(R.string.reset_selected_depts_header, plan.selection.selectedDepartments.size),
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                         color = colorScheme.primary
@@ -936,7 +941,7 @@ private fun ResetSummaryReviewView(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "• ${dept.title}",
+                                text = "• ${stringResource(dept.titleRes)}",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = colorScheme.onSurface,
@@ -955,7 +960,7 @@ private fun ResetSummaryReviewView(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Estimated Total Records Affected",
+                            text = stringResource(R.string.reset_est_total_label),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                             color = colorScheme.onSurface
@@ -979,7 +984,7 @@ private fun ResetSummaryReviewView(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Expected Result",
+                        text = stringResource(R.string.reset_expected_result),
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                         color = colorScheme.onSurface
@@ -1001,20 +1006,26 @@ private fun ResetSummaryReviewView(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Integrity & Safety Protections",
+                        text = stringResource(R.string.reset_safety_header),
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                         color = financeColors.positive
                     )
-                    Text("• Automatic pre-reset recovery checkpoint will be created.", fontSize = 12.sp, color = colorScheme.onSurface)
-                    Text("• Database changes execute atomically inside a single transaction.", fontSize = 12.sp, color = colorScheme.onSurface)
+                    Text(stringResource(R.string.reset_safety_checkpoint), fontSize = 12.sp, color = colorScheme.onSurface)
+                    Text(stringResource(R.string.reset_safety_atomic), fontSize = 12.sp, color = colorScheme.onSurface)
                     Text(
-                        text = "• Local backup files: ${if (plan.selection.deleteLocalBackupFiles) "WILL BE DELETED (explicitly selected)" else "Protected (kept safe)"}",
+                        text = stringResource(
+                            R.string.reset_safety_local,
+                            stringResource(if (plan.selection.deleteLocalBackupFiles) R.string.reset_status_will_delete else R.string.reset_status_protected)
+                        ),
                         fontSize = 12.sp,
                         color = if (plan.selection.deleteLocalBackupFiles) colorScheme.error else colorScheme.onSurface
                     )
                     Text(
-                        text = "• Cloud backups: ${if (plan.selection.deleteCloudBackupFiles) "WILL BE DELETED (explicitly selected)" else "Protected (kept safe)"}",
+                        text = stringResource(
+                            R.string.reset_safety_cloud,
+                            stringResource(if (plan.selection.deleteCloudBackupFiles) R.string.reset_status_will_delete else R.string.reset_status_protected)
+                        ),
                         fontSize = 12.sp,
                         color = if (plan.selection.deleteCloudBackupFiles) colorScheme.error else colorScheme.onSurface
                     )
@@ -1041,7 +1052,7 @@ private fun ResetSummaryReviewView(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Cancel")
+                        Text(stringResource(R.string.action_cancel))
                     }
                     Button(
                         onClick = onContinueToConfirmation,
@@ -1054,7 +1065,7 @@ private fun ResetSummaryReviewView(
                             .testTag("reset_continue_confirmation_button"),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Continue to Confirmation", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.reset_continue_confirm_btn), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1084,8 +1095,11 @@ private fun ResetConfirmationView(
     val colorScheme = MaterialTheme.colorScheme
     val financeColors = LocalFinanceColors.current
 
-    val requiredPhrase = plan.requiredConfirmationPhrase
-    val phraseMatches = typedPhrase.trim() == requiredPhrase
+    val requiredPhrase = stringResource(
+        if (plan.isFullReset) R.string.reset_phrase_all else R.string.reset_phrase_selective
+    )
+    val trimmedPhrase = typedPhrase.trim()
+    val phraseMatches = trimmedPhrase == requiredPhrase || trimmedPhrase == plan.requiredConfirmationPhrase
     val canExecute = acknowledged && phraseMatches && (!requiresAppLockAuth || securityVerified)
     val biometricAvailable = remember(context) {
         AppLockManager.checkBiometricStatus(context) == BiometricStatus.AVAILABLE
@@ -1123,13 +1137,13 @@ private fun ResetConfirmationView(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Final Destructive Action Warning",
+                            text = stringResource(R.string.reset_final_warning_title),
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp,
                             color = colorScheme.onErrorContainer
                         )
                         Text(
-                            text = "Are you sure you want to reset the selected GFinance data? This action may permanently delete your financial records and personal progress information.",
+                            text = stringResource(R.string.reset_final_warning_body),
                             fontSize = 12.5.sp,
                             color = colorScheme.onErrorContainer
                         )
@@ -1157,7 +1171,7 @@ private fun ResetConfirmationView(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "I understand that the selected information will be permanently deleted and may not be recoverable.",
+                        text = stringResource(R.string.reset_ack_checkbox),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = colorScheme.onSurface
@@ -1174,7 +1188,7 @@ private fun ResetConfirmationView(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Type \"$requiredPhrase\" to confirm",
+                        text = stringResource(R.string.reset_type_phrase_prompt, requiredPhrase),
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                         color = colorScheme.onSurface
@@ -1183,16 +1197,16 @@ private fun ResetConfirmationView(
                         value = typedPhrase,
                         onValueChange = onTypedPhraseChange,
                         singleLine = true,
-                        placeholder = { Text("Enter $requiredPhrase exactly") },
+                        placeholder = { Text(stringResource(R.string.reset_enter_phrase_hint, requiredPhrase)) },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("reset_confirmation_phrase_input"),
                         supportingText = {
                             if (typedPhrase.isNotEmpty() && !phraseMatches) {
-                                Text("Must match \"$requiredPhrase\" exactly.", color = colorScheme.error)
+                                Text(stringResource(R.string.reset_phrase_mismatch, requiredPhrase), color = colorScheme.error)
                             } else if (phraseMatches) {
-                                Text("Confirmation phrase matched.", color = financeColors.positive)
+                                Text(stringResource(R.string.reset_phrase_matched), color = financeColors.positive)
                             }
                         }
                     )
@@ -1221,7 +1235,9 @@ private fun ResetConfirmationView(
                                 tint = if (securityVerified) financeColors.positive else colorScheme.primary
                             )
                             Text(
-                                text = if (securityVerified) "App Lock Identity Verified" else "App Lock Verification Required",
+                                text = stringResource(
+                                    if (securityVerified) R.string.reset_applock_verified else R.string.reset_applock_required
+                                ),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 color = colorScheme.onSurface
@@ -1230,7 +1246,7 @@ private fun ResetConfirmationView(
 
                         if (!securityVerified) {
                             Text(
-                                text = "Because App Lock is enabled, confirm your PIN or biometric credential before executing this reset.",
+                                text = stringResource(R.string.reset_applock_desc),
                                 fontSize = 12.sp,
                                 color = colorScheme.onSurfaceVariant
                             )
@@ -1242,7 +1258,7 @@ private fun ResetConfirmationView(
                                     value = pinInput,
                                     onValueChange = onPinInputChange,
                                     singleLine = true,
-                                    label = { Text("Enter App PIN") },
+                                    label = { Text(stringResource(R.string.reset_enter_pin_label)) },
                                     visualTransformation = PasswordVisualTransformation(),
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                                     modifier = Modifier
@@ -1254,7 +1270,7 @@ private fun ResetConfirmationView(
                                     enabled = pinInput.length >= 4,
                                     shape = RoundedCornerShape(10.dp)
                                 ) {
-                                    Text("Verify")
+                                    Text(stringResource(R.string.sec_verify_btn))
                                 }
                             }
                             if (pinError != null) {
@@ -1265,8 +1281,8 @@ private fun ResetConfirmationView(
                                     onClick = {
                                         AppLockManager.authenticateWithBiometrics(
                                             activity = activity,
-                                            title = "Confirm GFinance Reset",
-                                            subtitle = "Verify biometrics to authorize data reset",
+                                            title = LanguageService.getLocalizedString(context, R.string.reset_bio_title),
+                                            subtitle = LanguageService.getLocalizedString(context, R.string.reset_bio_sub),
                                             onSuccess = onBiometricSuccess
                                         )
                                     },
@@ -1274,7 +1290,7 @@ private fun ResetConfirmationView(
                                 ) {
                                     Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Verify with Biometrics")
+                                    Text(stringResource(R.string.reset_verify_bio_btn))
                                 }
                             }
                         }
@@ -1302,7 +1318,7 @@ private fun ResetConfirmationView(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Back")
+                        Text(stringResource(R.string.action_back))
                     }
                     Button(
                         onClick = onExecuteReset,
@@ -1316,7 +1332,7 @@ private fun ResetConfirmationView(
                             .testTag("reset_execute_final_button"),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Execute Reset", fontWeight = FontWeight.ExtraBold)
+                        Text(stringResource(R.string.reset_execute_btn), fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }
@@ -1337,7 +1353,7 @@ private fun ResetExecutingView(progress: ResetProgressState) {
         CircularProgressIndicator(modifier = Modifier.size(48.dp))
         Spacer(Modifier.height(18.dp))
         Text(
-            text = "Resetting Selected GFinance Data...",
+            text = stringResource(R.string.reset_executing_title),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = colorScheme.onBackground
@@ -1358,7 +1374,7 @@ private fun ResetExecutingView(progress: ResetProgressState) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Please wait. Do not close the app while atomic verification completes.",
+            text = stringResource(R.string.reset_executing_sub),
             fontSize = 11.sp,
             color = colorScheme.onSurfaceVariant
         )
@@ -1403,11 +1419,9 @@ private fun ResetCompletedView(
             }
 
             Text(
-                text = if (report.success) {
-                    "Your GFinance workspace has been successfully reset."
-                } else {
-                    "Reset aborted safely"
-                },
+                text = stringResource(
+                    if (report.success) R.string.reset_success_title else R.string.reset_aborted_title
+                ),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.ExtraBold,
                 color = colorScheme.onBackground
@@ -1429,21 +1443,27 @@ private fun ResetCompletedView(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Reset Summary Report",
+                        text = stringResource(R.string.reset_report_header),
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         color = colorScheme.primary
                     )
-                    ReportMetricRow("Departments Reset", "${report.departmentsReset.size}")
-                    ReportMetricRow("Total Records Cleared", "${report.totalRecordsDeleted}")
-                    ReportMetricRow("Default Accounts Ready", "${report.defaultAccountsCount}")
-                    ReportMetricRow("Default Categories Preserved", "${report.defaultCategoriesCount}")
-                    ReportMetricRow("Database Integrity Verified", if (report.integrityVerified) "Passed" else "Checked")
-                    ReportMetricRow("System Functionality", "Preserved")
+                    ReportMetricRow(stringResource(R.string.reset_report_depts), "${report.departmentsReset.size}")
+                    ReportMetricRow(stringResource(R.string.reset_report_cleared), "${report.totalRecordsDeleted}")
+                    ReportMetricRow(stringResource(R.string.reset_report_accounts), "${report.defaultAccountsCount}")
+                    ReportMetricRow(stringResource(R.string.reset_report_categories), "${report.defaultCategoriesCount}")
+                    ReportMetricRow(
+                        stringResource(R.string.reset_report_integrity),
+                        stringResource(if (report.integrityVerified) R.string.reset_report_passed else R.string.reset_report_checked)
+                    )
+                    ReportMetricRow(
+                        stringResource(R.string.reset_report_system),
+                        stringResource(R.string.reset_report_preserved)
+                    )
                     if (report.localBackupFilesDeleted > 0 || report.cloudBackupFilesDeleted > 0) {
                         ReportMetricRow(
-                            "Backup Files Removed",
-                            "${report.localBackupFilesDeleted} local, ${report.cloudBackupFilesDeleted} cloud"
+                            stringResource(R.string.reset_report_backups),
+                            stringResource(R.string.reset_report_backups_val, report.localBackupFilesDeleted, report.cloudBackupFilesDeleted)
                         )
                     }
 
@@ -1455,8 +1475,8 @@ private fun ResetCompletedView(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("• ${dept.title}", fontSize = 12.sp, color = colorScheme.onSurface)
-                                Text("$count cleared", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
+                                Text("• ${stringResource(dept.titleRes)}", fontSize = 12.sp, color = colorScheme.onSurface)
+                                Text(stringResource(R.string.reset_count_cleared, count), fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -1472,7 +1492,7 @@ private fun ResetCompletedView(
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Preservation Notes",
+                            text = stringResource(R.string.reset_preservation_notes),
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             color = colorScheme.onSurface
@@ -1504,7 +1524,7 @@ private fun ResetCompletedView(
                         ) {
                             Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Start Fresh", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text(stringResource(R.string.welcome_start_fresh), fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         }
                     } else {
                         OutlinedButton(
@@ -1514,7 +1534,7 @@ private fun ResetCompletedView(
                                 .height(48.dp),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("Back to Reset Options", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.reset_back_options), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1543,16 +1563,15 @@ private fun ResetAuditHistoryDialog(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val financeColors = LocalFinanceColors.current
-    val fmt = remember { SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.US) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Default.History, contentDescription = null, tint = colorScheme.primary) },
-        title = { Text("Reset Activity History", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(R.string.reset_history_title), fontWeight = FontWeight.Bold) },
         text = {
             if (entries.isEmpty()) {
                 Text(
-                    text = "No reset activity recorded yet. Only timestamps, selected departments, aggregate counts, and status are stored (never financial details).",
+                    text = stringResource(R.string.reset_history_empty),
                     fontSize = 13.sp,
                     color = colorScheme.onSurfaceVariant
                 )
@@ -1575,7 +1594,9 @@ private fun ResetAuditHistoryDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = if (entry.isFullReset) "RESET ALL" else "Selective Reset",
+                                        text = stringResource(
+                                            if (entry.isFullReset) R.string.reset_all_label else R.string.reset_selective_label
+                                        ),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,
                                         color = colorScheme.onSurface
@@ -1588,12 +1609,12 @@ private fun ResetAuditHistoryDialog(
                                     )
                                 }
                                 Text(
-                                    text = fmt.format(Date(entry.timestampMillis)),
+                                    text = LanguageService.formatLocalizedDate(entry.timestampMillis, "MMM dd, yyyy HH:mm"),
                                     fontSize = 11.sp,
                                     color = colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "${entry.totalRecordsAffected} record(s) • ${entry.departmentTitles.joinToString(", ")}",
+                                    text = "${pluralStringResource(R.plurals.count_items, entry.totalRecordsAffected, entry.totalRecordsAffected)} • ${entry.departmentTitles.joinToString(", ")}",
                                     fontSize = 11.sp,
                                     color = colorScheme.onSurfaceVariant
                                 )
@@ -1606,13 +1627,13 @@ private fun ResetAuditHistoryDialog(
         dismissButton = {
             if (entries.isNotEmpty()) {
                 TextButton(onClick = onClearHistory) {
-                    Text("Clear Log", color = colorScheme.error)
+                    Text(stringResource(R.string.reset_clear_log_btn), color = colorScheme.error)
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close")
+                Text(stringResource(R.string.action_close))
             }
         }
     )

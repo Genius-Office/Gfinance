@@ -23,6 +23,7 @@ import com.example.data.local.GoalTrendEntity
 import com.example.data.local.TransactionEntity
 import com.example.domain.CategoryRegistry
 import com.example.domain.CurrencyService
+import com.example.domain.LanguageService
 import com.example.domain.PendingSmsReview
 import com.example.domain.SmsCategoryCatalog
 import com.example.domain.SmsDetectionResult
@@ -75,6 +76,7 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
                 withTimeout(BROADCAST_TIMEOUT_MS) {
                     smsProcessingMutex.withLock {
                         CurrencyService.initialize(appContext)
+                        LanguageService.initialize(appContext)
                         val prefs = SmsSensorPreferences(appContext)
                         val config = prefs.loadConfig()
                         if (!config.isEnabled) return@withLock
@@ -158,7 +160,7 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
                                 val existing = database.transactionDao().getTransactionById(detectionResult.mergeWithId)
                                     ?: return@withTransaction null
 
-                                val merged = mergeTransaction(existing, detectionResult, sender, fullBody, accounts)
+                                val merged = mergeTransaction(appContext, existing, detectionResult, sender, fullBody, accounts)
                                 val existingFeeTx = database.transactionDao().getTransactionBySourceId(TransactionFeeHelper.linkedSourceId(existing.id))
                                 val mergedTypeUpper = merged.type.uppercase(Locale.ROOT)
                                 val feeAccId = merged.fromAccountId ?: merged.toAccountId
@@ -239,7 +241,7 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
                         val convertedAmount = convertCurrency(detectionResult.amount, detectionResult.currency, finalCurrency)
                         val convertedFee = convertCurrency(detectionResult.fee, detectionResult.currency, finalCurrency)
 
-                        val notes = buildTransactionNotes(detectionResult, sender, finalCurrency).take(MAX_NOTES_LEN)
+                        val notes = buildTransactionNotes(appContext, detectionResult, sender, finalCurrency).take(MAX_NOTES_LEN)
                         val sub = when {
                             detectionResult.subcategory.isNotBlank() -> detectionResult.subcategory
                             detectionResult.counterpartyName.isNotBlank() -> detectionResult.counterpartyName
@@ -319,6 +321,7 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
     }
 
     private fun mergeTransaction(
+        context: Context,
         existing: TransactionEntity,
         incoming: SmsDetectionResult,
         sender: String,
@@ -363,16 +366,23 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
             "${existing.rawSharedText}\n---\n$rawBody"
         }.take(MAX_RAW_TEXT_LEN)
 
+        val mergedLabel = LanguageService.getLocalizedString(context, R.string.notif_sms_merged_label)
         val mergedNote = listOfNotNull(
             existing.notes.takeIf { it.isNotBlank() },
-            "Merged SMS ($sender): ${incoming.note.ifBlank { incoming.reason }}"
+            "$mergedLabel ($sender): ${incoming.note.ifBlank { incoming.reason }}"
         ).joinToString(" | ").take(MAX_NOTES_LEN)
 
+        val accountFallback = LanguageService.getLocalizedString(context, R.string.label_account)
+        val localizedTransferPrefix = LanguageService.getLocalizedString(context, R.string.label_transfer_title, "", "")
+            .substringBefore(":")
+            .trim() + ":"
+        val isExistingTransferTitle = existing.title.startsWith("Transfer:") ||
+            (localizedTransferPrefix.length > 1 && existing.title.startsWith(localizedTransferPrefix))
         val mergedTitle = if (mergedType == "TRANSFER" && mergedFrom != null && mergedTo != null) {
-            val fromName = accounts.find { it.id == mergedFrom }?.name ?: "Account"
-            val toName = accounts.find { it.id == mergedTo }?.name ?: "Account"
-            "Transfer: $fromName → $toName"
-        } else if (incoming.cleanTitle.length > existing.title.length && !existing.title.startsWith("Transfer:")) {
+            val fromName = accounts.find { it.id == mergedFrom }?.name ?: accountFallback
+            val toName = accounts.find { it.id == mergedTo }?.name ?: accountFallback
+            LanguageService.getLocalizedString(context, R.string.label_transfer_title, fromName, toName)
+        } else if (incoming.cleanTitle.length > existing.title.length && !isExistingTransferTitle) {
             incoming.cleanTitle
         } else {
             existing.title
@@ -484,6 +494,7 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
     }
 
     private fun buildTransactionNotes(
+        context: Context,
         result: SmsDetectionResult,
         sender: String,
         finalCurrency: String
@@ -491,32 +502,52 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
         val parts = mutableListOf<String>()
         if (result.note.isNotBlank()) parts.add(result.note)
         parts.add("SMS: ${sender.ifBlank { result.provider }}")
-        if (result.referenceCode.isNotBlank()) parts.add("Ref: ${result.referenceCode}")
+        if (result.referenceCode.isNotBlank()) {
+            parts.add(LanguageService.getLocalizedString(context, R.string.label_ref_code, result.referenceCode))
+        }
         if (result.fee > 0.0) {
-            val feeLabel = if (result.isFeeEstimated) "Estimated Fee" else "Fee"
-            parts.add("$feeLabel: ${CurrencyService.format(result.fee, result.currency)}")
+            val formattedFee = CurrencyService.format(result.fee, result.currency)
+            if (result.isFeeEstimated) {
+                val estFeeLabel = LanguageService.getLocalizedString(context, R.string.notif_sms_estimated_fee)
+                parts.add("$estFeeLabel: $formattedFee")
+            } else {
+                parts.add(LanguageService.getLocalizedString(context, R.string.label_fee_amount, formattedFee))
+            }
         }
         if (!result.currency.equals(finalCurrency, ignoreCase = true)) {
-            parts.add("Converted from ${CurrencyService.format(result.amount, result.currency)}")
+            parts.add(
+                LanguageService.getLocalizedString(
+                    context,
+                    R.string.records_original_amount,
+                    CurrencyService.format(result.amount, result.currency)
+                )
+            )
         }
         if (result.balanceGap != null && abs(result.balanceGap) > 0.01) {
-            parts.add("Balance gap: ${CurrencyService.format(result.balanceGap, result.currency)}")
+            parts.add(
+                LanguageService.getLocalizedString(
+                    context,
+                    R.string.records_balance_gap,
+                    CurrencyService.format(result.balanceGap, result.currency),
+                    ""
+                ).trim()
+            )
         }
         if (result.checkNote.isNotBlank()) {
-            parts.add("Flag: ${result.checkNote}")
+            parts.add(LanguageService.getLocalizedString(context, R.string.notif_sms_needs_check_val, result.checkNote))
         }
         return parts.joinToString(" • ")
     }
 
-    private fun ensureChannel(notificationManager: NotificationManager): String {
+    private fun ensureChannel(context: Context, notificationManager: NotificationManager): String {
         val channelId = "gfinance_auto_sms_feed"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 channelId,
-                "GFinance Auto SMS Entries",
+                LanguageService.getLocalizedString(context, R.string.notif_sms_channel_name),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Notifications when financial transactions are automatically detected from SMS"
+                description = LanguageService.getLocalizedString(context, R.string.sms_listening_sub)
                 enableVibration(true)
             }
             notificationManager.createNotificationChannel(channel)
@@ -539,9 +570,10 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
     ) {
         try {
             if (!canPostNotifications(context)) return
+            LanguageService.initialize(context)
             val notificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val channelId = ensureChannel(notificationManager)
+            val channelId = ensureChannel(context, notificationManager)
             val notificationId = NOTIF_ID_REVIEW_BASE + ((reviewId.hashCode() and 0x7FFFFFFF) % NOTIF_ID_RANGE)
             val requestCode = REQ_CODE_REVIEW_BASE + ((reviewId.hashCode() and 0x7FFFFFFF) % NOTIF_ID_RANGE)
 
@@ -566,34 +598,70 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
 
             val formattedAmount = CurrencyService.format(result.amount, result.currency)
             val actionWord = when (result.type.uppercase(Locale.ROOT)) {
-                "INCOME" -> "Received"
-                "TRANSFER" -> "Transfer"
-                else -> "Spent"
+                "INCOME" -> LanguageService.getLocalizedString(context, R.string.notif_sms_received)
+                "TRANSFER" -> LanguageService.getLocalizedString(context, R.string.notif_sms_transferred)
+                else -> LanguageService.getLocalizedString(context, R.string.notif_sms_spent)
             }
             val flagEmoji = if (result.needsCheck) "🔴" else "🟢"
             val accentColor = if (result.needsCheck) Color.parseColor("#DC2626") else Color.parseColor("#16A34A")
             val detailText = buildString {
                 append("$flagEmoji $actionWord $formattedAmount")
-                if (result.fee > 0) append(" (Fee: ${CurrencyService.format(result.fee, result.currency)})")
+                if (result.fee > 0) {
+                    append(" ")
+                    append(
+                        LanguageService.getLocalizedString(
+                            context,
+                            R.string.notif_sms_fee_paren,
+                            CurrencyService.format(result.fee, result.currency)
+                        )
+                    )
+                }
                 append(" • ${result.counterpartyName.ifBlank { result.senderAddress }}")
-                append("\nCategory: ${result.category}")
+                append("\n")
+                append(LanguageService.getLocalizedString(context, R.string.acc_detail_category_val, result.category))
                 if (result.needsCheck && result.checkNote.isNotBlank()) {
-                    append("\nNeeds check: ${result.checkNote}")
+                    append("\n")
+                    append(LanguageService.getLocalizedString(context, R.string.notif_sms_needs_check_val, result.checkNote))
                 }
                 if (result.balanceGap != null && abs(result.balanceGap) > 0.01) {
-                    append("\nBalance gap: ${CurrencyService.format(result.balanceGap, result.currency)}")
+                    append("\n")
+                    append(
+                        LanguageService.getLocalizedString(
+                            context,
+                            R.string.records_balance_gap,
+                            CurrencyService.format(result.balanceGap, result.currency),
+                            ""
+                        ).trim()
+                    )
                 }
-                append("\nTap 'Review & Save' to verify before adding to your ledger.")
+                append("\n")
+                append(LanguageService.getLocalizedString(context, R.string.notif_sms_review_prompt))
             }
+
+            val needsCheckSuffix = if (result.needsCheck) {
+                " — ${LanguageService.getLocalizedString(context, R.string.label_needs_check)}"
+            } else ""
 
             val notification = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(R.drawable.ic_stat_gfinance)
                 .setColor(accentColor)
-                .setContentTitle("$flagEmoji SMS Review: $actionWord $formattedAmount")
-                .setContentText("${result.cleanTitle} (${result.category})${if (result.needsCheck) " — Needs check" else ""}")
+                .setContentTitle(
+                    LanguageService.getLocalizedString(
+                        context,
+                        R.string.notif_sms_review_title,
+                        flagEmoji,
+                        actionWord,
+                        formattedAmount
+                    )
+                )
+                .setContentText("${result.cleanTitle} (${result.category})$needsCheckSuffix")
                 .setStyle(NotificationCompat.BigTextStyle().bigText(detailText))
                 .setContentIntent(reviewPendingIntent)
-                .addAction(R.drawable.ic_stat_gfinance, "Review & Save", reviewPendingIntent)
+                .addAction(
+                    R.drawable.ic_stat_gfinance,
+                    LanguageService.getLocalizedString(context, R.string.notif_sms_review_save_btn),
+                    reviewPendingIntent
+                )
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .build()
@@ -614,9 +682,10 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
     ) {
         try {
             if (!canPostNotifications(context)) return
+            LanguageService.initialize(context)
             val notificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val channelId = ensureChannel(notificationManager)
+            val channelId = ensureChannel(context, notificationManager)
             val offset = (insertedId.hashCode() and 0x7FFFFFFF) % NOTIF_ID_RANGE
             val notificationId = NOTIF_ID_AUTO_BASE + offset
             val requestCode = REQ_CODE_AUTO_BASE + offset
@@ -636,32 +705,59 @@ class SmsAutoDetectionReceiver : BroadcastReceiver() {
 
             val formattedAmount = CurrencyService.format(displayAmount, displayCurrency)
             val actionWord = when (result.type.uppercase(Locale.ROOT)) {
-                "INCOME" -> "Received"
-                "TRANSFER" -> "Transfer"
-                else -> "Spent"
+                "INCOME" -> LanguageService.getLocalizedString(context, R.string.notif_sms_received)
+                "TRANSFER" -> LanguageService.getLocalizedString(context, R.string.notif_sms_transferred)
+                else -> LanguageService.getLocalizedString(context, R.string.notif_sms_spent)
             }
             val flagEmoji = if (result.needsCheck) "🔴" else "🟢"
             val accentColor = if (result.needsCheck) Color.parseColor("#DC2626") else Color.parseColor("#16A34A")
-            val prefix = if (isMerged) "Merged SMS" else "Auto Entry"
+            val prefix = LanguageService.getLocalizedString(
+                context,
+                if (isMerged) R.string.notif_sms_merged_label else R.string.notif_sms_auto_entry_label
+            )
 
             val bodyText = buildString {
                 append("$flagEmoji $prefix: $actionWord $formattedAmount (${result.counterpartyName.ifBlank { result.senderAddress }})")
-                append("\nCategory: ${result.category}")
-                if (result.fee > 0) append(" • Fee: ${CurrencyService.format(result.fee, result.currency)}")
+                append("\n")
+                append(LanguageService.getLocalizedString(context, R.string.acc_detail_category_val, result.category))
+                if (result.fee > 0) {
+                    append(" • ")
+                    append(
+                        LanguageService.getLocalizedString(
+                            context,
+                            R.string.label_fee_amount,
+                            CurrencyService.format(result.fee, result.currency)
+                        )
+                    )
+                }
                 if (result.needsCheck && result.checkNote.isNotBlank()) {
-                    append("\nNeeds check: ${result.checkNote}")
+                    append("\n")
+                    append(LanguageService.getLocalizedString(context, R.string.notif_sms_needs_check_val, result.checkNote))
                 }
                 if (result.balanceGap != null && abs(result.balanceGap) > 0.01) {
-                    append("\nBalance gap: ${CurrencyService.format(result.balanceGap, result.currency)}")
+                    append("\n")
+                    append(
+                        LanguageService.getLocalizedString(
+                            context,
+                            R.string.records_balance_gap,
+                            CurrencyService.format(result.balanceGap, result.currency),
+                            ""
+                        ).trim()
+                    )
                 }
-                append("\nTap to review or edit.")
+                append("\n")
+                append(LanguageService.getLocalizedString(context, R.string.notif_sms_tap_review))
             }
+
+            val needsCheckSuffix = if (result.needsCheck) {
+                " — ${LanguageService.getLocalizedString(context, R.string.label_needs_check)}"
+            } else ""
 
             val notification = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(R.drawable.ic_stat_gfinance)
                 .setColor(accentColor)
                 .setContentTitle("$flagEmoji $prefix: $actionWord $formattedAmount")
-                .setContentText("${result.cleanTitle} (${result.category})${if (result.needsCheck) " — Needs check" else ""}")
+                .setContentText("${result.cleanTitle} (${result.category})$needsCheckSuffix")
                 .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)

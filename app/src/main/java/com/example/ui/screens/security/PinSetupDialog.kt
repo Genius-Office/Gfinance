@@ -32,8 +32,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -41,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
+import com.example.domain.LanguageService
 import com.example.domain.security.AppLockManager
 import com.example.ui.theme.ExpenseRedDarkSurface
 import com.example.ui.theme.PureWhite
@@ -49,10 +53,11 @@ import kotlin.math.roundToInt
 
 @Composable
 fun PinSetupDialog(
-    title: String = "Set Up PIN Code",
+    title: String = stringResource(R.string.pin_setup_title),
     onDismiss: () -> Unit,
     onPinSetSuccess: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -110,7 +115,7 @@ fun PinSetupDialog(
         if (isSaving) return
         if (step == 1) {
             if (firstPin.length < 4) {
-                errorMessage = "PIN must be between 4 and 6 digits"
+                errorMessage = LanguageService.getLocalizedString(context, R.string.pin_err_length)
                 triggerErrorShake()
                 return
             }
@@ -121,7 +126,7 @@ fun PinSetupDialog(
         } else {
             if (confirmPin != firstPin) {
                 // Only clear confirmPin and shake; keep step 2 and firstPin intact
-                errorMessage = "PINs do not match. Re-enter to confirm."
+                errorMessage = LanguageService.getLocalizedString(context, R.string.pin_err_mismatch)
                 confirmPin = ""
                 triggerErrorShake()
                 return
@@ -135,7 +140,7 @@ fun PinSetupDialog(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onPinSetSuccess(firstPin)
                     } else {
-                        errorMessage = "Failed to save PIN. Please retry."
+                        errorMessage = LanguageService.getLocalizedString(context, R.string.pin_err_save_failed)
                         triggerErrorShake()
                     }
                 } finally {
@@ -199,7 +204,7 @@ fun PinSetupDialog(
                                 }
                             }
                             Text(
-                                text = if (step == 1) title else "Confirm PIN",
+                                text = if (step == 1) title else stringResource(R.string.pin_confirm_title),
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = PureWhite
@@ -212,7 +217,7 @@ fun PinSetupDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Close",
+                                contentDescription = stringResource(R.string.action_close),
                                 tint = Color(0xFF88A2B8),
                                 modifier = Modifier.size(18.dp)
                             )
@@ -221,9 +226,9 @@ fun PinSetupDialog(
 
                     Text(
                         text = if (step == 1) {
-                            "Enter a 4–6 digit security PIN"
+                            stringResource(R.string.pin_enter_prompt)
                         } else {
-                            "Re-enter your ${firstPin.length}-digit PIN to confirm"
+                            stringResource(R.string.pin_reenter_prompt, firstPin.length)
                         },
                         fontSize = 13.sp,
                         color = Color(0xFF88A2B8),
@@ -329,7 +334,7 @@ fun PinSetupDialog(
                                             if (key == "DEL") {
                                                 Icon(
                                                     imageVector = Icons.AutoMirrored.Filled.Backspace,
-                                                    contentDescription = "Backspace",
+                                                    contentDescription = stringResource(R.string.lock_backspace_cd),
                                                     tint = Color(0xFF88A2B8),
                                                     modifier = Modifier.size(18.dp)
                                                 )
@@ -370,7 +375,7 @@ fun PinSetupDialog(
                             border = BorderStroke(1.dp, Color(0xFF1B384F))
                         ) {
                             Text(
-                                text = if (step == 2) "Back" else "Cancel",
+                                text = stringResource(if (step == 2) R.string.action_back else R.string.action_cancel),
                                 color = Color(0xFF88A2B8),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -394,9 +399,9 @@ fun PinSetupDialog(
                         ) {
                             Text(
                                 text = when {
-                                    isSaving -> "Saving..."
-                                    step == 1 -> "Continue"
-                                    else -> "Save PIN"
+                                    isSaving -> stringResource(R.string.pin_saving)
+                                    step == 1 -> stringResource(R.string.action_continue)
+                                    else -> stringResource(R.string.pin_save_btn)
                                 },
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold

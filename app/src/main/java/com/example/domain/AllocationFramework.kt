@@ -121,7 +121,7 @@ data class AllocationStrategyFramework(
                 segments = listOf(
                     AllocationSegment(
                         id = "seg_80_needs",
-                        name = "Needs (Mahitaji)",
+                        name = "Needs",
                         percentage = 80.0,
                         description = "Food & beverages, rent, transport, LUKU/water/gas, airtime & internet, health",
                         colorHex = "#047857"
@@ -130,12 +130,12 @@ data class AllocationStrategyFramework(
                         id = "seg_10_family_giving_personal",
                         name = "Family, Giving & Personal",
                         percentage = 10.0,
-                        description = "Family & friends support, offerings/sadaka, and personal care",
+                        description = "Family & friends support, offerings, and personal care",
                         colorHex = "#1E3A8A"
                     ),
                     AllocationSegment(
                         id = "seg_10_savings",
-                        name = "Savings & Investment (Akiba)",
+                        name = "Savings & Investment",
                         percentage = 10.0,
                         description = "Emergency fund (Savings), Kibubu, UTT, DSE, and Mgodi transfers",
                         colorHex = "#D97706"

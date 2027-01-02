@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
+import com.example.R
 import com.example.data.local.AccountEntity
 import com.example.data.local.AllocationGroupEntity
 import com.example.data.local.AllocationSubdivisionEntity
@@ -209,7 +211,7 @@ fun SettingsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back to Settings",
+                            contentDescription = stringResource(R.string.settings_back_cd),
                             tint = if (isResetExecuting) SlateGrey500 else PureWhite,
                             modifier = Modifier.size(22.dp)
                         )
@@ -217,16 +219,16 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(4.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = section.title,
+                            text = stringResource(section.titleRes),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = PureWhite,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         if (appMode != AppMode.PRO || section == SettingsSection.APP_MODE) {
                             Text(
-                                text = section.subtitle,
+                                text = stringResource(section.subtitleRes),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = SlateGrey300,
                                 maxLines = 2,
@@ -419,10 +421,15 @@ fun SettingsScreen(
     accountToDelete?.let { targetAcc ->
         AlertDialog(
             onDismissRequest = { accountToDelete = null },
-            title = { Text("Delete Account?", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+            title = { Text(stringResource(R.string.dlg_delete_account_title), fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
             text = {
                 Text(
-                    text = "Are you sure you want to delete '${targetAcc.name}' (${targetAcc.currency} ${String.format(Locale.US, "%,.2f", targetAcc.currentBalance)})? Existing transactions will remain in your ledger history.",
+                    text = stringResource(
+                        R.string.dlg_delete_account_msg,
+                        targetAcc.name,
+                        targetAcc.currency,
+                        String.format(Locale.US, "%,.2f", targetAcc.currentBalance)
+                    ),
                     color = colorScheme.onSurfaceVariant
                 )
             },
@@ -437,7 +444,7 @@ fun SettingsScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Delete Account", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.dlg_delete_account_btn), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -445,7 +452,7 @@ fun SettingsScreen(
                     onClick = { accountToDelete = null },
                     colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )
@@ -559,10 +566,10 @@ fun SettingsScreen(
         val targetGroup = groupToDelete!!
         AlertDialog(
             onDismissRequest = { groupToDelete = null },
-            title = { Text("Delete Allocation Group", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+            title = { Text(stringResource(R.string.dlg_delete_group_title), fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
             text = {
                 Text(
-                    text = "Are you sure you want to delete '${targetGroup.name}' and all of its subdivisions? This cannot be undone.",
+                    text = stringResource(R.string.dlg_delete_group_msg, targetGroup.name),
                     color = colorScheme.onSurfaceVariant
                 )
             },
@@ -577,7 +584,7 @@ fun SettingsScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Delete Group & Subdivisions", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.dlg_delete_group_btn), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -585,7 +592,7 @@ fun SettingsScreen(
                     onClick = { groupToDelete = null },
                     colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )
@@ -596,10 +603,10 @@ fun SettingsScreen(
         val targetSub = subdivisionToDelete!!
         AlertDialog(
             onDismissRequest = { subdivisionToDelete = null },
-            title = { Text("Delete Subdivision", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+            title = { Text(stringResource(R.string.dlg_delete_sub_title), fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
             text = {
                 Text(
-                    text = "Are you sure you want to remove the subdivision '${targetSub.name}'?",
+                    text = stringResource(R.string.dlg_delete_sub_msg, targetSub.name),
                     color = colorScheme.onSurfaceVariant
                 )
             },
@@ -614,7 +621,7 @@ fun SettingsScreen(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Delete Subdivision", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.dlg_delete_sub_btn), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -622,7 +629,7 @@ fun SettingsScreen(
                     onClick = { subdivisionToDelete = null },
                     colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )
@@ -678,11 +685,23 @@ private fun AddAccountDialog(
     val currency by remember { mutableStateOf(baseCurrency) }
     var initialBalStr by remember { mutableStateOf("") }
 
-    val presetGroups = listOf("Banks", "Investments", "Cash", "Mobile Money", "Savings")
+    val presetGroups = listOf(
+        "Banks" to R.string.dlg_group_banks,
+        "Investments" to R.string.dlg_group_investments,
+        "Cash" to R.string.dlg_group_cash,
+        "Mobile Money" to R.string.dlg_group_mobile_money,
+        "Savings" to R.string.dlg_group_savings
+    )
+    val presetClasses = listOf(
+        "CHECKING" to R.string.dlg_class_checking,
+        "SAVINGS" to R.string.dlg_class_savings,
+        "INVESTMENT" to R.string.dlg_class_investment,
+        "CASH" to R.string.dlg_class_cash
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Financial Account", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+        title = { Text(stringResource(R.string.dlg_add_account_title), fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -691,29 +710,29 @@ private fun AddAccountDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Account Name *") },
-                    placeholder = { Text("e.g. CRDB Bank, NMB Vault, M-Pesa") },
+                    label = { Text(stringResource(R.string.dlg_account_name_req)) },
+                    placeholder = { Text(stringResource(R.string.dlg_account_name_hint)) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("add_account_name_input")
                 )
 
-                Text("Account Group (Optional Grouping)", fontSize = 12.sp, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.dlg_account_group_opt), fontSize = 12.sp, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    presetGroups.forEach { g ->
+                    presetGroups.forEach { (g, labelRes) ->
                         FilterChip(
                             selected = selectedGroup == g && customGroup.isBlank(),
                             onClick = {
                                 selectedGroup = g
                                 customGroup = ""
                             },
-                            label = { Text(g, fontSize = 11.sp) },
+                            label = { Text(stringResource(labelRes), fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = colorScheme.surfaceVariant,
                                 labelColor = colorScheme.onSurface,
@@ -727,23 +746,23 @@ private fun AddAccountDialog(
                 OutlinedTextField(
                     value = customGroup,
                     onValueChange = { customGroup = it },
-                    label = { Text("Custom Group (e.g. Saccos, Crypto)") },
+                    label = { Text(stringResource(R.string.dlg_custom_group_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text("Account Classification", fontSize = 12.sp, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.dlg_account_class_label), fontSize = 12.sp, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("CHECKING", "SAVINGS", "INVESTMENT", "CASH").forEach { t ->
+                    presetClasses.forEach { (t, labelRes) ->
                         FilterChip(
                             selected = type == t,
                             onClick = { type = t },
-                            label = { Text(t, fontSize = 11.sp) },
+                            label = { Text(stringResource(labelRes), fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = colorScheme.surfaceVariant,
                                 labelColor = colorScheme.onSurface,
@@ -757,7 +776,7 @@ private fun AddAccountDialog(
                 OutlinedTextField(
                     value = initialBalStr,
                     onValueChange = { initialBalStr = it },
-                    label = { Text("Starting Balance") },
+                    label = { Text(stringResource(R.string.dlg_starting_balance_label)) },
                     placeholder = { Text("0.00") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -782,7 +801,7 @@ private fun AddAccountDialog(
                     contentColor = PureWhite
                 )
             ) {
-                Text("Add Account", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.dlg_add_account_btn), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -790,7 +809,7 @@ private fun AddAccountDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )
@@ -811,11 +830,17 @@ private fun EditAccountDialog(
     var accountNumbersCsv by remember { mutableStateOf(account.accountNumbersCsv) }
     var smsSenderIdsCsv by remember { mutableStateOf(account.smsSenderIdsCsv) }
 
-    val presetGroups = listOf("Banks", "Investments", "Cash", "Mobile Money", "Savings")
+    val presetGroups = listOf(
+        "Banks" to R.string.dlg_group_banks,
+        "Investments" to R.string.dlg_group_investments,
+        "Cash" to R.string.dlg_group_cash,
+        "Mobile Money" to R.string.dlg_group_mobile_money,
+        "Savings" to R.string.dlg_group_savings
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit / Rename Account", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+        title = { Text(stringResource(R.string.dlg_edit_account_title), fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -824,23 +849,23 @@ private fun EditAccountDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Account Name") },
+                    label = { Text(stringResource(R.string.dlg_account_name_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text("Group:", fontSize = 12.sp, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.dlg_group_colon), fontSize = 12.sp, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    presetGroups.forEach { g ->
+                    presetGroups.forEach { (g, labelRes) ->
                         FilterChip(
                             selected = group == g,
                             onClick = { group = g },
-                            label = { Text(g, fontSize = 11.sp) },
+                            label = { Text(stringResource(labelRes), fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = colorScheme.surfaceVariant,
                                 labelColor = colorScheme.onSurface,
@@ -854,7 +879,7 @@ private fun EditAccountDialog(
                 OutlinedTextField(
                     value = group,
                     onValueChange = { group = it },
-                    label = { Text("Account Group (Custom)") },
+                    label = { Text(stringResource(R.string.dlg_account_group_custom)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -862,35 +887,35 @@ private fun EditAccountDialog(
                 OutlinedTextField(
                     value = balanceStr,
                     onValueChange = { balanceStr = it },
-                    label = { Text("Adjust Current Balance") },
+                    label = { Text(stringResource(R.string.dlg_adjust_balance_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 HorizontalDivider()
-                Text("SMS Auto-Detection Links (comma-separated)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.primary)
+                Text(stringResource(R.string.dlg_sms_links_header), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.primary)
                 OutlinedTextField(
                     value = phoneNumbersCsv,
                     onValueChange = { phoneNumbersCsv = it },
-                    label = { Text("Phone Numbers") },
-                    placeholder = { Text("e.g. 0712345678, 255712345678", fontSize = 12.sp) },
+                    label = { Text(stringResource(R.string.dlg_phone_numbers_label)) },
+                    placeholder = { Text(stringResource(R.string.dlg_phone_numbers_hint), fontSize = 12.sp) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = accountNumbersCsv,
                     onValueChange = { accountNumbersCsv = it },
-                    label = { Text("Account Numbers / Last 4") },
-                    placeholder = { Text("e.g. 0152345678900, 4829", fontSize = 12.sp) },
+                    label = { Text(stringResource(R.string.dlg_account_numbers_label)) },
+                    placeholder = { Text(stringResource(R.string.dlg_account_numbers_hint), fontSize = 12.sp) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = smsSenderIdsCsv,
                     onValueChange = { smsSenderIdsCsv = it },
-                    label = { Text("SMS Sender IDs") },
-                    placeholder = { Text("e.g. M-PESA, MPESA, CRDB", fontSize = 12.sp) },
+                    label = { Text(stringResource(R.string.dlg_sms_senders_label)) },
+                    placeholder = { Text(stringResource(R.string.dlg_sms_senders_hint), fontSize = 12.sp) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -916,7 +941,7 @@ private fun EditAccountDialog(
                     contentColor = PureWhite
                 )
             ) {
-                Text("Save Changes", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.action_save_changes), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -924,7 +949,7 @@ private fun EditAccountDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )
@@ -943,7 +968,7 @@ private fun AddCategoryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Custom Category", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+        title = { Text(stringResource(R.string.dlg_add_category_title), fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -953,7 +978,7 @@ private fun AddCategoryDialog(
                     FilterChip(
                         selected = type == "EXPENSE",
                         onClick = { type = "EXPENSE" },
-                        label = { Text("Expense") },
+                        label = { Text(stringResource(R.string.type_expense)) },
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = colorScheme.surfaceVariant,
                             labelColor = colorScheme.onSurface,
@@ -964,7 +989,7 @@ private fun AddCategoryDialog(
                     FilterChip(
                         selected = type == "INCOME",
                         onClick = { type = "INCOME" },
-                        label = { Text("Income") },
+                        label = { Text(stringResource(R.string.type_income)) },
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = colorScheme.surfaceVariant,
                             labelColor = colorScheme.onSurface,
@@ -977,8 +1002,8 @@ private fun AddCategoryDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Category Name *") },
-                    placeholder = { Text("e.g. Software Subscriptions") },
+                    label = { Text(stringResource(R.string.dlg_category_name_req)) },
+                    placeholder = { Text(stringResource(R.string.dlg_category_name_hint)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -986,8 +1011,8 @@ private fun AddCategoryDialog(
                 OutlinedTextField(
                     value = subcategoriesInput,
                     onValueChange = { subcategoriesInput = it },
-                    label = { Text("Subcategories (Comma separated)") },
-                    placeholder = { Text("e.g. Cloud Hosting, AI Tools, VPN") },
+                    label = { Text(stringResource(R.string.dlg_subcategories_csv_label)) },
+                    placeholder = { Text(stringResource(R.string.dlg_subcategories_csv_hint)) },
                     maxLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1007,7 +1032,7 @@ private fun AddCategoryDialog(
                     contentColor = PureWhite
                 )
             ) {
-                Text("Add Category", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.dlg_add_category_btn), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -1015,7 +1040,7 @@ private fun AddCategoryDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )
@@ -1049,7 +1074,7 @@ private fun EditCategoryDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Edit / Rename Category",
+                    text = stringResource(R.string.dlg_edit_category_title),
                     fontWeight = FontWeight.Bold,
                     color = colorScheme.onSurface
                 )
@@ -1060,7 +1085,7 @@ private fun EditCategoryDialog(
                     ) {
                         Icon(
                             Icons.Default.DeleteOutline,
-                            contentDescription = "Delete Category",
+                            contentDescription = stringResource(R.string.dlg_delete_category_cd),
                             tint = financeColors.expense,
                             modifier = Modifier.size(20.dp)
                         )
@@ -1077,7 +1102,7 @@ private fun EditCategoryDialog(
                     FilterChip(
                         selected = type == "EXPENSE",
                         onClick = { type = "EXPENSE" },
-                        label = { Text("Expense") },
+                        label = { Text(stringResource(R.string.type_expense)) },
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = colorScheme.surfaceVariant,
                             labelColor = colorScheme.onSurface,
@@ -1088,7 +1113,7 @@ private fun EditCategoryDialog(
                     FilterChip(
                         selected = type == "INCOME",
                         onClick = { type = "INCOME" },
-                        label = { Text("Income") },
+                        label = { Text(stringResource(R.string.type_income)) },
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = colorScheme.surfaceVariant,
                             labelColor = colorScheme.onSurface,
@@ -1101,13 +1126,13 @@ private fun EditCategoryDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Category Name") },
+                    label = { Text(stringResource(R.string.dlg_category_name_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 Text(
-                    text = "Subcategories (${currentSubcategories.size}):",
+                    text = stringResource(R.string.dlg_subcategories_count, currentSubcategories.size),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = colorScheme.onSurface
@@ -1140,7 +1165,7 @@ private fun EditCategoryDialog(
                                     ) {
                                         Icon(
                                             Icons.Default.Close,
-                                            contentDescription = "Remove $sub",
+                                            contentDescription = stringResource(R.string.dlg_remove_sub_cd, sub),
                                             tint = colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(12.dp)
                                         )
@@ -1159,7 +1184,7 @@ private fun EditCategoryDialog(
                     OutlinedTextField(
                         value = newSubcategoryText,
                         onValueChange = { newSubcategoryText = it },
-                        placeholder = { Text("Add subcategory...", fontSize = 12.sp) },
+                        placeholder = { Text(stringResource(R.string.dlg_add_sub_hint), fontSize = 12.sp) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -1179,14 +1204,14 @@ private fun EditCategoryDialog(
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
-                        Text("Add", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.action_add), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
                 OutlinedTextField(
                     value = subcategoriesInput,
                     onValueChange = { subcategoriesInput = it },
-                    label = { Text("All Subcategories (Comma separated)") },
+                    label = { Text(stringResource(R.string.dlg_all_subs_csv_label)) },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1207,7 +1232,7 @@ private fun EditCategoryDialog(
                     contentColor = PureWhite
                 )
             ) {
-                Text("Save Changes", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.action_save_changes), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -1215,7 +1240,7 @@ private fun EditCategoryDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )
@@ -1261,7 +1286,7 @@ private fun AddAllocationStructureDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (selectedTab == 0) "Add Allocation Group" else "Add Subdivision within Group",
+                text = if (selectedTab == 0) stringResource(R.string.dlg_add_alloc_group_title) else stringResource(R.string.dlg_add_alloc_sub_title),
                 fontWeight = FontWeight.Bold,
                 color = colorScheme.onSurface
             )
@@ -1286,7 +1311,7 @@ private fun AddAllocationStructureDialog(
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
-                            text = "New Group",
+                            text = stringResource(R.string.dlg_new_group_tab),
                             fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal,
                             color = if (selectedTab == 0) colorScheme.onSurface else colorScheme.onSurfaceVariant,
                             fontSize = 12.sp,
@@ -1307,7 +1332,7 @@ private fun AddAllocationStructureDialog(
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
-                            text = "New Subdivision",
+                            text = stringResource(R.string.dlg_new_sub_tab),
                             fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal,
                             color = if (availableGroups.isEmpty()) {
                                 colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
@@ -1327,8 +1352,8 @@ private fun AddAllocationStructureDialog(
                     OutlinedTextField(
                         value = groupName,
                         onValueChange = { groupName = it },
-                        label = { Text("Group Name *") },
-                        placeholder = { Text("e.g. Needs, Wants, Tithe, Family Support") },
+                        label = { Text(stringResource(R.string.dlg_group_name_req)) },
+                        placeholder = { Text(stringResource(R.string.dlg_group_name_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1336,13 +1361,13 @@ private fun AddAllocationStructureDialog(
                     OutlinedTextField(
                         value = groupPercentageStr,
                         onValueChange = { groupPercentageStr = it },
-                        label = { Text("Target % of Total Income (e.g. 50) *") },
+                        label = { Text(stringResource(R.string.dlg_target_pct_hint_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Text("Accent Theme Color", fontSize = 12.sp, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.dlg_accent_theme_color), fontSize = 12.sp, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -1365,14 +1390,14 @@ private fun AddAllocationStructureDialog(
                     OutlinedTextField(
                         value = groupNotes,
                         onValueChange = { groupNotes = it },
-                        label = { Text("Group Purpose / Notes") },
-                        placeholder = { Text("e.g. Mandatory monthly essentials") },
+                        label = { Text(stringResource(R.string.dlg_group_notes_label)) },
+                        placeholder = { Text(stringResource(R.string.dlg_group_notes_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
                     if (availableGroups.isEmpty()) {
-                        Text("Please create at least one allocation group first.", color = financeColors.expense, fontSize = 12.sp)
+                        Text(stringResource(R.string.dlg_create_group_first), color = financeColors.expense, fontSize = 12.sp)
                     } else {
                         val currentGroup = availableGroups.find { it.id == selectedGroupId } ?: availableGroups.first()
 
@@ -1381,10 +1406,10 @@ private fun AddAllocationStructureDialog(
                                 value = "${currentGroup.name} (${currentGroup.targetPercentage.toInt()}%)",
                                 onValueChange = {},
                                 readOnly = true,
-                                label = { Text("Parent Group *") },
+                                label = { Text(stringResource(R.string.dlg_parent_group_req)) },
                                 trailingIcon = {
                                     IconButton(onClick = { groupDropdownExpanded = true }) {
-                                        Icon(Icons.Default.ArrowDropDown, contentDescription = "Select Group")
+                                        Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.dlg_select_group_cd))
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth()
@@ -1395,7 +1420,7 @@ private fun AddAllocationStructureDialog(
                             ) {
                                 availableGroups.forEach { grp ->
                                     DropdownMenuItem(
-                                        text = { Text("${grp.name} (${grp.targetPercentage.toInt()}% of income)") },
+                                        text = { Text(stringResource(R.string.dlg_group_pct_income, grp.name, grp.targetPercentage.toInt())) },
                                         onClick = {
                                             selectedGroupId = grp.id
                                             groupDropdownExpanded = false
@@ -1408,8 +1433,8 @@ private fun AddAllocationStructureDialog(
                         OutlinedTextField(
                             value = subName,
                             onValueChange = { subName = it },
-                            label = { Text("Subdivision Name *") },
-                            placeholder = { Text("e.g. Rent, Groceries, Electricity, Fitness") },
+                            label = { Text(stringResource(R.string.dlg_sub_name_req)) },
+                            placeholder = { Text(stringResource(R.string.dlg_sub_name_hint)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1417,7 +1442,7 @@ private fun AddAllocationStructureDialog(
                         OutlinedTextField(
                             value = subPercentageStr,
                             onValueChange = { subPercentageStr = it },
-                            label = { Text("Share of this Group % (e.g. 50) *") },
+                            label = { Text(stringResource(R.string.dlg_share_group_pct_hint)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -1427,7 +1452,7 @@ private fun AddAllocationStructureDialog(
                         if (parsedSubPct > 0) {
                             val totalShare = (currentGroup.targetPercentage * parsedSubPct) / 100.0
                             Text(
-                                text = "Equivalent to ${String.format(Locale.US, "%.1f", totalShare)}% of your total income.",
+                                text = stringResource(R.string.dlg_equiv_total_income, String.format(Locale.US, "%.1f", totalShare)),
                                 fontSize = 11.sp,
                                 color = colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold
@@ -1437,8 +1462,8 @@ private fun AddAllocationStructureDialog(
                         OutlinedTextField(
                             value = subNotes,
                             onValueChange = { subNotes = it },
-                            label = { Text("Subdivision Notes") },
-                            placeholder = { Text("e.g. Weekly supermarket shopping") },
+                            label = { Text(stringResource(R.string.dlg_sub_notes_label)) },
+                            placeholder = { Text(stringResource(R.string.dlg_sub_notes_hint)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1461,7 +1486,7 @@ private fun AddAllocationStructureDialog(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Save Group", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.dlg_save_group_btn), fontWeight = FontWeight.Bold)
                 }
             } else {
                 Button(
@@ -1477,7 +1502,7 @@ private fun AddAllocationStructureDialog(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Save Subdivision", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.dlg_save_sub_btn), fontWeight = FontWeight.Bold)
                 }
             }
         },
@@ -1486,7 +1511,7 @@ private fun AddAllocationStructureDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )
@@ -1515,7 +1540,7 @@ private fun EditAllocationGroupDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit Allocation Group", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+        title = { Text(stringResource(R.string.dlg_edit_alloc_group_title), fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1524,7 +1549,7 @@ private fun EditAllocationGroupDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Group Name *") },
+                    label = { Text(stringResource(R.string.dlg_group_name_req)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1532,13 +1557,13 @@ private fun EditAllocationGroupDialog(
                 OutlinedTextField(
                     value = percentageStr,
                     onValueChange = { percentageStr = it },
-                    label = { Text("Target % of Total Income *") },
+                    label = { Text(stringResource(R.string.dlg_target_pct_req)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text("Theme Color", fontSize = 12.sp, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.dlg_theme_color_label), fontSize = 12.sp, color = colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1561,7 +1586,7 @@ private fun EditAllocationGroupDialog(
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("Group Notes") },
+                    label = { Text(stringResource(R.string.dlg_group_notes_short)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1581,7 +1606,7 @@ private fun EditAllocationGroupDialog(
                     contentColor = PureWhite
                 )
             ) {
-                Text("Save Changes", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.action_save_changes), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -1589,7 +1614,7 @@ private fun EditAllocationGroupDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )
@@ -1613,7 +1638,7 @@ private fun EditAllocationSubdivisionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit Subdivision", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+        title = { Text(stringResource(R.string.dlg_edit_sub_title), fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1622,13 +1647,13 @@ private fun EditAllocationSubdivisionDialog(
                 if (availableGroups.isNotEmpty()) {
                     Box(modifier = Modifier.fillMaxWidth()) {
                         OutlinedTextField(
-                            value = "${currentGroup?.name ?: "Group"} (${currentGroup?.targetPercentage?.toInt() ?: 0}%)",
+                            value = "${currentGroup?.name ?: ""} (${currentGroup?.targetPercentage?.toInt() ?: 0}%)",
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Parent Group") },
+                            label = { Text(stringResource(R.string.dlg_parent_group_label)) },
                             trailingIcon = {
                                 IconButton(onClick = { groupDropdownExpanded = true }) {
-                                    Icon(Icons.Default.ArrowDropDown, contentDescription = "Select Group")
+                                    Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.dlg_select_group_cd))
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -1653,7 +1678,7 @@ private fun EditAllocationSubdivisionDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Subdivision Name *") },
+                    label = { Text(stringResource(R.string.dlg_sub_name_req)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1661,7 +1686,7 @@ private fun EditAllocationSubdivisionDialog(
                 OutlinedTextField(
                     value = percentageStr,
                     onValueChange = { percentageStr = it },
-                    label = { Text("Share of this Group % *") },
+                    label = { Text(stringResource(R.string.dlg_share_group_pct_req)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -1671,7 +1696,7 @@ private fun EditAllocationSubdivisionDialog(
                 if (parsedSubPct > 0 && currentGroup != null) {
                     val totalShare = (currentGroup.targetPercentage * parsedSubPct) / 100.0
                     Text(
-                        text = "Equivalent to ${String.format(Locale.US, "%.1f", totalShare)}% of total income.",
+                        text = stringResource(R.string.dlg_equiv_total_income, String.format(Locale.US, "%.1f", totalShare)),
                         fontSize = 11.sp,
                         color = colorScheme.primary,
                         fontWeight = FontWeight.SemiBold
@@ -1681,7 +1706,7 @@ private fun EditAllocationSubdivisionDialog(
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("Notes / Purpose") },
+                    label = { Text(stringResource(R.string.dlg_notes_purpose_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1701,7 +1726,7 @@ private fun EditAllocationSubdivisionDialog(
                     contentColor = PureWhite
                 )
             ) {
-                Text("Save Changes", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.action_save_changes), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -1709,7 +1734,7 @@ private fun EditAllocationSubdivisionDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )
@@ -1729,14 +1754,14 @@ private fun AddTransferRateGuideDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Transfer Rates Guide & AI", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+        title = { Text(stringResource(R.string.dlg_rate_guide_title), fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Input or paste your transfer fees schedule. AI will use these rules to suggest fees during data entry.",
+                    text = stringResource(R.string.dlg_rate_guide_desc),
                     fontSize = 12.sp,
                     color = colorScheme.onSurfaceVariant
                 )
@@ -1744,8 +1769,8 @@ private fun AddTransferRateGuideDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Guide Title *") },
-                    placeholder = { Text("e.g. Bank Wire / Mobile Money Tariff") },
+                    label = { Text(stringResource(R.string.dlg_guide_title_req)) },
+                    placeholder = { Text(stringResource(R.string.dlg_guide_title_hint)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1753,8 +1778,8 @@ private fun AddTransferRateGuideDialog(
                 OutlinedTextField(
                     value = content,
                     onValueChange = { content = it },
-                    label = { Text("Paste Rates Sheet / Tariff Guide") },
-                    placeholder = { Text("e.g. Free up to 10k, 1,500 TSh for 10k-50k, 2% thereafter") },
+                    label = { Text(stringResource(R.string.dlg_rates_sheet_label)) },
+                    placeholder = { Text(stringResource(R.string.dlg_rates_sheet_hint)) },
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1763,7 +1788,7 @@ private fun AddTransferRateGuideDialog(
                     OutlinedTextField(
                         value = defaultFeeStr,
                         onValueChange = { defaultFeeStr = it },
-                        label = { Text("Base Fee ($currencySymbol)") },
+                        label = { Text(stringResource(R.string.dlg_base_fee_label, currencySymbol)) },
                         placeholder = { Text("1500") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
@@ -1771,7 +1796,7 @@ private fun AddTransferRateGuideDialog(
                     OutlinedTextField(
                         value = percentageRateStr,
                         onValueChange = { percentageRateStr = it },
-                        label = { Text("Rate (%)") },
+                        label = { Text(stringResource(R.string.dlg_rate_pct_label)) },
                         placeholder = { Text("1.5") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
@@ -1794,7 +1819,7 @@ private fun AddTransferRateGuideDialog(
                     contentColor = PureWhite
                 )
             ) {
-                Text("Save Guide", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.dlg_save_guide_btn), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -1802,7 +1827,7 @@ private fun AddTransferRateGuideDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )
@@ -1823,7 +1848,7 @@ private fun EditTransferRateGuideDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit / Update Rate Guide", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+        title = { Text(stringResource(R.string.dlg_edit_rate_guide_title), fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1832,7 +1857,7 @@ private fun EditTransferRateGuideDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Guide Title") },
+                    label = { Text(stringResource(R.string.dlg_guide_title_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1840,7 +1865,7 @@ private fun EditTransferRateGuideDialog(
                 OutlinedTextField(
                     value = content,
                     onValueChange = { content = it },
-                    label = { Text("Rates Sheet / Tariff Content") },
+                    label = { Text(stringResource(R.string.dlg_rates_content_label)) },
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1849,14 +1874,14 @@ private fun EditTransferRateGuideDialog(
                     OutlinedTextField(
                         value = defaultFeeStr,
                         onValueChange = { defaultFeeStr = it },
-                        label = { Text("Base Fee ($currencySymbol)") },
+                        label = { Text(stringResource(R.string.dlg_base_fee_label, currencySymbol)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = percentageRateStr,
                         onValueChange = { percentageRateStr = it },
-                        label = { Text("Rate (%)") },
+                        label = { Text(stringResource(R.string.dlg_rate_pct_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
                     )
@@ -1881,7 +1906,7 @@ private fun EditTransferRateGuideDialog(
                     contentColor = PureWhite
                 )
             ) {
-                Text("Save Changes", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.action_save_changes), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -1889,7 +1914,7 @@ private fun EditTransferRateGuideDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )
@@ -1927,7 +1952,7 @@ private fun DirectTransferDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Transfer Between Accounts", fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
+        title = { Text(stringResource(R.string.dlg_transfer_title), fontWeight = FontWeight.Bold, color = colorScheme.onSurface) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1935,13 +1960,13 @@ private fun DirectTransferDialog(
             ) {
                 if (accounts.size < 2) {
                     Text(
-                        text = "You need at least two accounts to perform an inter-account transfer.",
+                        text = stringResource(R.string.dlg_transfer_need_two),
                         fontSize = 12.5.sp,
                         color = financeColors.warning
                     )
                 } else {
                     // FROM Account Dropdown Selector
-                    Text("From Account *", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.dlg_from_account_req), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
                     Box(modifier = Modifier.fillMaxWidth()) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -1962,7 +1987,7 @@ private fun DirectTransferDialog(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = fromAccount?.name ?: "Select source account",
+                                        text = fromAccount?.name ?: stringResource(R.string.dlg_select_source_acc),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.5.sp,
                                         color = colorScheme.onSurface,
@@ -1971,13 +1996,13 @@ private fun DirectTransferDialog(
                                     )
                                     fromAccount?.let { acc ->
                                         Text(
-                                            text = "Balance: ${acc.currency} ${String.format(Locale.US, "%,.2f", acc.currentBalance)}",
+                                            text = stringResource(R.string.dlg_balance_inline, acc.currency, String.format(Locale.US, "%,.2f", acc.currentBalance)),
                                             fontSize = 11.sp,
                                             color = colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = "Select From Account", tint = colorScheme.onSurfaceVariant)
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.dlg_select_from_cd), tint = colorScheme.onSurfaceVariant)
                             }
                         }
                         DropdownMenu(
@@ -2009,7 +2034,7 @@ private fun DirectTransferDialog(
                     }
 
                     // TO Account Dropdown Selector (excludes currently chosen From Account)
-                    Text("To Account *", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.dlg_to_account_req), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
                     Box(modifier = Modifier.fillMaxWidth()) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -2030,7 +2055,7 @@ private fun DirectTransferDialog(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = toAccount?.name ?: "Select destination account",
+                                        text = toAccount?.name ?: stringResource(R.string.dlg_select_dest_acc),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.5.sp,
                                         color = colorScheme.onSurface,
@@ -2039,13 +2064,13 @@ private fun DirectTransferDialog(
                                     )
                                     toAccount?.let { acc ->
                                         Text(
-                                            text = "Balance: ${acc.currency} ${String.format(Locale.US, "%,.2f", acc.currentBalance)}",
+                                            text = stringResource(R.string.dlg_balance_inline, acc.currency, String.format(Locale.US, "%,.2f", acc.currentBalance)),
                                             fontSize = 11.sp,
                                             color = colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = "Select To Account", tint = colorScheme.onSurfaceVariant)
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.dlg_select_to_cd), tint = colorScheme.onSurfaceVariant)
                             }
                         }
                         DropdownMenu(
@@ -2075,7 +2100,7 @@ private fun DirectTransferDialog(
 
                     if (sameAccountError) {
                         Text(
-                            text = "Source and destination accounts must be different.",
+                            text = stringResource(R.string.dlg_same_account_err),
                             fontSize = 11.5.sp,
                             color = colorScheme.error
                         )
@@ -2084,7 +2109,7 @@ private fun DirectTransferDialog(
                     OutlinedTextField(
                         value = amountStr,
                         onValueChange = { amountStr = it },
-                        label = { Text("Transfer Amount *") },
+                        label = { Text(stringResource(R.string.dlg_transfer_amount_req)) },
                         placeholder = { Text("0.00") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -2094,7 +2119,7 @@ private fun DirectTransferDialog(
                     OutlinedTextField(
                         value = feeStr,
                         onValueChange = { feeStr = it },
-                        label = { Text("Transfer Fee (Optional)") },
+                        label = { Text(stringResource(R.string.dlg_transfer_fee_opt)) },
                         placeholder = { Text("0.00") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -2103,8 +2128,9 @@ private fun DirectTransferDialog(
 
                     if (suggestedFees.isNotEmpty()) {
                         val currencySym = CurrencyService.getSymbol(fromAccount?.currency ?: "TZS")
+                        val freeLabel = stringResource(R.string.dlg_fee_free)
                         Text(
-                            text = "Suggested Tariff Fees (tap to apply for this entry only)",
+                            text = stringResource(R.string.dlg_suggested_tariff_fees),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colorScheme.primary
@@ -2116,7 +2142,7 @@ private fun DirectTransferDialog(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             suggestedFees.take(5).forEach { match ->
-                                val feeFormatted = if (match.totalFee == 0.0) "Free"
+                                val feeFormatted = if (match.totalFee == 0.0) freeLabel
                                 else "$currencySym${String.format(Locale.US, "%,.0f", match.totalFee)}"
                                 AssistChip(
                                     onClick = {
@@ -2147,8 +2173,8 @@ private fun DirectTransferDialog(
                     OutlinedTextField(
                         value = note,
                         onValueChange = { note = it },
-                        label = { Text("Transfer Note") },
-                        placeholder = { Text("e.g. Monthly Savings Sweep") },
+                        label = { Text(stringResource(R.string.dlg_transfer_note_label)) },
+                        placeholder = { Text(stringResource(R.string.dlg_transfer_note_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -2182,7 +2208,7 @@ private fun DirectTransferDialog(
                     contentColor = PureWhite
                 )
             ) {
-                Text("Execute Transfer", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.dlg_execute_transfer_btn), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -2190,7 +2216,7 @@ private fun DirectTransferDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )
@@ -2230,7 +2256,7 @@ fun ImportPreviewDialog(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
                     Text(
-                        text = "Extract Entries into Personal Info",
+                        text = stringResource(R.string.dlg_import_extract_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = colorScheme.onSurface
@@ -2263,19 +2289,19 @@ fun ImportPreviewDialog(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "${transactions.size} Records Detected",
+                                text = stringResource(R.string.dlg_import_records_detected, transactions.size),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 color = colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = "${parseResult.detectedCategories.size} Categories • ${parseResult.detectedAccounts.size} Accounts",
+                                text = stringResource(R.string.dlg_import_cats_accs, parseResult.detectedCategories.size, parseResult.detectedAccounts.size),
                                 fontSize = 12.sp,
                                 color = colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                             )
                         }
                         Text(
-                            text = "✓ Any missing categories, subcategories, or accounts from this file will be automatically added to your database.",
+                            text = stringResource(R.string.dlg_import_auto_add_note),
                             fontSize = 11.sp,
                             color = colorScheme.onPrimaryContainer,
                             lineHeight = 15.sp
@@ -2297,7 +2323,7 @@ fun ImportPreviewDialog(
 
                     Column {
                         Text(
-                            text = "Link to Account (Optional)",
+                            text = stringResource(R.string.dlg_import_link_account),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colorScheme.onSurfaceVariant
@@ -2317,7 +2343,7 @@ fun ImportPreviewDialog(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = targetAccount?.let { "${it.name} (${it.currency})" } ?: "Keep Original / Standard",
+                                        text = targetAccount?.let { "${it.name} (${it.currency})" } ?: stringResource(R.string.dlg_import_keep_original),
                                         fontSize = 13.sp,
                                         color = colorScheme.onSurface,
                                         maxLines = 1,
@@ -2332,7 +2358,7 @@ fun ImportPreviewDialog(
                                 onDismissRequest = { showAccountDropdown = false }
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Keep Original / Standard") },
+                                    text = { Text(stringResource(R.string.dlg_import_keep_original)) },
                                     onClick = {
                                         selectedTargetAccountId = null
                                         showAccountDropdown = false
@@ -2353,7 +2379,7 @@ fun ImportPreviewDialog(
                 }
 
                 Text(
-                    text = "Preview of Attached Records:",
+                    text = stringResource(R.string.dlg_import_preview_header),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = colorScheme.onSurface
@@ -2408,7 +2434,7 @@ fun ImportPreviewDialog(
                     if (transactions.size > 20) {
                         item {
                             Text(
-                                text = "+ ${transactions.size - 20} more records in attached sheet",
+                                text = stringResource(R.string.dlg_import_more_records, transactions.size - 20),
                                 fontSize = 11.sp,
                                 color = colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(8.dp)
@@ -2436,7 +2462,7 @@ fun ImportPreviewDialog(
                 enabled = transactions.isNotEmpty(),
                 modifier = Modifier.testTag("confirm_import_button")
             ) {
-                Text("Add to Personal Info (${transactions.size})", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.dlg_import_add_btn, transactions.size), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -2444,7 +2470,7 @@ fun ImportPreviewDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )

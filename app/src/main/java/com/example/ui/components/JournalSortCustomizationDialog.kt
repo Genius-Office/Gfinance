@@ -14,16 +14,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.ui.FinanceViewModel
 import com.example.ui.JournalSortOption
 import com.example.ui.theme.ForestGreenPrimary
 import com.example.ui.theme.PureWhite
-import com.example.ui.theme.SlateGrey100
-import com.example.ui.theme.SlateGrey700
-import com.example.ui.theme.SlateGrey900
 
 @Composable
 fun JournalSortCustomizationDialog(
@@ -47,7 +45,7 @@ fun JournalSortCustomizationDialog(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Planner & Records Sort",
+                    text = stringResource(R.string.planner_sort_dialog_title),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -124,7 +122,7 @@ fun JournalSortCustomizationDialog(
                                     if (isSelected) {
                                         Icon(
                                             imageVector = Icons.Default.Check,
-                                            contentDescription = "Selected",
+                                            contentDescription = stringResource(R.string.label_selected),
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -145,7 +143,7 @@ fun JournalSortCustomizationDialog(
                 ),
                 modifier = Modifier.testTag("confirm_sort_options_button")
             ) {
-                Text("Done", color = PureWhite, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.action_done), color = PureWhite, fontWeight = FontWeight.Bold)
             }
         }
     )

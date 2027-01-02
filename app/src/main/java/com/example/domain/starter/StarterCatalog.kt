@@ -74,7 +74,9 @@ object StarterCatalog {
 
         fun isDefaultName(raw: String): Boolean {
             val norm = normalize(raw)
-            return norm == normalize(nameEn) || norm == normalize(nameSw)
+            if (norm == normalize(nameEn) || norm == normalize(nameSw)) return true
+            if (id == ID_ACC_CASH && (norm == "fedha mkononi" || norm == "pesa taslimu")) return true
+            return false
         }
 
         fun allMatchTokens(): List<String> =
@@ -101,7 +103,9 @@ object StarterCatalog {
 
         fun isDefaultName(raw: String): Boolean {
             val norm = normalize(raw)
-            return norm == normalize(nameEn) || norm == normalize(nameSw)
+            if (norm == normalize(nameEn) || norm == normalize(nameSw)) return true
+            if (id == ID_ACC_CASH && (norm == "fedha mkononi" || norm == "pesa taslimu")) return true
+            return false
         }
     }
 
@@ -117,14 +121,14 @@ object StarterCatalog {
         StarterAccountSpec(
             id = ID_ACC_CASH,
             nameEn = "Cash in Hand",
-            nameSw = "Fedha Mkononi",
+            nameSw = "Pesa Mkononi",
             groupId = "starter_grp_cash",
             groupEn = "Cash",
             groupSw = "Taslimu",
             type = "CASH",
             iconKey = "cash",
             colorHex = "#475569",
-            matchAliases = listOf("Cash", "Cash Wallet", "Physical Cash Wallet", "Taslimu", "Fedha Mkononi")
+            matchAliases = listOf("Cash", "Cash Wallet", "Physical Cash Wallet", "Taslimu", "Pesa Mkononi", "Fedha Mkononi", "Pesa Taslimu")
         ),
         // Mobile Money / Pesa za Simu
         StarterAccountSpec(

@@ -2,13 +2,11 @@ package com.example.ui.screens.settings
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,11 +56,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.domain.TariffFeeSettings
 import com.example.domain.TariffMatchResult
 import com.example.domain.TariffProvider
@@ -182,7 +182,7 @@ fun OfficialTransferTariffsSection(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "TRANSACTION FEE OPTIONS",
+                        text = stringResource(R.string.tariff_fee_options_header),
                         style = MaterialTheme.typography.labelSmall,
                         color = colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Bold
@@ -196,13 +196,13 @@ fun OfficialTransferTariffsSection(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
-                            text = "Auto-fill fees",
+                            text = stringResource(R.string.tariff_autofill_title),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
                             color = colorScheme.onSurface
                         )
                         Text(
-                            text = "Fill matching Tariff fee automatically on transfers & eligible expense payments. Manual edits are always kept.",
+                            text = stringResource(R.string.tariff_autofill_sub),
                             fontSize = 11.5.sp,
                             color = colorScheme.onSurfaceVariant,
                             lineHeight = 15.sp
@@ -226,13 +226,13 @@ fun OfficialTransferTariffsSection(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
-                            text = "Fees on expense entries",
+                            text = stringResource(R.string.tariff_expense_fees_title),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
                             color = colorScheme.onSurface
                         )
                         Text(
-                            text = "Show an optional fee field on expenses (and one shared fee in Group Recording).",
+                            text = stringResource(R.string.tariff_expense_fees_sub),
                             fontSize = 11.5.sp,
                             color = colorScheme.onSurfaceVariant,
                             lineHeight = 15.sp
@@ -257,18 +257,18 @@ fun OfficialTransferTariffsSection(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "OFFICIAL NETWORK & BANK TARIFFS",
+                    text = stringResource(R.string.tariff_official_header),
                     style = MaterialTheme.typography.labelSmall,
                     color = colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Vodacom M-Pesa (2023) & CRDB Bank (2026)",
+                    text = stringResource(R.string.tariff_official_sub),
                     fontSize = 11.5.sp,
                     color = colorScheme.primary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -276,9 +276,9 @@ fun OfficialTransferTariffsSection(
                 onClick = { confirmReset = true },
                 modifier = Modifier.testTag("reset_official_tariffs_button")
             ) {
-                Icon(Icons.Default.RestartAlt, contentDescription = "Reset tariffs", modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.RestartAlt, contentDescription = stringResource(R.string.tariff_reset_cd), modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Reset", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.action_reset), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -302,7 +302,7 @@ fun OfficialTransferTariffsSection(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Quick Tariff Range Lookup",
+                        text = stringResource(R.string.tariff_quick_lookup),
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         color = colorScheme.onSurface
@@ -319,7 +319,7 @@ fun OfficialTransferTariffsSection(
                     FilterChip(
                         selected = selectedCategory == null,
                         onClick = { selectedCategory = null },
-                        label = { Text("All", fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        label = { Text(stringResource(R.string.entry_group_all), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = ForestGreenPrimary,
                             selectedLabelColor = PureWhite
@@ -330,7 +330,7 @@ fun OfficialTransferTariffsSection(
                         FilterChip(
                             selected = selectedCategory == cat,
                             onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
-                            label = { Text(cat.label, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text(localizedTransferCategoryLabel(cat), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = ForestGreenPrimary,
                                 selectedLabelColor = PureWhite
@@ -348,8 +348,8 @@ fun OfficialTransferTariffsSection(
                     OutlinedTextField(
                         value = fromQuery,
                         onValueChange = { fromQuery = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } },
-                        label = { Text("From ($baseCurrency)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        placeholder = { Text("e.g. 20000") },
+                        label = { Text("${stringResource(R.string.label_from)} ($baseCurrency)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        placeholder = { Text("20000") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
@@ -360,8 +360,8 @@ fun OfficialTransferTariffsSection(
                     OutlinedTextField(
                         value = toQuery,
                         onValueChange = { toQuery = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } },
-                        label = { Text("To (Optional)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        placeholder = { Text("e.g. 29999") },
+                        label = { Text(stringResource(R.string.tariff_to_optional), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        placeholder = { Text("29999") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
@@ -374,14 +374,14 @@ fun OfficialTransferTariffsSection(
                 if (fromAmount != null || toAmount != null) {
                     if (lookupMatches.isEmpty()) {
                         Text(
-                            text = "No matching fee tier found for this amount and category.",
+                            text = stringResource(R.string.tariff_no_tier_match),
                             fontSize = 12.sp,
                             color = colorScheme.onSurfaceVariant
                         )
                     } else {
                         HorizontalDivider(color = financeColors.cardBorder)
                         Text(
-                            text = "Matching Fees (${lookupMatches.size})",
+                            text = stringResource(R.string.tariff_matching_fees, lookupMatches.size),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = colorScheme.primary
@@ -410,16 +410,16 @@ fun OfficialTransferTariffsSection(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = "Range: ${match.tier.rangeShortLabel()} • ${match.breakdownText}",
+                                                text = stringResource(R.string.tariff_range_val, match.tier.rangeShortLabel(), match.breakdownText),
                                                 fontSize = 11.sp,
                                                 color = colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = if (match.totalFee == 0.0) "Free"
+                                            text = if (match.totalFee == 0.0) stringResource(R.string.label_free)
                                             else "$currencySymbol${formatTariffNumber(match.totalFee)}",
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.ExtraBold,
@@ -458,7 +458,10 @@ fun OfficialTransferTariffsSection(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = provider.displayName,
+                        text = when (provider) {
+                            TariffProvider.VODACOM -> "Vodacom M-Pesa (${stringResource(R.string.entry_group_network)})"
+                            TariffProvider.CRDB -> "CRDB (${stringResource(R.string.entry_group_banks)})"
+                        },
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
                         color = colorScheme.onSurface,
@@ -501,9 +504,9 @@ fun OfficialTransferTariffsSection(
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
-            title = { Text("Reset Official Tariffs?", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.tariff_reset_title), fontWeight = FontWeight.Bold) },
             text = {
-                Text("This restores all Vodacom M-Pesa (2023) and CRDB Bank (2026) tariff ranges and fees to their official published values.")
+                Text(stringResource(R.string.tariff_reset_body))
             },
             confirmButton = {
                 Button(
@@ -513,16 +516,23 @@ fun OfficialTransferTariffsSection(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary, contentColor = PureWhite)
                 ) {
-                    Text("Restore Defaults")
+                    Text(stringResource(R.string.tariff_restore_defaults))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmReset = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )
     }
+}
+
+@Composable
+private fun localizedTransferCategoryLabel(category: TransferCategory): String = when (category) {
+    TransferCategory.BANK -> stringResource(R.string.entry_group_banks)
+    TransferCategory.MOBILE -> stringResource(R.string.entry_group_network)
+    TransferCategory.CASH -> stringResource(R.string.entry_rail_cash_out)
 }
 
 @Composable
@@ -564,7 +574,11 @@ private fun TariffScheduleExpandableCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${schedule.rail.category.label} • ${schedule.tiers.size} tiers",
+                        text = stringResource(
+                            R.string.tariff_tiers_count,
+                            localizedTransferCategoryLabel(schedule.rail.category),
+                            schedule.tiers.size
+                        ),
                         fontSize = 11.sp,
                         color = colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -573,7 +587,7 @@ private fun TariffScheduleExpandableCard(
                 }
                 Icon(
                     imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = if (isExpanded) "Collapse tiers" else "Expand tiers",
+                    contentDescription = stringResource(if (isExpanded) R.string.action_collapse else R.string.action_expand),
                     tint = colorScheme.onSurfaceVariant
                 )
             }
@@ -609,7 +623,7 @@ private fun TariffScheduleExpandableCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Amount Range",
+                            text = stringResource(R.string.tariff_amount_range),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = colorScheme.onSurfaceVariant,
@@ -618,7 +632,7 @@ private fun TariffScheduleExpandableCard(
                             modifier = Modifier.weight(1.3f)
                         )
                         Text(
-                            text = "Fee / Total",
+                            text = stringResource(R.string.tariff_fee_total),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = colorScheme.onSurfaceVariant,
@@ -651,7 +665,7 @@ private fun TariffScheduleExpandableCard(
                             Column(modifier = Modifier.weight(1f)) {
                                 val costText = when {
                                     tier.percentageRate > 0.0 -> "${tier.percentageRate}%"
-                                    tier.fee == 0.0 && tier.governmentLevy == 0.0 -> "Free"
+                                    tier.fee == 0.0 && tier.governmentLevy == 0.0 -> stringResource(R.string.label_free)
                                     else -> "$currencySymbol${formatTariffNumber(tier.fee + tier.governmentLevy)}"
                                 }
                                 Text(
@@ -664,14 +678,14 @@ private fun TariffScheduleExpandableCard(
                                 )
                                 when {
                                     tier.governmentLevy > 0.0 -> Text(
-                                        text = "${formatTariffNumber(tier.fee)} + ${formatTariffNumber(tier.governmentLevy)} levy",
+                                        text = "${formatTariffNumber(tier.fee)} + ${formatTariffNumber(tier.governmentLevy)} ${stringResource(R.string.tariff_gov_levy)}",
                                         fontSize = 9.5.sp,
                                         color = colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     tier.percentageRate > 0.0 && tier.maxFee != null -> Text(
-                                        text = "max ${formatTariffNumber(tier.maxFee)}",
+                                        text = "≤ ${formatTariffNumber(tier.maxFee)}",
                                         fontSize = 9.5.sp,
                                         color = colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -690,7 +704,7 @@ private fun TariffScheduleExpandableCard(
                                 ) {
                                     Icon(
                                         Icons.Default.Edit,
-                                        contentDescription = "Edit tier",
+                                        contentDescription = stringResource(R.string.action_edit),
                                         tint = colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -701,7 +715,7 @@ private fun TariffScheduleExpandableCard(
                                 ) {
                                     Icon(
                                         Icons.Default.Delete,
-                                        contentDescription = "Delete tier",
+                                        contentDescription = stringResource(R.string.action_delete),
                                         tint = financeColors.expense,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -720,7 +734,7 @@ private fun TariffScheduleExpandableCard(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Add Range Tier", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.tariff_add_tier), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -774,11 +788,11 @@ fun OfficialFeeCalculatorCard(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Official Tariff Calculator (Vodacom & CRDB)",
+                    text = stringResource(R.string.tariff_calc_title),
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.5.sp,
                     color = colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -794,7 +808,7 @@ fun OfficialFeeCalculatorCard(
                     FilterChip(
                         selected = selectedCategory == cat,
                         onClick = { selectedCategory = cat },
-                        label = { Text(cat.label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        label = { Text(localizedTransferCategoryLabel(cat), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = ForestGreenPrimary,
                             selectedLabelColor = PureWhite
@@ -828,7 +842,7 @@ fun OfficialFeeCalculatorCard(
             OutlinedTextField(
                 value = amountInput,
                 onValueChange = { amountInput = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } },
-                label = { Text("Transfer Amount ($baseCurrency)") },
+                label = { Text(stringResource(R.string.tariff_transfer_amt, baseCurrency)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 shape = RoundedCornerShape(10.dp),
@@ -848,28 +862,28 @@ fun OfficialFeeCalculatorCard(
                 ) {
                     if (match != null) {
                         Text(
-                            text = "Matched Range: ${match.tier.rangeLabel(currencySymbol)}",
+                            text = stringResource(R.string.tariff_matched_range, match.tier.rangeLabel(currencySymbol)),
                             fontSize = 11.5.sp,
                             color = colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = if (match.totalFee == 0.0) "Fee: Free"
-                            else "Fee: $currencySymbol${formatTariffNumber(match.totalFee)} (${match.breakdownText})",
+                            text = if (match.totalFee == 0.0) stringResource(R.string.tariff_fee_free)
+                            else stringResource(R.string.label_fee_amount, "$currencySymbol${formatTariffNumber(match.totalFee)} (${match.breakdownText})"),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = colorScheme.onPrimaryContainer
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Total Account Debit: $currencySymbol${formatTariffNumber(amount + match.totalFee)}",
+                            text = stringResource(R.string.tariff_total_debit, "$currencySymbol${formatTariffNumber(amount + match.totalFee)}"),
                             fontSize = 15.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = colorScheme.onPrimaryContainer
                         )
                     } else {
                         Text(
-                            text = "Enter an amount within the schedule range to calculate the exact fee.",
+                            text = stringResource(R.string.tariff_enter_amt_hint),
                             fontSize = 12.5.sp,
                             color = colorScheme.onPrimaryContainer
                         )
@@ -928,7 +942,7 @@ private fun EditTariffTierDialog(
         title = {
             Column {
                 Text(
-                    text = if (initialTier == null) "Add Tariff Tier" else "Edit Tariff Tier",
+                    text = stringResource(if (initialTier == null) R.string.tariff_add_tier_title else R.string.tariff_edit_tier_title),
                     fontWeight = FontWeight.Bold
                 )
                 Text(
@@ -949,7 +963,7 @@ private fun EditTariffTierDialog(
                     OutlinedTextField(
                         value = fromStr,
                         onValueChange = { fromStr = sanitizeSingleDecimal(it) },
-                        label = { Text("From ($currencySymbol)") },
+                        label = { Text("${stringResource(R.string.label_from)} ($currencySymbol)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -957,7 +971,7 @@ private fun EditTariffTierDialog(
                     OutlinedTextField(
                         value = toStr,
                         onValueChange = { toStr = sanitizeSingleDecimal(it) },
-                        label = { Text("To (blank = +)") },
+                        label = { Text(stringResource(R.string.tariff_to_blank)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -967,7 +981,7 @@ private fun EditTariffTierDialog(
                     OutlinedTextField(
                         value = feeStr,
                         onValueChange = { feeStr = sanitizeSingleDecimal(it) },
-                        label = { Text("Base Fee") },
+                        label = { Text(stringResource(R.string.tariff_base_fee)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -975,7 +989,7 @@ private fun EditTariffTierDialog(
                     OutlinedTextField(
                         value = levyStr,
                         onValueChange = { levyStr = sanitizeSingleDecimal(it) },
-                        label = { Text("Gov Levy") },
+                        label = { Text(stringResource(R.string.tariff_gov_levy)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -985,7 +999,7 @@ private fun EditTariffTierDialog(
                     OutlinedTextField(
                         value = pctStr,
                         onValueChange = { pctStr = sanitizeSingleDecimal(it) },
-                        label = { Text("% Rate (Opt)") },
+                        label = { Text(stringResource(R.string.tariff_pct_rate)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -993,7 +1007,7 @@ private fun EditTariffTierDialog(
                     OutlinedTextField(
                         value = maxFeeStr,
                         onValueChange = { maxFeeStr = sanitizeSingleDecimal(it) },
-                        label = { Text("Max Fee (Opt)") },
+                        label = { Text(stringResource(R.string.tariff_max_fee)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -1001,7 +1015,7 @@ private fun EditTariffTierDialog(
                 }
                 if (fromVal != null && toVal != null && toVal < fromVal) {
                     Text(
-                        text = "'To' amount must be greater than or equal to 'From'.",
+                        text = stringResource(R.string.tariff_err_range),
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -1027,12 +1041,12 @@ private fun EditTariffTierDialog(
                 enabled = isValid,
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary, contentColor = PureWhite)
             ) {
-                Text("Save", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.action_save), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )

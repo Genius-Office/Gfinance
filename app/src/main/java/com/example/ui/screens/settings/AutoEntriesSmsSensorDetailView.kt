@@ -23,21 +23,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.R
 import com.example.data.local.TransactionEntity
 import com.example.domain.CurrencyService
+import com.example.domain.LanguageService
 import com.example.domain.SmsDetectionResult
 import com.example.domain.SmsSensorConfig
 import com.example.ui.FinanceViewModel
 import com.example.ui.components.AutoEntryCorrectionDialog
 import com.example.ui.theme.*
-import java.text.SimpleDateFormat
-import java.util.*
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,7 +62,7 @@ fun AutoEntriesSmsSensorDetailView(
     val autoTransactions = remember(allAutoTransactions) {
         allAutoTransactions.take(10)
     }
-    val autoDateFormatter = remember { SimpleDateFormat("MMM dd, HH:mm", Locale.US) }
+    val currentLanguage by LanguageService.currentLanguage.collectAsState()
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var hasSmsPermission by remember {
@@ -91,9 +93,17 @@ fun AutoEntriesSmsSensorDetailView(
         val receiveGranted = permissions[Manifest.permission.RECEIVE_SMS] ?: false
         hasSmsPermission = receiveGranted
         if (receiveGranted) {
-            Toast.makeText(context, "SMS Auto-Detection permissions granted!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                LanguageService.getLocalizedString(context, R.string.sms_perm_granted),
+                Toast.LENGTH_SHORT
+            ).show()
         } else {
-            Toast.makeText(context, "SMS permission is required for automatic background detection", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                context,
+                LanguageService.getLocalizedString(context, R.string.sms_perm_required),
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -172,13 +182,15 @@ fun AutoEntriesSmsSensorDetailView(
 
                             Column {
                                 Text(
-                                    text = "SMS Auto-Entries Sensor",
+                                    text = stringResource(R.string.sms_sensor_title),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 16.sp,
                                     color = colorScheme.onSurface
                                 )
                                 Text(
-                                    text = if (config.isEnabled) "Actively listening & parsing financial SMS" else "Sensor paused - tap toggle to activate",
+                                    text = stringResource(
+                                        if (config.isEnabled) R.string.sms_listening_sub else R.string.sms_paused_sub
+                                    ),
                                     fontSize = 12.sp,
                                     color = if (config.isEnabled) colorScheme.primary else colorScheme.onSurfaceVariant
                                 )
@@ -226,7 +238,7 @@ fun AutoEntriesSmsSensorDetailView(
                                 ) {
                                     Icon(Icons.Default.Warning, contentDescription = null, tint = financeColors.warning, modifier = Modifier.size(18.dp))
                                     Text(
-                                        text = "SMS permission needed for background detection",
+                                        text = stringResource(R.string.sms_perm_banner),
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = colorScheme.onSurface
@@ -249,7 +261,7 @@ fun AutoEntriesSmsSensorDetailView(
                                     shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier.height(34.dp)
                                 ) {
-                                    Text("Grant", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.sms_grant_btn), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -266,7 +278,7 @@ fun AutoEntriesSmsSensorDetailView(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Surface(shape = RoundedCornerShape(6.dp), color = colorScheme.primaryContainer) {
                                 Text(
-                                    text = "⚡ AUTO MARK",
+                                    text = stringResource(R.string.sms_auto_mark),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = colorScheme.onPrimaryContainer,
@@ -274,14 +286,14 @@ fun AutoEntriesSmsSensorDetailView(
                                 )
                             }
                             Text(
-                                text = "Applies badge to every detected entry",
+                                text = stringResource(R.string.sms_auto_mark_sub),
                                 fontSize = 11.sp,
                                 color = colorScheme.onSurfaceVariant
                             )
                         }
 
                         Text(
-                            text = "${autoTransactions.size} Auto Entries",
+                            text = stringResource(R.string.sms_auto_entries_count, autoTransactions.size),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = colorScheme.onSurface
@@ -301,7 +313,7 @@ fun AutoEntriesSmsSensorDetailView(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(
-                        text = "Ingestion Behavior & Routing",
+                        text = stringResource(R.string.sms_routing_header),
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         color = colorScheme.onSurface
@@ -313,8 +325,8 @@ fun AutoEntriesSmsSensorDetailView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Direct Automatic Input", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = colorScheme.onSurface)
-                            Text("Directly writes to database without waiting for user confirmation", fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.sms_direct_auto_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = colorScheme.onSurface)
+                            Text(stringResource(R.string.sms_direct_auto_sub), fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
                         }
                         Switch(
                             checked = config.directAutoAdd,
@@ -331,8 +343,8 @@ fun AutoEntriesSmsSensorDetailView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Auto-Match Sender to Account", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = colorScheme.onSurface)
-                            Text("Routes M-Pesa SMS to M-Pesa account, CRDB SMS to CRDB account", fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.sms_auto_match_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = colorScheme.onSurface)
+                            Text(stringResource(R.string.sms_auto_match_sub), fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
                         }
                         Switch(
                             checked = config.autoMatchSenderToAccount,
@@ -350,9 +362,9 @@ fun AutoEntriesSmsSensorDetailView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Add tariffs", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = colorScheme.onSurface)
+                            Text(stringResource(R.string.sms_add_tariffs_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = colorScheme.onSurface)
                             Text(
-                                "When ON, if a payment, transfer, or withdrawal SMS states no fee, estimate it from Tariffs and flag as Estimated. Never estimates fees for deposits or loans; stated fees (including 0) always win.",
+                                text = stringResource(R.string.sms_add_tariffs_sub),
                                 fontSize = 11.sp,
                                 color = colorScheme.onSurfaceVariant
                             )
@@ -371,7 +383,7 @@ fun AutoEntriesSmsSensorDetailView(
 
                     // Default Account Picker
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Fallback Default Account", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.sms_fallback_account_title), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colorScheme.onSurfaceVariant)
                         Box(modifier = Modifier.fillMaxWidth()) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -387,7 +399,11 @@ fun AutoEntriesSmsSensorDetailView(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = config.defaultAccountName,
+                                        text = if (config.defaultAccountId == 0L) {
+                                            stringResource(R.string.sms_auto_detect_default)
+                                        } else {
+                                            config.defaultAccountName
+                                        },
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = colorScheme.onSurface,
@@ -404,7 +420,7 @@ fun AutoEntriesSmsSensorDetailView(
                                 onDismissRequest = { showAccountDropdown = false }
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Auto Detect / First Account", fontWeight = FontWeight.SemiBold) },
+                                    text = { Text(stringResource(R.string.sms_auto_detect_first), fontWeight = FontWeight.SemiBold) },
                                     onClick = {
                                         viewModel.setSmsDefaultAccount(0L, "Auto Detect / Default")
                                         showAccountDropdown = false
@@ -449,13 +465,13 @@ fun AutoEntriesSmsSensorDetailView(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Expense classification",
+                                text = stringResource(R.string.sms_expense_class_title),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = colorScheme.onSurface
                             )
                             Text(
-                                text = "Choose the category and sub-category used for auto-detected utilities, bundles, government payments, and loan charges. Overrides keyword rules for new entries.",
+                                text = stringResource(R.string.sms_expense_class_sub),
                                 fontSize = 11.sp,
                                 color = colorScheme.onSurfaceVariant
                             )
@@ -466,7 +482,7 @@ fun AutoEntriesSmsSensorDetailView(
                                     viewModel.updateSmsSensorConfig { copy(expenseClassifications = emptyMap()) }
                                 }
                             ) {
-                                Text("Reset", fontSize = 12.sp)
+                                Text(stringResource(R.string.action_reset), fontSize = 12.sp)
                             }
                         }
                     }
@@ -573,7 +589,7 @@ fun AutoEntriesSmsSensorDetailView(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
-                                                    text = activeSub.ifBlank { "General" },
+                                                    text = activeSub.ifBlank { stringResource(R.string.label_general) },
                                                     fontSize = 11.5.sp,
                                                     color = if (activeSub.isBlank()) colorScheme.onSurfaceVariant else colorScheme.onSurface,
                                                     maxLines = 1,
@@ -585,7 +601,7 @@ fun AutoEntriesSmsSensorDetailView(
                                         }
                                         DropdownMenu(expanded = subExpanded, onDismissRequest = { subExpanded = false }) {
                                             DropdownMenuItem(
-                                                text = { Text("None / General") },
+                                                text = { Text(stringResource(R.string.sms_none_general)) },
                                                 onClick = {
                                                     viewModel.updateSmsSensorConfig {
                                                         copy(
@@ -636,13 +652,15 @@ fun AutoEntriesSmsSensorDetailView(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Trusted Senders Filter",
+                                text = stringResource(R.string.sms_trusted_senders_title),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = colorScheme.onSurface
                             )
                             Text(
-                                text = if (config.filterBySenders) "Responds only to configured banks & telecom senders" else "Listens to all incoming SMS",
+                                text = stringResource(
+                                    if (config.filterBySenders) R.string.sms_trusted_senders_on else R.string.sms_trusted_senders_off
+                                ),
                                 fontSize = 11.sp,
                                 color = colorScheme.onSurfaceVariant
                             )
@@ -656,7 +674,7 @@ fun AutoEntriesSmsSensorDetailView(
 
                     if (config.filterBySenders) {
                         Text(
-                            text = "Allowed Senders List (${config.allowedSenders.size})",
+                            text = stringResource(R.string.sms_allowed_senders_count, config.allowedSenders.size),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colorScheme.onSurfaceVariant
@@ -674,7 +692,11 @@ fun AutoEntriesSmsSensorDetailView(
                                     onClick = { viewModel.removeAllowedSender(sender) },
                                     label = { Text(sender, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                                     trailingIcon = {
-                                        Icon(Icons.Default.Close, contentDescription = "Remove", modifier = Modifier.size(14.dp))
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = stringResource(R.string.desc_words_remove_cd, sender),
+                                            modifier = Modifier.size(14.dp)
+                                        )
                                     },
                                     colors = InputChipDefaults.inputChipColors(
                                         selectedContainerColor = colorScheme.primaryContainer,
@@ -695,7 +717,7 @@ fun AutoEntriesSmsSensorDetailView(
                             OutlinedTextField(
                                 value = newSenderInput,
                                 onValueChange = { newSenderInput = it },
-                                placeholder = { Text("Add sender (e.g. VODACOM, NMB)", fontSize = 12.sp) },
+                                placeholder = { Text(stringResource(R.string.sms_add_sender_hint), fontSize = 12.sp) },
                                 singleLine = true,
                                 modifier = Modifier
                                     .weight(1f)
@@ -716,7 +738,7 @@ fun AutoEntriesSmsSensorDetailView(
                                 ),
                                 modifier = Modifier.height(56.dp)
                             ) {
-                                Text("Add", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.action_add), fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -727,7 +749,7 @@ fun AutoEntriesSmsSensorDetailView(
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Reset Senders to Defaults", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.sms_reset_senders), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -750,13 +772,13 @@ fun AutoEntriesSmsSensorDetailView(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Detection Rules & Trigger Keywords",
+                                text = stringResource(R.string.sms_rules_header),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = colorScheme.onSurface
                             )
                             Text(
-                                text = "Tap a chip to remove (with confirmation) or add custom keywords below.",
+                                text = stringResource(R.string.sms_rules_sub),
                                 fontSize = 11.sp,
                                 color = colorScheme.onSurfaceVariant
                             )
@@ -764,9 +786,9 @@ fun AutoEntriesSmsSensorDetailView(
                     }
 
                     // Income Keywords
-                    Text("Income Keywords (Credits & Deposits)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = financeColors.positive)
+                    Text(stringResource(R.string.sms_income_kw_title), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = financeColors.positive)
                     if (config.incomeKeywords.isEmpty()) {
-                        Text("No income keywords set. Add one or reset to defaults below.", fontSize = 11.sp, color = financeColors.warning)
+                        Text(stringResource(R.string.sms_no_income_kw), fontSize = 11.sp, color = financeColors.warning)
                     } else {
                         Row(
                             modifier = Modifier
@@ -780,7 +802,11 @@ fun AutoEntriesSmsSensorDetailView(
                                     onClick = { keywordPendingRemoval = "INCOME" to kw },
                                     label = { Text(kw, fontSize = 11.sp, fontWeight = FontWeight.Medium) },
                                     trailingIcon = {
-                                        Icon(Icons.Default.Close, contentDescription = "Remove $kw", modifier = Modifier.size(13.dp))
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = stringResource(R.string.desc_words_remove_cd, kw),
+                                            modifier = Modifier.size(13.dp)
+                                        )
                                     },
                                     colors = InputChipDefaults.inputChipColors(
                                         selectedContainerColor = financeColors.positiveContainer,
@@ -802,7 +828,7 @@ fun AutoEntriesSmsSensorDetailView(
                         OutlinedTextField(
                             value = newIncomeKeywordInput,
                             onValueChange = { newIncomeKeywordInput = it },
-                            placeholder = { Text("Add income keyword (e.g. received, salary)", fontSize = 12.sp) },
+                            placeholder = { Text(stringResource(R.string.sms_add_income_kw_hint), fontSize = 12.sp) },
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)
@@ -824,16 +850,16 @@ fun AutoEntriesSmsSensorDetailView(
                             ),
                             modifier = Modifier.height(56.dp)
                         ) {
-                            Text("Add", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.action_add), fontWeight = FontWeight.Bold)
                         }
                     }
 
                     HorizontalDivider(color = financeColors.cardBorder)
 
                     // Expense Keywords
-                    Text("Expense Keywords (Debits & Payments)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = financeColors.expense)
+                    Text(stringResource(R.string.sms_expense_kw_title), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = financeColors.expense)
                     if (config.expenseKeywords.isEmpty()) {
-                        Text("No expense keywords set. Add one or reset to defaults below.", fontSize = 11.sp, color = financeColors.warning)
+                        Text(stringResource(R.string.sms_no_expense_kw), fontSize = 11.sp, color = financeColors.warning)
                     } else {
                         Row(
                             modifier = Modifier
@@ -847,7 +873,11 @@ fun AutoEntriesSmsSensorDetailView(
                                     onClick = { keywordPendingRemoval = "EXPENSE" to kw },
                                     label = { Text(kw, fontSize = 11.sp, fontWeight = FontWeight.Medium) },
                                     trailingIcon = {
-                                        Icon(Icons.Default.Close, contentDescription = "Remove $kw", modifier = Modifier.size(13.dp))
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = stringResource(R.string.desc_words_remove_cd, kw),
+                                            modifier = Modifier.size(13.dp)
+                                        )
                                     },
                                     colors = InputChipDefaults.inputChipColors(
                                         selectedContainerColor = financeColors.expenseContainer,
@@ -869,7 +899,7 @@ fun AutoEntriesSmsSensorDetailView(
                         OutlinedTextField(
                             value = newExpenseKeywordInput,
                             onValueChange = { newExpenseKeywordInput = it },
-                            placeholder = { Text("Add expense keyword (e.g. paid, debited)", fontSize = 12.sp) },
+                            placeholder = { Text(stringResource(R.string.sms_add_expense_kw_hint), fontSize = 12.sp) },
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)
@@ -891,7 +921,7 @@ fun AutoEntriesSmsSensorDetailView(
                             ),
                             modifier = Modifier.height(56.dp)
                         ) {
-                            Text("Add", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.action_add), fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -903,7 +933,11 @@ fun AutoEntriesSmsSensorDetailView(
                                     expenseKeywords = SmsSensorConfig.defaultExpenseKeywords
                                 )
                             }
-                            Toast.makeText(context, "Income & expense keywords reset to defaults!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                LanguageService.getLocalizedString(context, R.string.sms_kw_reset_toast),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         },
                         colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.primary),
                         modifier = Modifier
@@ -912,15 +946,15 @@ fun AutoEntriesSmsSensorDetailView(
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Reset Keywords to Defaults", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.sms_reset_kw_btn), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                     }
 
                     HorizontalDivider(color = financeColors.cardBorder)
 
                     // Custom Required Keyword in Message
-                    Text("Must-Contain Keywords (Optional filter)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurface)
+                    Text(stringResource(R.string.sms_must_contain_title), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurface)
                     if (config.customRequiredKeywords.isEmpty()) {
-                        Text("No required filter set (any financial keyword triggers sensor)", fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.sms_no_must_contain), fontSize = 11.sp, color = colorScheme.onSurfaceVariant)
                     } else {
                         Row(
                             modifier = Modifier
@@ -933,7 +967,13 @@ fun AutoEntriesSmsSensorDetailView(
                                     selected = true,
                                     onClick = { viewModel.removeCustomRequiredKeyword(kw) },
                                     label = { Text(kw, fontSize = 11.sp) },
-                                    trailingIcon = { Icon(Icons.Default.Close, contentDescription = "Remove", modifier = Modifier.size(12.dp)) },
+                                    trailingIcon = {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = stringResource(R.string.desc_words_remove_cd, kw),
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    },
                                     colors = InputChipDefaults.inputChipColors(
                                         selectedContainerColor = colorScheme.surfaceVariant,
                                         selectedLabelColor = colorScheme.onSurface,
@@ -952,7 +992,7 @@ fun AutoEntriesSmsSensorDetailView(
                         OutlinedTextField(
                             value = newCustomKeywordInput,
                             onValueChange = { newCustomKeywordInput = it },
-                            placeholder = { Text("Require keyword (e.g. Ref:, TSh, Salio)", fontSize = 12.sp) },
+                            placeholder = { Text(stringResource(R.string.sms_require_kw_hint), fontSize = 12.sp) },
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)
@@ -973,7 +1013,7 @@ fun AutoEntriesSmsSensorDetailView(
                             ),
                             modifier = Modifier.height(56.dp)
                         ) {
-                            Text("Add", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.action_add), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -992,7 +1032,7 @@ fun AutoEntriesSmsSensorDetailView(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Personal Names, Income Sources & Memory",
+                        text = stringResource(R.string.sms_personal_header),
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         color = colorScheme.onSurface
@@ -1000,7 +1040,7 @@ fun AutoEntriesSmsSensorDetailView(
 
                     // USER_NAMES
                     Text(
-                        text = "Your Account Names (detects own-account transfers)",
+                        text = stringResource(R.string.sms_your_names_title),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colorScheme.onSurface
@@ -1017,7 +1057,13 @@ fun AutoEntriesSmsSensorDetailView(
                                     selected = true,
                                     onClick = { viewModel.removeUserName(name) },
                                     label = { Text(name, fontSize = 11.sp, fontWeight = FontWeight.Medium) },
-                                    trailingIcon = { Icon(Icons.Default.Close, contentDescription = "Remove $name", modifier = Modifier.size(13.dp)) }
+                                    trailingIcon = {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = stringResource(R.string.desc_words_remove_cd, name),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -1030,7 +1076,7 @@ fun AutoEntriesSmsSensorDetailView(
                         OutlinedTextField(
                             value = newUserNameInput,
                             onValueChange = { newUserNameInput = it },
-                            placeholder = { Text("Your name (e.g. Amina Hassan)", fontSize = 12.sp) },
+                            placeholder = { Text(stringResource(R.string.sms_your_name_hint), fontSize = 12.sp) },
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)
@@ -1049,7 +1095,7 @@ fun AutoEntriesSmsSensorDetailView(
                             colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary, contentColor = PureWhite),
                             modifier = Modifier.height(56.dp)
                         ) {
-                            Text("Add", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.action_add), fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -1057,7 +1103,7 @@ fun AutoEntriesSmsSensorDetailView(
 
                     // INCOME_SOURCES
                     Text(
-                        text = "Known Income Sources (auto-marks as Income)",
+                        text = stringResource(R.string.sms_income_sources_title),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = financeColors.positive
@@ -1081,7 +1127,13 @@ fun AutoEntriesSmsSensorDetailView(
                                             fontWeight = FontWeight.Medium
                                         )
                                     },
-                                    trailingIcon = { Icon(Icons.Default.Close, contentDescription = "Remove $src", modifier = Modifier.size(13.dp)) }
+                                    trailingIcon = {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = stringResource(R.string.desc_words_remove_cd, src),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -1094,7 +1146,7 @@ fun AutoEntriesSmsSensorDetailView(
                         OutlinedTextField(
                             value = newIncomeSourceInput,
                             onValueChange = { newIncomeSourceInput = it },
-                            placeholder = { Text("Employer or payer (e.g. ACME LTD)", fontSize = 12.sp) },
+                            placeholder = { Text(stringResource(R.string.sms_payer_hint), fontSize = 12.sp) },
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)
@@ -1114,13 +1166,13 @@ fun AutoEntriesSmsSensorDetailView(
                             colors = ButtonDefaults.buttonColors(containerColor = ForestGreenPrimary, contentColor = PureWhite),
                             modifier = Modifier.height(56.dp)
                         ) {
-                            Text("Add", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.action_add), fontWeight = FontWeight.Bold)
                         }
                     }
                     OutlinedTextField(
                         value = newIncomeSourceGroup,
                         onValueChange = { newIncomeSourceGroup = it },
-                        placeholder = { Text("Optional income category (e.g. Primary Salary)", fontSize = 11.5.sp) },
+                        placeholder = { Text(stringResource(R.string.sms_opt_income_cat_hint), fontSize = 11.5.sp) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp)
@@ -1129,7 +1181,7 @@ fun AutoEntriesSmsSensorDetailView(
                     if (config.merchantMemory.isNotEmpty()) {
                         HorizontalDivider(color = financeColors.cardBorder)
                         Text(
-                            text = "Learned Merchant Memory (${config.merchantMemory.size})",
+                            text = stringResource(R.string.sms_merchant_memory_title, config.merchantMemory.size),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colorScheme.onSurfaceVariant
@@ -1145,7 +1197,13 @@ fun AutoEntriesSmsSensorDetailView(
                                     selected = false,
                                     onClick = { viewModel.removeMerchantMemory(merchant) },
                                     label = { Text("$merchant → $cat", fontSize = 11.sp) },
-                                    trailingIcon = { Icon(Icons.Default.Close, contentDescription = "Forget $merchant", modifier = Modifier.size(13.dp)) }
+                                    trailingIcon = {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = stringResource(R.string.sms_forget_cd, merchant),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -1172,10 +1230,10 @@ fun AutoEntriesSmsSensorDetailView(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Default.PlayCircle, contentDescription = null, tint = MintAccent)
-                            Text("Live SMS Sensor Simulator", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = PureWhite)
+                            Text(stringResource(R.string.sms_simulator_title), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = PureWhite)
                         }
                         Surface(shape = RoundedCornerShape(6.dp), color = DarkNavyCard) {
-                            Text("TEST LAB", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MintAccent, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                            Text(stringResource(R.string.sms_test_lab_badge), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MintAccent, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                         }
                     }
 
@@ -1197,7 +1255,7 @@ fun AutoEntriesSmsSensorDetailView(
                                 simSmsBody = "Confirmed. Ksh1,500.00 sent to John Doe 0712345678 on 28/9/26 at 2:15 PM. New M-PESA balance is Ksh4,200.00."
                                 simResult = viewModel.testParseSms(simSender, simSmsBody)
                             },
-                            label = { Text("M-Pesa Expense", fontSize = 11.sp, color = PureWhite) },
+                            label = { Text(stringResource(R.string.sms_preset_mpesa_exp), fontSize = 11.sp, color = PureWhite) },
                             colors = SuggestionChipDefaults.suggestionChipColors(containerColor = DarkNavyCard)
                         )
                         SuggestionChip(
@@ -1206,7 +1264,7 @@ fun AutoEntriesSmsSensorDetailView(
                                 simSmsBody = "Umepokea TSh 80,000 kutoka kwa Sarah Mushi tarehe 30/09/2026. Kumbukumbu: 9A8D76. Salio jipya ni TSh 210,000."
                                 simResult = viewModel.testParseSms(simSender, simSmsBody)
                             },
-                            label = { Text("Tigo Pesa Income", fontSize = 11.sp, color = PureWhite) },
+                            label = { Text(stringResource(R.string.sms_preset_tigo_inc), fontSize = 11.sp, color = PureWhite) },
                             colors = SuggestionChipDefaults.suggestionChipColors(containerColor = DarkNavyCard)
                         )
                         SuggestionChip(
@@ -1215,7 +1273,7 @@ fun AutoEntriesSmsSensorDetailView(
                                 simSmsBody = "CRDB Alert: Your A/C *4829 has been debited by TZS 150,000 on 30-Sep at SHOPPERS SUPERMARKET. Bal: TZS 450,000."
                                 simResult = viewModel.testParseSms(simSender, simSmsBody)
                             },
-                            label = { Text("CRDB Debit", fontSize = 11.sp, color = PureWhite) },
+                            label = { Text(stringResource(R.string.sms_preset_crdb_deb), fontSize = 11.sp, color = PureWhite) },
                             colors = SuggestionChipDefaults.suggestionChipColors(containerColor = DarkNavyCard)
                         )
                         SuggestionChip(
@@ -1224,7 +1282,7 @@ fun AutoEntriesSmsSensorDetailView(
                                 simSmsBody = "Direct Deposit: Acct credited with USD 2,500.00 from GLOBAL TECH CORP - SALARY."
                                 simResult = viewModel.testParseSms(simSender, simSmsBody)
                             },
-                            label = { Text("Salary Deposit", fontSize = 11.sp, color = PureWhite) },
+                            label = { Text(stringResource(R.string.sms_preset_salary), fontSize = 11.sp, color = PureWhite) },
                             colors = SuggestionChipDefaults.suggestionChipColors(containerColor = DarkNavyCard)
                         )
                     }
@@ -1232,7 +1290,7 @@ fun AutoEntriesSmsSensorDetailView(
                     OutlinedTextField(
                         value = simSender,
                         onValueChange = { simSender = it },
-                        label = { Text("Sender ID / Address", color = SlateGrey300) },
+                        label = { Text(stringResource(R.string.sms_sender_id_label), color = SlateGrey300) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = PureWhite,
@@ -1248,7 +1306,7 @@ fun AutoEntriesSmsSensorDetailView(
                     OutlinedTextField(
                         value = simSmsBody,
                         onValueChange = { simSmsBody = it },
-                        label = { Text("SMS Content", color = SlateGrey300) },
+                        label = { Text(stringResource(R.string.sms_content_label), color = SlateGrey300) },
                         maxLines = 4,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = PureWhite,
@@ -1278,7 +1336,7 @@ fun AutoEntriesSmsSensorDetailView(
                     ) {
                         Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Run Sensor Analysis", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.sms_run_analysis), fontWeight = FontWeight.Bold)
                     }
 
                     // Detection Results Panel
@@ -1309,10 +1367,13 @@ fun AutoEntriesSmsSensorDetailView(
                                         )
                                         Text(
                                             text = when {
-                                                isIgnored -> "IGNORED"
-                                                res.action == com.example.domain.SmsParseAction.MERGE -> "MERGE #${res.mergeWithId}"
-                                                res.needsCheck -> "MATCHED — NEEDS CHECK"
-                                                else -> "MATCHED — VERIFIED"
+                                                isIgnored -> stringResource(R.string.sms_status_ignored)
+                                                res.action == com.example.domain.SmsParseAction.MERGE -> stringResource(
+                                                    R.string.sms_status_merge,
+                                                    res.mergeWithId ?: 0L
+                                                )
+                                                res.needsCheck -> stringResource(R.string.sms_status_needs_check)
+                                                else -> stringResource(R.string.sms_status_verified)
                                             },
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp,
@@ -1330,7 +1391,11 @@ fun AutoEntriesSmsSensorDetailView(
                                             }
                                         ) {
                                             Text(
-                                                text = res.type,
+                                                text = when (res.type.uppercase(Locale.ROOT)) {
+                                                    "INCOME" -> stringResource(R.string.type_income)
+                                                    "TRANSFER" -> stringResource(R.string.type_transfer)
+                                                    else -> stringResource(R.string.type_expense)
+                                                },
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 11.sp,
                                                 color = PureWhite,
@@ -1346,7 +1411,7 @@ fun AutoEntriesSmsSensorDetailView(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Column {
-                                            Text("Detected Amount", fontSize = 11.sp, color = SlateGrey300)
+                                            Text(stringResource(R.string.sms_detected_amount), fontSize = 11.sp, color = SlateGrey300)
                                             Text(
                                                 text = CurrencyService.formatDisplayAmount(res.amount, res.currency),
                                                 fontSize = 16.sp,
@@ -1355,7 +1420,10 @@ fun AutoEntriesSmsSensorDetailView(
                                             )
                                             if (res.fee > 0.0) {
                                                 Text(
-                                                    text = "Fee: ${CurrencyService.formatDisplayAmount(res.fee, res.currency)}",
+                                                    text = stringResource(
+                                                        R.string.label_fee_amount,
+                                                        CurrencyService.formatDisplayAmount(res.fee, res.currency)
+                                                    ),
                                                     fontSize = 11.sp,
                                                     color = SlateGrey200
                                                 )
@@ -1364,15 +1432,15 @@ fun AutoEntriesSmsSensorDetailView(
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text(
                                                 text = when (res.type) {
-                                                    "INCOME" -> "Sender (Source)"
-                                                    "TRANSFER" -> "Transfer Party"
-                                                    else -> "Receiver (Payee)"
+                                                    "INCOME" -> stringResource(R.string.sms_sender_source)
+                                                    "TRANSFER" -> stringResource(R.string.sms_transfer_party)
+                                                    else -> stringResource(R.string.sms_receiver_payee)
                                                 },
                                                 fontSize = 11.sp,
                                                 color = SlateGrey300
                                             )
                                             Text(
-                                                text = res.counterpartyName.ifBlank { "Unknown" },
+                                                text = res.counterpartyName.ifBlank { stringResource(R.string.sms_unknown) },
                                                 fontSize = 14.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = PureWhite
@@ -1387,37 +1455,74 @@ fun AutoEntriesSmsSensorDetailView(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text("Category: ${res.category}", fontSize = 12.sp, color = SlateGrey200)
+                                        Text(
+                                            text = stringResource(R.string.acc_detail_category_val, res.category),
+                                            fontSize = 12.sp,
+                                            color = SlateGrey200
+                                        )
                                         if (res.referenceCode.isNotBlank()) {
-                                            Text("Ref: ${res.referenceCode}", fontSize = 12.sp, color = SlateGrey300)
+                                            Text(
+                                                text = stringResource(R.string.label_ref_code, res.referenceCode),
+                                                fontSize = 12.sp,
+                                                color = SlateGrey300
+                                            )
                                         }
                                     }
 
                                     if (res.note.isNotBlank()) {
-                                        Text("Note: ${res.note}", fontSize = 11.sp, color = SlateGrey200)
+                                        Text(
+                                            text = stringResource(R.string.sms_note_val, res.note),
+                                            fontSize = 11.sp,
+                                            color = SlateGrey200
+                                        )
                                     }
                                     if (res.balanceAfter != null) {
+                                        val balText = stringResource(
+                                            R.string.sms_balance_after_val,
+                                            CurrencyService.formatDisplayAmount(res.balanceAfter, res.currency)
+                                        )
+                                        val gapText = res.balanceGap?.takeIf { kotlin.math.abs(it) > 0.01 }?.let {
+                                            "  " + stringResource(
+                                                R.string.sms_gap_short,
+                                                CurrencyService.formatDisplayAmount(it, res.currency)
+                                            )
+                                        } ?: ""
                                         Text(
-                                            text = "Balance after: ${CurrencyService.formatDisplayAmount(res.balanceAfter, res.currency)}" +
-                                                (res.balanceGap?.takeIf { kotlin.math.abs(it) > 0.01 }?.let { "  (Gap: ${CurrencyService.formatDisplayAmount(it, res.currency)})" } ?: ""),
+                                            text = balText + gapText,
                                             fontSize = 11.sp,
                                             color = if (res.balanceGap != null && kotlin.math.abs(res.balanceGap) > 0.01) WarningAmberLightText else SlateGrey200
                                         )
                                     }
                                     if (res.possibleDuplicateOf != null) {
-                                        Text("Possible duplicate of #${res.possibleDuplicateOf}", fontSize = 11.sp, color = WarningAmberLightText)
+                                        Text(
+                                            text = stringResource(R.string.sms_possible_dup_short, res.possibleDuplicateOf),
+                                            fontSize = 11.sp,
+                                            color = WarningAmberLightText
+                                        )
                                     }
                                     if (res.checkNote.isNotBlank()) {
-                                        Text("Check: ${res.checkNote}", fontSize = 11.sp, color = WarningAmberLightText)
+                                        Text(
+                                            text = stringResource(R.string.sms_check_val, res.checkNote),
+                                            fontSize = 11.sp,
+                                            color = WarningAmberLightText
+                                        )
                                     }
-                                    Text("Confidence: ${(res.confidence * 100).toInt()}%", fontSize = 10.5.sp, color = SlateGrey300)
+                                    Text(
+                                        text = stringResource(R.string.sms_confidence_val, (res.confidence * 100).toInt()),
+                                        fontSize = 10.5.sp,
+                                        color = SlateGrey300
+                                    )
 
                                     Spacer(modifier = Modifier.height(4.dp))
 
                                     Button(
                                         onClick = {
                                             viewModel.ingestAutoDetectedTransaction(res, simSmsBody)
-                                            Toast.makeText(context, "Saved with auto-detection badge!", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(
+                                                context,
+                                                LanguageService.getLocalizedString(context, R.string.sms_saved_auto_toast),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
                                         },
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = MintAccent,
@@ -1429,13 +1534,19 @@ fun AutoEntriesSmsSensorDetailView(
                                             .testTag("sms_sensor_ingest_test_button")
                                     ) {
                                         Text(
-                                            text = if (res.action == com.example.domain.SmsParseAction.MERGE) "Apply Merge to Ledger" else "Save & Ingest with AUTO Badge",
+                                            text = stringResource(
+                                                if (res.action == com.example.domain.SmsParseAction.MERGE) {
+                                                    R.string.sms_apply_merge_btn
+                                                } else {
+                                                    R.string.sms_save_ingest_btn
+                                                }
+                                            ),
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
                                 } else {
                                     Text(
-                                        text = "Reason: ${res.reason}",
+                                        text = stringResource(R.string.sms_reason_val, res.reason),
                                         fontSize = 12.sp,
                                         color = PureWhite
                                     )
@@ -1455,14 +1566,14 @@ fun AutoEntriesSmsSensorDetailView(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "RECENT AUTO-DETECTED ENTRIES",
+                    text = stringResource(R.string.sms_recent_header),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = colorScheme.onSurfaceVariant,
                     letterSpacing = 0.5.sp
                 )
                 Text(
-                    text = "${autoTransactions.size} found",
+                    text = stringResource(R.string.sms_found_count, autoTransactions.size),
                     fontSize = 11.sp,
                     color = colorScheme.primary,
                     fontWeight = FontWeight.Bold
@@ -1484,9 +1595,9 @@ fun AutoEntriesSmsSensorDetailView(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(Icons.Default.Inbox, contentDescription = null, tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
-                        Text("No auto-detected entries yet", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = colorScheme.onSurface)
+                        Text(stringResource(R.string.sms_no_auto_entries), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = colorScheme.onSurface)
                         Text(
-                            text = "When financial SMS messages arrive, they will automatically appear here with the ⚡ AUTO sign for you to review and correct.",
+                            text = stringResource(R.string.sms_no_auto_entries_sub),
                             fontSize = 12.sp,
                             color = colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -1526,7 +1637,9 @@ fun AutoEntriesSmsSensorDetailView(
                                 ) {
                                     Icon(
                                         imageVector = if (tx.needsCheck) Icons.Default.Flag else Icons.Default.Bolt,
-                                        contentDescription = if (tx.needsCheck) "Needs check" else "Auto verified",
+                                        contentDescription = stringResource(
+                                            if (tx.needsCheck) R.string.label_needs_check else R.string.label_auto_verified
+                                        ),
                                         tint = if (tx.needsCheck) financeColors.expense else financeColors.positive,
                                         modifier = Modifier
                                             .padding(horizontal = 4.dp, vertical = 2.dp)
@@ -1546,7 +1659,7 @@ fun AutoEntriesSmsSensorDetailView(
                                 )
                                 Text("•", fontSize = 11.5.sp, color = colorScheme.onSurfaceVariant)
                                 Text(
-                                    text = autoDateFormatter.format(Date(tx.dateMillis)),
+                                    text = LanguageService.formatLocalizedDate(tx.dateMillis, "MMM dd, HH:mm", currentLanguage),
                                     fontSize = 11.5.sp,
                                     color = colorScheme.onSurfaceVariant,
                                     maxLines = 1
@@ -1587,7 +1700,7 @@ fun AutoEntriesSmsSensorDetailView(
                                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Icon(Icons.Default.Edit, contentDescription = null, tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
-                                    Text("Correct", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurface)
+                                    Text(stringResource(R.string.sms_correct_btn), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurface)
                                 }
                             }
                         }
@@ -1600,18 +1713,19 @@ fun AutoEntriesSmsSensorDetailView(
     // CONFIRMATION DIALOG: REMOVE SMS KEYWORD
     keywordPendingRemoval?.let { (kind, kw) ->
         val isIncome = kind == "INCOME"
+        val kindLabel = stringResource(if (isIncome) R.string.type_income else R.string.type_expense)
         AlertDialog(
             onDismissRequest = { keywordPendingRemoval = null },
             title = {
                 Text(
-                    text = "Remove ${if (isIncome) "Income" else "Expense"} Keyword?",
+                    text = stringResource(R.string.sms_remove_kw_title, kindLabel),
                     fontWeight = FontWeight.Bold,
                     color = colorScheme.onSurface
                 )
             },
             text = {
                 Text(
-                    text = "Remove '$kw' from ${if (isIncome) "income" else "expense"} SMS detection? You can re-add it or tap 'Reset Keywords to Defaults' anytime.",
+                    text = stringResource(R.string.sms_remove_kw_body, kw, kindLabel),
                     color = colorScheme.onSurfaceVariant
                 )
             },
@@ -1626,7 +1740,7 @@ fun AutoEntriesSmsSensorDetailView(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Remove", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.next_exp_remove), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1634,7 +1748,7 @@ fun AutoEntriesSmsSensorDetailView(
                     onClick = { keywordPendingRemoval = null },
                     colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )

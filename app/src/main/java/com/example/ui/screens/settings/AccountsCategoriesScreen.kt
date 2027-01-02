@@ -38,16 +38,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.example.R
 import com.example.data.local.AccountEntity
 import com.example.domain.CurrencyService
+import com.example.domain.LanguageService
+import com.example.domain.catalog.AccountSortMode
 import com.example.domain.catalog.AccountsCategoriesManager
 import com.example.domain.catalog.AffectedLinkPolicy
 import com.example.domain.catalog.CatalogCategoryItem
@@ -68,6 +74,7 @@ fun AccountsCategoriesScreen(
     initialTab: Int = 0, // 0 = Accounts, 1 = Expense Categories, 2 = Income Categories
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
     val financeColors = LocalFinanceColors.current
     val haptic = LocalHapticFeedback.current
@@ -131,7 +138,7 @@ fun AccountsCategoriesScreen(
 
     val queryLower = searchQuery.trim().lowercase(Locale.ROOT)
     val isDragEnabled = queryLower.isBlank() && !isMultiSelectMode &&
-        (selectedTab != 0 || accountSortMode == com.example.domain.catalog.AccountSortMode.MY_ORDER)
+        (selectedTab != 0 || accountSortMode == AccountSortMode.MY_ORDER)
 
     val displayedAccounts = remember(accounts, queryLower) {
         if (queryLower.isBlank()) accounts
@@ -187,7 +194,7 @@ fun AccountsCategoriesScreen(
                 modifier = Modifier.testTag("catalog_tab_accounts"),
                 text = {
                     Text(
-                        "Accounts",
+                        stringResource(R.string.label_accounts),
                         fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -201,7 +208,7 @@ fun AccountsCategoriesScreen(
                 modifier = Modifier.testTag("catalog_tab_expense"),
                 text = {
                     Text(
-                        "Expense",
+                        stringResource(R.string.type_expense),
                         fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -215,7 +222,7 @@ fun AccountsCategoriesScreen(
                 modifier = Modifier.testTag("catalog_tab_income"),
                 text = {
                     Text(
-                        "Income",
+                        stringResource(R.string.type_income),
                         fontWeight = if (selectedTab == 2) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -247,9 +254,9 @@ fun AccountsCategoriesScreen(
                     placeholder = {
                         Text(
                             when (selectedTab) {
-                                0 -> "Search accounts..."
-                                1 -> "Search expense categories..."
-                                else -> "Search income categories..."
+                                0 -> stringResource(R.string.ac_search_accounts)
+                                1 -> stringResource(R.string.ac_search_expense_cats)
+                                else -> stringResource(R.string.ac_search_income_cats)
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -262,7 +269,7 @@ fun AccountsCategoriesScreen(
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.action_clear_search), modifier = Modifier.size(18.dp))
                             }
                         }
                     },
@@ -282,7 +289,7 @@ fun AccountsCategoriesScreen(
                 ) {
                     Icon(
                         imageVector = if (isMultiSelectMode) Icons.Default.Close else Icons.Default.Checklist,
-                        contentDescription = if (isMultiSelectMode) "Exit multi-select" else "Select multiple"
+                        contentDescription = stringResource(if (isMultiSelectMode) R.string.ac_exit_multiselect else R.string.action_select)
                     )
                 }
 
@@ -294,7 +301,7 @@ fun AccountsCategoriesScreen(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(stringResource(R.string.action_add), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
             }
 
@@ -314,7 +321,7 @@ fun AccountsCategoriesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "$count selected",
+                            text = stringResource(R.string.ac_selected_count, count),
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp,
                             color = colorScheme.onPrimaryContainer
@@ -333,7 +340,7 @@ fun AccountsCategoriesScreen(
                                     isMultiSelectMode = false
                                 }
                             ) {
-                                Text("Hide", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.action_hide), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                             TextButton(
                                 enabled = count > 0,
@@ -348,7 +355,7 @@ fun AccountsCategoriesScreen(
                                     isMultiSelectMode = false
                                 }
                             ) {
-                                Text("Unhide", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.action_unhide), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                             TextButton(
                                 enabled = count > 0,
@@ -368,7 +375,7 @@ fun AccountsCategoriesScreen(
                                     isMultiSelectMode = false
                                 }
                             ) {
-                                Text("Delete", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.action_delete), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -379,7 +386,7 @@ fun AccountsCategoriesScreen(
             if (selectedTab == 0 && !isMultiSelectMode) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Sort accounts by",
+                        text = stringResource(R.string.ac_sort_accounts_by),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colorScheme.onSurfaceVariant
@@ -391,14 +398,21 @@ fun AccountsCategoriesScreen(
                             .testTag("account_sort_mode_row"),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        com.example.domain.catalog.AccountSortMode.entries.forEach { mode ->
+                        AccountSortMode.entries.forEach { mode ->
                             val isSelected = accountSortMode == mode
+                            val sortChipLabel = when (mode) {
+                                AccountSortMode.MY_ORDER -> stringResource(R.string.ac_sort_my_order)
+                                AccountSortMode.NAME_AZ -> stringResource(R.string.ac_sort_name_az)
+                                AccountSortMode.MOST_USED -> stringResource(R.string.entry_most_used)
+                                AccountSortMode.LAST_USED -> stringResource(R.string.ac_sort_last_used)
+                                AccountSortMode.HIGHEST_BALANCE -> stringResource(R.string.ac_sort_highest_balance)
+                            }
                             FilterChip(
                                 selected = isSelected,
                                 onClick = { viewModel.setAccountSortMode(mode) },
                                 label = {
                                     Text(
-                                        text = mode.label,
+                                        text = sortChipLabel,
                                         fontSize = 11.5.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -408,9 +422,9 @@ fun AccountsCategoriesScreen(
                             )
                         }
                     }
-                    if (accountSortMode != com.example.domain.catalog.AccountSortMode.MY_ORDER) {
+                    if (accountSortMode != AccountSortMode.MY_ORDER) {
                         Text(
-                            text = "Applied to every account list (including Quick Entry unless it has its own order). Your saved manual order is preserved.",
+                            text = stringResource(R.string.ac_sort_accounts_desc),
                             fontSize = 10.5.sp,
                             color = colorScheme.onSurfaceVariant
                         )
@@ -445,10 +459,10 @@ fun AccountsCategoriesScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "$unusedCount unused item(s) with 0 entries",
+                                text = stringResource(R.string.ac_unused_banner, unusedCount),
                                 fontSize = 12.sp,
                                 color = colorScheme.onSecondaryContainer,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -467,7 +481,7 @@ fun AccountsCategoriesScreen(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                             modifier = Modifier.testTag("catalog_hide_unused_button")
                         ) {
-                            Text("Hide Unused", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.ac_hide_unused), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -475,7 +489,7 @@ fun AccountsCategoriesScreen(
 
             if (isDragEnabled) {
                 Text(
-                    text = "Tip: Long-press any row or drag its handle (≡) to reorder. Order syncs across pickers, reports & backups.",
+                    text = stringResource(R.string.ac_reorder_tip),
                     fontSize = 11.sp,
                     color = colorScheme.onSurfaceVariant,
                     maxLines = 2
@@ -505,7 +519,7 @@ fun AccountsCategoriesScreen(
                 onEdit = { acc -> accountToEdit = acc },
                 onToggleHidden = { acc ->
                     if (AccountsCategoriesManager.isProtectedOthersAccount(acc) && !acc.isHidden) {
-                        viewModel.showMessage("The 'Others' account cannot be hidden.")
+                        viewModel.showMessage(LanguageService.getLocalizedString(context, R.string.ac_others_cannot_hide))
                     } else {
                         viewModel.toggleAccountHidden(acc)
                     }
@@ -590,7 +604,7 @@ fun AccountsCategoriesScreen(
             )
         } else {
             CatalogCategoryEditorDialog(
-                title = if (selectedTab == 1) "Add Expense Category" else "Add Income Category",
+                title = stringResource(if (selectedTab == 1) R.string.ac_add_expense_cat else R.string.ac_add_income_cat),
                 initialName = "",
                 initialIconKey = if (selectedTab == 1) "other" else "salary",
                 initialColorHex = if (selectedTab == 1) "#EA580C" else "#059669",
@@ -625,14 +639,14 @@ fun AccountsCategoriesScreen(
     // 3. Edit Category
     categoryToEdit?.let { cat ->
         CatalogCategoryEditorDialog(
-            title = "Edit Category",
+            title = stringResource(R.string.ac_edit_cat),
             initialName = cat.name,
             initialIconKey = cat.iconKey,
             initialColorHex = cat.colorHex,
             isNameLocked = cat.isProtectedOthers || cat.isProtectedFees,
             lockedNameReason = when {
-                cat.isProtectedOthers -> "'Others' cannot be renamed (system fallback)."
-                cat.isProtectedFees -> "'Transaction Fees' cannot be renamed while fee tracking uses it."
+                cat.isProtectedOthers -> stringResource(R.string.ac_others_cannot_rename)
+                cat.isProtectedFees -> stringResource(R.string.ac_fees_cannot_rename)
                 else -> null
             },
             existingNames = activeCategories.filterNot { it.name.equals(cat.name, ignoreCase = true) }.map { it.name },
@@ -649,7 +663,7 @@ fun AccountsCategoriesScreen(
     // 4. Add Sub-category
     addSubParentCategory?.let { parent ->
         CatalogCategoryEditorDialog(
-            title = "Add Sub-category to ${parent.name}",
+            title = stringResource(R.string.ac_add_sub_to, parent.name),
             initialName = "",
             initialIconKey = parent.iconKey,
             initialColorHex = parent.colorHex,
@@ -672,7 +686,7 @@ fun AccountsCategoriesScreen(
             ?.subcategories?.filterNot { it.name.equals(sub.name, ignoreCase = true) }?.map { it.name }
             .orEmpty()
         CatalogCategoryEditorDialog(
-            title = "Edit Sub-category",
+            title = stringResource(R.string.ac_edit_sub),
             initialName = sub.name,
             initialIconKey = sub.iconKey,
             initialColorHex = sub.colorHex,
@@ -865,7 +879,7 @@ private fun AccountsDraggableList(
     ) {
         if (workingList.isEmpty()) {
             item {
-                EmptyCatalogState("No matching accounts")
+                EmptyCatalogState(stringResource(R.string.ac_no_matching_accounts))
             }
         } else {
             itemsIndexed(workingList, key = { _, item -> item.id }) { index, acc ->
@@ -958,7 +972,7 @@ private fun AccountsDraggableList(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.DragHandle,
-                                    contentDescription = "Drag to reorder ${acc.name}",
+                                    contentDescription = stringResource(R.string.ac_drag_reorder_cd, acc.name),
                                     tint = colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -1000,10 +1014,10 @@ private fun AccountsDraggableList(
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (acc.isHidden) {
-                                    CompactPill("Hidden", colorScheme.surfaceVariant, colorScheme.onSurfaceVariant)
+                                    CompactPill(stringResource(R.string.label_hidden), colorScheme.surfaceVariant, colorScheme.onSurfaceVariant)
                                 }
                                 if (isProtectedOthers) {
-                                    CompactPill("Protected", colorScheme.secondaryContainer, colorScheme.onSecondaryContainer)
+                                    CompactPill(stringResource(R.string.label_protected), colorScheme.secondaryContainer, colorScheme.onSecondaryContainer)
                                 }
                             }
                             Row(
@@ -1011,14 +1025,14 @@ private fun AccountsDraggableList(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "$count ${if (count == 1) "entry" else "entries"} · ${acc.group}",
+                                    text = "${pluralStringResource(R.plurals.count_entries, count, count)} · ${acc.group}",
                                     fontSize = 11.5.sp,
                                     color = colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 if (count == 0 && !acc.isHidden && !isProtectedOthers) {
-                                    CompactPill("Unused", Color(0xFFFEF3C7), Color(0xFF92400E))
+                                    CompactPill(stringResource(R.string.label_unused), Color(0xFFFEF3C7), Color(0xFF92400E))
                                 }
                             }
                         }
@@ -1049,14 +1063,14 @@ private fun AccountsDraggableList(
                                 onClick = { menuExpanded = true },
                                 modifier = Modifier.testTag("catalog_account_menu_${acc.id}")
                             ) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "Options for ${acc.name}")
+                                Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.ac_options_for_cd, acc.name))
                             }
                             DropdownMenu(
                                 expanded = menuExpanded,
                                 onDismissRequest = { menuExpanded = false }
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Edit") },
+                                    text = { Text(stringResource(R.string.action_edit)) },
                                     leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                                     onClick = {
                                         menuExpanded = false
@@ -1065,7 +1079,7 @@ private fun AccountsDraggableList(
                                 )
                                 if (!isProtectedOthers) {
                                     DropdownMenuItem(
-                                        text = { Text(if (acc.isHidden) "Unhide" else "Hide") },
+                                        text = { Text(stringResource(if (acc.isHidden) R.string.action_unhide else R.string.action_hide)) },
                                         leadingIcon = {
                                             Icon(
                                                 if (acc.isHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
@@ -1080,7 +1094,7 @@ private fun AccountsDraggableList(
                                 }
                                 if (!isProtectedOthers && workingList.size > 1) {
                                     DropdownMenuItem(
-                                        text = { Text("Merge into...") },
+                                        text = { Text(stringResource(R.string.ac_merge_into)) },
                                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.MergeType, contentDescription = null) },
                                         onClick = {
                                             menuExpanded = false
@@ -1089,7 +1103,7 @@ private fun AccountsDraggableList(
                                     )
                                 }
                                 DropdownMenuItem(
-                                    text = { Text("Move up") },
+                                    text = { Text(stringResource(R.string.action_move_up)) },
                                     enabled = index > 0,
                                     leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
                                     onClick = {
@@ -1098,7 +1112,7 @@ private fun AccountsDraggableList(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Move down") },
+                                    text = { Text(stringResource(R.string.action_move_down)) },
                                     enabled = index < workingList.lastIndex,
                                     leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
                                     onClick = {
@@ -1109,7 +1123,7 @@ private fun AccountsDraggableList(
                                 if (!isProtectedOthers) {
                                     HorizontalDivider()
                                     DropdownMenuItem(
-                                        text = { Text("Delete", color = CrimsonExpense) },
+                                        text = { Text(stringResource(R.string.action_delete), color = CrimsonExpense) },
                                         leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = CrimsonExpense) },
                                         onClick = {
                                             menuExpanded = false
@@ -1217,7 +1231,7 @@ private fun CategoriesDraggableList(
     ) {
         if (workingList.isEmpty()) {
             item {
-                EmptyCatalogState("No matching categories")
+                EmptyCatalogState(stringResource(R.string.ac_no_matching_categories))
             }
         } else {
             itemsIndexed(workingList, key = { _, item -> "${item.type}_${item.name}" }) { index, cat ->
@@ -1312,7 +1326,7 @@ private fun CategoriesDraggableList(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.DragHandle,
-                                        contentDescription = "Drag to reorder ${cat.name}",
+                                        contentDescription = stringResource(R.string.ac_drag_reorder_cd, cat.name),
                                         tint = colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -1352,10 +1366,10 @@ private fun CategoriesDraggableList(
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
                                     if (cat.isHidden) {
-                                        CompactPill("Hidden", colorScheme.surfaceVariant, colorScheme.onSurfaceVariant)
+                                        CompactPill(stringResource(R.string.label_hidden), colorScheme.surfaceVariant, colorScheme.onSurfaceVariant)
                                     }
                                     if (cat.isProtectedOthers || cat.isProtectedFees) {
-                                        CompactPill("Protected", colorScheme.secondaryContainer, colorScheme.onSecondaryContainer)
+                                        CompactPill(stringResource(R.string.label_protected), colorScheme.secondaryContainer, colorScheme.onSecondaryContainer)
                                     }
                                 }
                                 Row(
@@ -1363,14 +1377,14 @@ private fun CategoriesDraggableList(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = "${cat.entryCount} ${if (cat.entryCount == 1) "entry" else "entries"} · ${cat.subcategories.size} sub",
+                                        text = "${pluralStringResource(R.plurals.count_entries, cat.entryCount, cat.entryCount)} · ${pluralStringResource(R.plurals.count_subcategories, cat.subcategories.size, cat.subcategories.size)}",
                                         fontSize = 11.5.sp,
                                         color = colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     if (cat.entryCount == 0 && !cat.isHidden && !cat.isProtectedOthers && !cat.isProtectedFees) {
-                                        CompactPill("Unused", Color(0xFFFEF3C7), Color(0xFF92400E))
+                                        CompactPill(stringResource(R.string.label_unused), Color(0xFFFEF3C7), Color(0xFF92400E))
                                     }
                                 }
                             }
@@ -1381,7 +1395,7 @@ private fun CategoriesDraggableList(
                             ) {
                                 Icon(
                                     imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    contentDescription = if (isExpanded) "Collapse sub-categories" else "Expand sub-categories",
+                                    contentDescription = stringResource(if (isExpanded) R.string.ac_collapse_subs else R.string.ac_expand_subs),
                                     tint = colorScheme.onSurfaceVariant
                                 )
                             }
@@ -1391,14 +1405,14 @@ private fun CategoriesDraggableList(
                                     onClick = { menuExpanded = true },
                                     modifier = Modifier.testTag("catalog_category_menu_${cat.name}")
                                 ) {
-                                    Icon(Icons.Default.MoreVert, contentDescription = "Options for ${cat.name}")
+                                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.ac_options_for_cd, cat.name))
                                 }
                                 DropdownMenu(
                                     expanded = menuExpanded,
                                     onDismissRequest = { menuExpanded = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("Edit") },
+                                        text = { Text(stringResource(R.string.action_edit)) },
                                         leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                                         onClick = {
                                             menuExpanded = false
@@ -1406,7 +1420,7 @@ private fun CategoriesDraggableList(
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Add sub-category") },
+                                        text = { Text(stringResource(R.string.ac_add_sub)) },
                                         leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
                                         onClick = {
                                             menuExpanded = false
@@ -1415,7 +1429,7 @@ private fun CategoriesDraggableList(
                                     )
                                     if (!cat.isProtectedOthers) {
                                         DropdownMenuItem(
-                                            text = { Text(if (cat.isHidden) "Unhide" else "Hide") },
+                                            text = { Text(stringResource(if (cat.isHidden) R.string.action_unhide else R.string.action_hide)) },
                                             leadingIcon = {
                                                 Icon(
                                                     if (cat.isHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
@@ -1430,7 +1444,7 @@ private fun CategoriesDraggableList(
                                     }
                                     if (!cat.isProtectedOthers && !cat.isProtectedFees && workingList.size > 1) {
                                         DropdownMenuItem(
-                                            text = { Text("Merge into...") },
+                                            text = { Text(stringResource(R.string.ac_merge_into)) },
                                             leadingIcon = { Icon(Icons.AutoMirrored.Filled.MergeType, contentDescription = null) },
                                             onClick = {
                                                 menuExpanded = false
@@ -1439,7 +1453,7 @@ private fun CategoriesDraggableList(
                                         )
                                     }
                                     DropdownMenuItem(
-                                        text = { Text("Move up") },
+                                        text = { Text(stringResource(R.string.action_move_up)) },
                                         enabled = index > 0,
                                         leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
                                         onClick = {
@@ -1448,7 +1462,7 @@ private fun CategoriesDraggableList(
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Move down") },
+                                        text = { Text(stringResource(R.string.action_move_down)) },
                                         enabled = index < workingList.lastIndex,
                                         leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
                                         onClick = {
@@ -1459,7 +1473,7 @@ private fun CategoriesDraggableList(
                                     if (!cat.isProtectedOthers && !cat.isProtectedFees) {
                                         HorizontalDivider()
                                         DropdownMenuItem(
-                                            text = { Text("Delete", color = CrimsonExpense) },
+                                            text = { Text(stringResource(R.string.action_delete), color = CrimsonExpense) },
                                             leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = CrimsonExpense) },
                                             onClick = {
                                                 menuExpanded = false
@@ -1483,7 +1497,7 @@ private fun CategoriesDraggableList(
                                 HorizontalDivider(color = financeColors.cardBorder.copy(alpha = 0.6f))
                                 if (cat.subcategories.isEmpty()) {
                                     Text(
-                                        text = "No sub-categories yet.",
+                                        text = stringResource(R.string.ac_no_subcategories_yet),
                                         fontSize = 12.sp,
                                         color = colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(vertical = 4.dp)
@@ -1509,7 +1523,7 @@ private fun CategoriesDraggableList(
                                 ) {
                                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Add sub-category", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(stringResource(R.string.ac_add_sub), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -1580,35 +1594,35 @@ private fun SubcategoryRow(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (sub.isHidden) {
-                        CompactPill("Hidden", colorScheme.surfaceVariant, colorScheme.onSurfaceVariant)
+                        CompactPill(stringResource(R.string.label_hidden), colorScheme.surfaceVariant, colorScheme.onSurfaceVariant)
                     }
                 }
                 Text(
-                    text = "${sub.entryCount} ${if (sub.entryCount == 1) "entry" else "entries"}",
+                    text = pluralStringResource(R.plurals.count_entries, sub.entryCount, sub.entryCount),
                     fontSize = 11.sp,
                     color = colorScheme.onSurfaceVariant
                 )
             }
 
             IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move up", modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.KeyboardArrowUp, contentDescription = stringResource(R.string.action_move_up), modifier = Modifier.size(18.dp))
             }
             IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move down", modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = stringResource(R.string.action_move_down), modifier = Modifier.size(18.dp))
             }
 
             Box {
                 IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "Sub-category options", modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.ac_sub_options_cd), modifier = Modifier.size(18.dp))
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                     DropdownMenuItem(
-                        text = { Text("Edit") },
+                        text = { Text(stringResource(R.string.action_edit)) },
                         leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                         onClick = { menuExpanded = false; onEdit() }
                     )
                     DropdownMenuItem(
-                        text = { Text(if (sub.isHidden) "Unhide" else "Hide") },
+                        text = { Text(stringResource(if (sub.isHidden) R.string.action_unhide else R.string.action_hide)) },
                         leadingIcon = {
                             Icon(
                                 if (sub.isHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
@@ -1618,25 +1632,25 @@ private fun SubcategoryRow(
                         onClick = { menuExpanded = false; onToggleHidden() }
                     )
                     DropdownMenuItem(
-                        text = { Text("Move to another category...") },
+                        text = { Text(stringResource(R.string.ac_move_another_cat)) },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = null) },
                         onClick = { menuExpanded = false; onMoveToCategory() }
                     )
                     DropdownMenuItem(
-                        text = { Text("Move up") },
+                        text = { Text(stringResource(R.string.action_move_up)) },
                         enabled = canMoveUp,
                         leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
                         onClick = { menuExpanded = false; onMoveUp() }
                     )
                     DropdownMenuItem(
-                        text = { Text("Move down") },
+                        text = { Text(stringResource(R.string.action_move_down)) },
                         enabled = canMoveDown,
                         leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
                         onClick = { menuExpanded = false; onMoveDown() }
                     )
                     HorizontalDivider()
                     DropdownMenuItem(
-                        text = { Text("Delete", color = CrimsonExpense) },
+                        text = { Text(stringResource(R.string.action_delete), color = CrimsonExpense) },
                         leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = CrimsonExpense) },
                         onClick = { menuExpanded = false; onDelete() }
                     )
@@ -1697,7 +1711,7 @@ private fun IconAndColorPickerSection(
     val colorScheme = MaterialTheme.colorScheme
     val activeColor = CatalogPalette.parseColor(selectedColorHex)
 
-    Text("Colour", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
+    Text(stringResource(R.string.ac_colour), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1721,14 +1735,14 @@ private fun IconAndColorPickerSection(
                 contentAlignment = Alignment.Center
             ) {
                 if (isSelected) {
-                    Icon(Icons.Default.Check, contentDescription = "Selected colour", tint = PureWhite, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Check, contentDescription = stringResource(R.string.ac_selected_colour), tint = PureWhite, modifier = Modifier.size(16.dp))
                 }
             }
         }
     }
 
     Spacer(modifier = Modifier.height(6.dp))
-    Text("Icon", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
+    Text(stringResource(R.string.ac_icon), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1783,14 +1797,16 @@ private fun CatalogAccountEditorDialog(
     }
     var colorHex by remember { mutableStateOf(existingAccount?.colorHex ?: "#1E3A8A") }
 
-    val validationError = remember(name, existingAccounts, existingAccount) {
+    val errAccEmpty = stringResource(R.string.ac_err_acc_empty)
+    val errAccDuplicate = stringResource(R.string.ac_err_acc_duplicate)
+    val validationError = remember(name, existingAccounts, existingAccount, errAccEmpty, errAccDuplicate) {
         val cleaned = AccountsCategoriesManager.cleanName(name)
         when {
-            cleaned.isBlank() -> "Account name cannot be empty."
+            cleaned.isBlank() -> errAccEmpty
             existingAccounts.any {
                 it.id != existingAccount?.id &&
                     AccountsCategoriesManager.normalize(it.name) == AccountsCategoriesManager.normalize(cleaned)
-            } -> "An account with this name already exists."
+            } -> errAccDuplicate
             else -> null
         }
     }
@@ -1799,7 +1815,7 @@ private fun CatalogAccountEditorDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (isEdit) "Edit Account" else "Add Account",
+                stringResource(if (isEdit) R.string.ac_edit_account else R.string.ac_add_account),
                 fontWeight = FontWeight.Bold
             )
         },
@@ -1812,13 +1828,13 @@ private fun CatalogAccountEditorDialog(
                     value = name,
                     onValueChange = { if (!isProtectedOthers) name = it },
                     enabled = !isProtectedOthers,
-                    label = { Text("Account Name *") },
+                    label = { Text(stringResource(R.string.ac_acc_name_req)) },
                     isError = name.isNotEmpty() && validationError != null,
                     supportingText = {
                         when {
-                            isProtectedOthers -> Text("'Others' cannot be renamed (system fallback).")
+                            isProtectedOthers -> Text(stringResource(R.string.ac_others_cannot_rename))
                             validationError != null && name.isNotEmpty() -> Text(validationError, color = CrimsonExpense)
-                            isEdit -> Text("Renaming updates all records & linked fee sub-category automatically.")
+                            isEdit -> Text(stringResource(R.string.ac_rename_sync_hint))
                         }
                     },
                     singleLine = true,
@@ -1827,7 +1843,7 @@ private fun CatalogAccountEditorDialog(
                         .testTag("catalog_account_name_input")
                 )
 
-                Text("Group", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.label_group), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1845,7 +1861,7 @@ private fun CatalogAccountEditorDialog(
                     OutlinedTextField(
                         value = initialBalStr,
                         onValueChange = { initialBalStr = it },
-                        label = { Text("Opening Balance ($baseCurrency)") },
+                        label = { Text(stringResource(R.string.ac_opening_balance, baseCurrency)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -1877,11 +1893,11 @@ private fun CatalogAccountEditorDialog(
                 },
                 modifier = Modifier.testTag("catalog_editor_save_button")
             ) {
-                Text("Save", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.action_save), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         }
     )
 }
@@ -1904,13 +1920,15 @@ private fun CatalogCategoryEditorDialog(
     var colorHex by remember { mutableStateOf(initialColorHex) }
     var subsInput by remember { mutableStateOf("") }
 
-    val validationError = remember(name, existingNames) {
+    val errNameEmpty = stringResource(R.string.ac_err_name_empty)
+    val errNameDuplicate = stringResource(R.string.ac_err_name_duplicate)
+    val validationError = remember(name, existingNames, errNameEmpty, errNameDuplicate) {
         val cleaned = AccountsCategoriesManager.cleanName(name)
         when {
-            cleaned.isBlank() -> "Name cannot be empty."
+            cleaned.isBlank() -> errNameEmpty
             existingNames.any {
                 AccountsCategoriesManager.normalize(it) == AccountsCategoriesManager.normalize(cleaned)
-            } -> "A duplicate name already exists."
+            } -> errNameDuplicate
             else -> null
         }
     }
@@ -1927,7 +1945,7 @@ private fun CatalogCategoryEditorDialog(
                     value = name,
                     onValueChange = { if (!isNameLocked) name = it },
                     enabled = !isNameLocked,
-                    label = { Text("Name *") },
+                    label = { Text(stringResource(R.string.ac_name_req)) },
                     isError = name.isNotEmpty() && validationError != null,
                     supportingText = {
                         when {
@@ -1945,8 +1963,8 @@ private fun CatalogCategoryEditorDialog(
                     OutlinedTextField(
                         value = subsInput,
                         onValueChange = { subsInput = it },
-                        label = { Text("Sub-categories (optional, comma-separated)") },
-                        placeholder = { Text("e.g. Snacks, Lunch, Dinner") },
+                        label = { Text(stringResource(R.string.ac_subs_optional)) },
+                        placeholder = { Text(stringResource(R.string.ac_subs_placeholder)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1970,11 +1988,11 @@ private fun CatalogCategoryEditorDialog(
                 },
                 modifier = Modifier.testTag("catalog_editor_save_button")
             ) {
-                Text("Save", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.action_save), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         }
     )
 }
@@ -1993,7 +2011,7 @@ private fun MoveSubcategoryDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (confirmStep) "Confirm Sub-category Move" else "Move '${subcategory.name}'",
+                if (confirmStep) stringResource(R.string.ac_confirm_sub_move) else stringResource(R.string.ac_move_sub_title, subcategory.name),
                 fontWeight = FontWeight.Bold
             )
         },
@@ -2004,7 +2022,7 @@ private fun MoveSubcategoryDialog(
             ) {
                 if (!confirmStep) {
                     Text(
-                        text = "Choose the destination category for '${subcategory.name}' (${subcategory.entryCount} entries will move with it):",
+                        text = stringResource(R.string.ac_move_sub_desc, subcategory.name, subcategory.entryCount),
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2027,7 +2045,7 @@ private fun MoveSubcategoryDialog(
                     }
                 } else {
                     Text(
-                        text = "Move '${subcategory.name}' from '${subcategory.parentCategory}' to '$selectedTarget'? All ${subcategory.entryCount} linked entries will be updated immediately.",
+                        text = "${stringResource(R.string.ac_move_sub_desc, subcategory.name, subcategory.entryCount)} ${subcategory.parentCategory} → $selectedTarget",
                         fontSize = 13.sp
                     )
                 }
@@ -2041,14 +2059,14 @@ private fun MoveSubcategoryDialog(
                     else onConfirmMove(selectedTarget)
                 }
             ) {
-                Text(if (confirmStep) "Confirm Move" else "Continue", fontWeight = FontWeight.Bold)
+                Text(stringResource(if (confirmStep) R.string.ac_confirm_move_btn else R.string.action_continue), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = {
                 if (confirmStep) confirmStep = false else onDismiss()
             }) {
-                Text(if (confirmStep) "Back" else "Cancel")
+                Text(stringResource(if (confirmStep) R.string.action_back else R.string.action_cancel))
             }
         }
     )
@@ -2066,7 +2084,7 @@ private fun DeleteImpactConfirmDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("Delete '${preview.targetLabel}'?", fontWeight = FontWeight.Bold, color = CrimsonExpense)
+            Text(stringResource(R.string.ac_delete_title, preview.targetLabel), fontWeight = FontWeight.Bold, color = CrimsonExpense)
         },
         text = {
             Column(
@@ -2074,7 +2092,7 @@ private fun DeleteImpactConfirmDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "No records will be lost. Affected items will move to ${preview.destinationLabel}:",
+                    text = stringResource(R.string.ac_delete_safe_desc, preview.destinationLabel),
                     fontSize = 13.sp,
                     color = colorScheme.onSurface
                 )
@@ -2088,36 +2106,36 @@ private fun DeleteImpactConfirmDialog(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text("• Entries to move: ${preview.entriesCount}", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.ac_delete_entries_move, preview.entriesCount), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         if (preview.transfersCount > 0) {
                             Text(
-                                "• Transfers included: ${preview.transfersCount}" +
+                                stringResource(R.string.ac_delete_transfers_inc, preview.transfersCount) +
                                     if (preview.selfTransfersWithDestinationCount > 0)
-                                        " (${preview.selfTransfersWithDestinationCount} with Others kept with zero balance change)"
+                                        " " + stringResource(R.string.ac_delete_self_transfers, preview.selfTransfersWithDestinationCount)
                                     else "",
                                 fontSize = 12.sp
                             )
                         }
                         if (preview.openingBalanceToMove != 0.0) {
                             Text(
-                                "• Opening balance moved to Others: ${CurrencyService.format(preview.openingBalanceToMove, preview.currency)} (overall total stays unchanged)",
+                                stringResource(R.string.ac_delete_opening_bal, CurrencyService.format(preview.openingBalanceToMove, preview.currency)),
                                 fontSize = 12.sp
                             )
                         }
                         if (preview.affectedSubcategoriesCount > 0) {
-                            Text("• Sub-categories removed: ${preview.affectedSubcategoriesCount}", fontSize = 12.sp)
+                            Text(stringResource(R.string.ac_delete_subs_removed, preview.affectedSubcategoriesCount), fontSize = 12.sp)
                         }
                         if (preview.budgetsCount > 0) {
-                            Text("• Budgets affected: ${preview.budgetsCount}", fontSize = 12.sp)
+                            Text(stringResource(R.string.ac_delete_budgets, preview.budgetsCount), fontSize = 12.sp)
                         }
                         if (preview.goalsCount > 0) {
-                            Text("• Linked goals affected: ${preview.goalsCount}", fontSize = 12.sp)
+                            Text(stringResource(R.string.ac_delete_goals, preview.goalsCount), fontSize = 12.sp)
                         }
                         if (preview.recurringCount > 0) {
-                            Text("• Recurring entries affected: ${preview.recurringCount}", fontSize = 12.sp)
+                            Text(stringResource(R.string.ac_delete_recurring, preview.recurringCount), fontSize = 12.sp)
                         }
                         if (preview.smsMappingsCount > 0) {
-                            Text("• SMS mappings affected: ${preview.smsMappingsCount}", fontSize = 12.sp)
+                            Text(stringResource(R.string.ac_delete_sms, preview.smsMappingsCount), fontSize = 12.sp)
                         }
                     }
                 }
@@ -2125,7 +2143,7 @@ private fun DeleteImpactConfirmDialog(
                 if (preview.hasSecondaryLinks) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "How should affected budgets, goals, recurring entries & SMS mappings be handled?",
+                        text = stringResource(R.string.ac_delete_rules_question),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colorScheme.onSurface
@@ -2142,7 +2160,7 @@ private fun DeleteImpactConfirmDialog(
                             selected = selectedPolicy == AffectedLinkPolicy.REASSIGN,
                             onClick = { selectedPolicy = AffectedLinkPolicy.REASSIGN }
                         )
-                        Text("Reassign to ${preview.destinationLabel}", fontSize = 12.5.sp)
+                        Text(stringResource(R.string.ac_reassign_to, preview.destinationLabel), fontSize = 12.5.sp)
                     }
                     Row(
                         modifier = Modifier
@@ -2156,12 +2174,12 @@ private fun DeleteImpactConfirmDialog(
                             selected = selectedPolicy == AffectedLinkPolicy.REMOVE,
                             onClick = { selectedPolicy = AffectedLinkPolicy.REMOVE }
                         )
-                        Text("Remove those linked rules/mappings", fontSize = 12.5.sp)
+                        Text(stringResource(R.string.ac_remove_linked_rules), fontSize = 12.5.sp)
                     }
                 }
 
                 Text(
-                    text = "You can tap Undo right after deletion to restore everything.",
+                    text = stringResource(R.string.ac_undo_hint),
                     fontSize = 11.5.sp,
                     color = colorScheme.onSurfaceVariant
                 )
@@ -2173,11 +2191,11 @@ private fun DeleteImpactConfirmDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = CrimsonExpense, contentColor = PureWhite),
                 modifier = Modifier.testTag("catalog_confirm_delete_button")
             ) {
-                Text("Delete", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.action_delete), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         }
     )
 }
@@ -2197,13 +2215,13 @@ private fun MergeAccountDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Merge '${source.name}'", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(R.string.ac_merge_title, source.name), fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Choose destination account to merge into:", fontSize = 13.sp)
+                Text(stringResource(R.string.ac_merge_acc_pick), fontSize = 13.sp)
                 targets.forEach { t ->
                     Row(
                         modifier = Modifier
@@ -2227,16 +2245,16 @@ private fun MergeAccountDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("Merge Preview", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            Text("• ${p.entriesCount} entries will move to ${p.targetLabel}", fontSize = 12.sp)
-                            Text("• Balance moved: ${CurrencyService.format(p.balanceToMove, p.currency)} (total wealth unchanged)", fontSize = 12.sp)
+                            Text(stringResource(R.string.ac_merge_preview), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text(stringResource(R.string.ac_merge_entries_move, p.entriesCount, p.targetLabel), fontSize = 12.sp)
+                            Text(stringResource(R.string.ac_merge_balance_move, CurrencyService.format(p.balanceToMove, p.currency)), fontSize = 12.sp)
                             if (p.transfersBetweenCount > 0) {
-                                Text("• ${p.transfersBetweenCount} transfer(s) between both kept with zero balance drift", fontSize = 12.sp)
+                                Text(stringResource(R.string.ac_merge_transfers_between, p.transfersBetweenCount), fontSize = 12.sp)
                             }
                             if (p.goalsCount > 0) {
-                                Text("• ${p.goalsCount} linked goal(s) reassigned", fontSize = 12.sp)
+                                Text(stringResource(R.string.ac_merge_goals_reassigned, p.goalsCount), fontSize = 12.sp)
                             }
-                            Text("• Undo available immediately after merge.", fontSize = 11.sp)
+                            Text(stringResource(R.string.ac_merge_undo_hint), fontSize = 11.sp)
                         }
                     }
                 }
@@ -2247,11 +2265,11 @@ private fun MergeAccountDialog(
                 enabled = selectedTargetId > 0L,
                 onClick = { onConfirmMerge(selectedTargetId) }
             ) {
-                Text("Merge Accounts", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.ac_merge_accounts_btn), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         }
     )
 }
@@ -2271,13 +2289,13 @@ private fun MergeCategoryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Merge '${source.name}'", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(R.string.ac_merge_title, source.name), fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Choose destination category to merge into:", fontSize = 13.sp)
+                Text(stringResource(R.string.ac_merge_cat_pick), fontSize = 13.sp)
                 targets.forEach { t ->
                     Row(
                         modifier = Modifier
@@ -2298,14 +2316,14 @@ private fun MergeCategoryDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("Merge Preview", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            Text("• ${p.entriesCount} entries move to ${p.targetLabel}", fontSize = 12.sp)
+                            Text(stringResource(R.string.ac_merge_preview), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text(stringResource(R.string.ac_merge_entries_move, p.entriesCount, p.targetLabel), fontSize = 12.sp)
                             if (p.subcategoriesToMergeCount > 0) {
-                                Text("• ${p.subcategoriesToMergeCount} sub-category(ies) merged in", fontSize = 12.sp)
+                                Text(stringResource(R.string.ac_merge_subs_merged, p.subcategoriesToMergeCount), fontSize = 12.sp)
                             }
-                            if (p.budgetsCount > 0) Text("• ${p.budgetsCount} budget(s) reassigned", fontSize = 12.sp)
-                            if (p.recurringCount > 0) Text("• ${p.recurringCount} recurring entry(ies) reassigned", fontSize = 12.sp)
-                            Text("• Undo available immediately after merge.", fontSize = 11.sp)
+                            if (p.budgetsCount > 0) Text(stringResource(R.string.ac_merge_budgets_reassigned, p.budgetsCount), fontSize = 12.sp)
+                            if (p.recurringCount > 0) Text(stringResource(R.string.ac_merge_recurring_reassigned, p.recurringCount), fontSize = 12.sp)
+                            Text(stringResource(R.string.ac_merge_undo_hint), fontSize = 11.sp)
                         }
                     }
                 }
@@ -2316,11 +2334,11 @@ private fun MergeCategoryDialog(
                 enabled = selectedTargetName.isNotBlank(),
                 onClick = { onConfirmMerge(selectedTargetName) }
             ) {
-                Text("Merge Categories", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.ac_merge_categories_btn), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         }
     )
 }

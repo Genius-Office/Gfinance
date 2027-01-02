@@ -1,5 +1,7 @@
 package com.example.domain.reset
 
+import androidx.annotation.StringRes
+import com.example.R
 import java.util.UUID
 
 /**
@@ -8,27 +10,37 @@ import java.util.UUID
 enum class ResetSectionGroup(
     val code: String,
     val title: String,
-    val subtitle: String
+    val subtitle: String,
+    @param:StringRes val titleRes: Int,
+    @param:StringRes val subtitleRes: Int
 ) {
     FINANCIAL_RECORDS(
         code = "A",
         title = "Financial Records",
-        subtitle = "Transactions, accounts, budgets, allocation rules, and financial goals"
+        subtitle = "Transactions, accounts, budgets, allocation rules, and financial goals",
+        titleRes = R.string.reset_grp_financial,
+        subtitleRes = R.string.reset_grp_financial_sub
     ),
     PERSONAL_TRACKING(
         code = "B",
         title = "Personal Development & Tracking",
-        subtitle = "Milestones, habits, planner notes, reminders, and upcoming bills"
+        subtitle = "Milestones, habits, planner notes, reminders, and upcoming bills",
+        titleRes = R.string.reset_grp_personal,
+        subtitleRes = R.string.reset_grp_personal_sub
     ),
     CUSTOMISATION_SETTINGS(
         code = "C",
         title = "Customisation & Personal Settings",
-        subtitle = "Custom categories, saved descriptions, display preferences, and SMS detection rules"
+        subtitle = "Custom categories, saved descriptions, display preferences, and SMS detection rules",
+        titleRes = R.string.reset_grp_custom,
+        subtitleRes = R.string.reset_grp_custom_sub
     ),
     DATA_MANAGEMENT(
         code = "D",
         title = "Data Management",
-        subtitle = "Import history, backup settings, and AI Financial Advisory conversations"
+        subtitle = "Import history, backup settings, and AI Financial Advisory conversations",
+        titleRes = R.string.reset_grp_data,
+        subtitleRes = R.string.reset_grp_data_sub
     )
 }
 
@@ -40,7 +52,8 @@ enum class ResetDepartment(
     val title: String,
     val shortDescription: String,
     val willDeleteItems: List<String>,
-    val willPreserveItems: List<String>
+    val willPreserveItems: List<String>,
+    @param:StringRes val titleRes: Int
 ) {
     TRANSACTION_ENTRIES(
         group = ResetSectionGroup.FINANCIAL_RECORDS,
@@ -56,7 +69,8 @@ enum class ResetDepartment(
             "Default expense & income categories and subcategories",
             "Essential transaction recording system structures",
             "Surviving account balances recalculated cleanly to opening values"
-        )
+        ),
+        titleRes = R.string.reset_dept_transactions
     ),
     ACCOUNTS(
         group = ResetSectionGroup.FINANCIAL_RECORDS,
@@ -70,7 +84,8 @@ enum class ResetDepartment(
         willPreserveItems = listOf(
             "GFinance's 5 essential default accounts (Banks, Savings, Mobile Money, Investments, Cash)",
             "Required account types, groups, and system identifiers"
-        )
+        ),
+        titleRes = R.string.reset_dept_accounts
     ),
     BUDGETS_AND_ALLOCATION(
         group = ResetSectionGroup.FINANCIAL_RECORDS,
@@ -84,7 +99,8 @@ enum class ResetDepartment(
         willPreserveItems = listOf(
             "Default 50/30/20 allocation framework templates & buckets",
             "Built-in budgeting and allocation evaluation engine"
-        )
+        ),
+        titleRes = R.string.reset_dept_budgets
     ),
     FINANCIAL_GOALS_INVESTMENTS(
         group = ResetSectionGroup.FINANCIAL_RECORDS,
@@ -98,7 +114,8 @@ enum class ResetDepartment(
         willPreserveItems = listOf(
             "Goals & Investments tracking module",
             "Account balances (unless Accounts or Transactions are also reset)"
-        )
+        ),
+        titleRes = R.string.reset_dept_goals
     ),
     MILESTONES_AND_HABITS(
         group = ResetSectionGroup.PERSONAL_TRACKING,
@@ -112,7 +129,8 @@ enum class ResetDepartment(
         willPreserveItems = listOf(
             "Milestones & Habits tracking module",
             "Built-in habit categories and scheduling templates"
-        )
+        ),
+        titleRes = R.string.reset_dept_milestones
     ),
     PLANNER_AND_REMINDERS(
         group = ResetSectionGroup.PERSONAL_TRACKING,
@@ -126,7 +144,8 @@ enum class ResetDepartment(
         willPreserveItems = listOf(
             "Planner & Reminder notification engine",
             "Default reminder capabilities and alarm channels"
-        )
+        ),
+        titleRes = R.string.reset_dept_planner
     ),
     CUSTOM_CATEGORIES(
         group = ResetSectionGroup.CUSTOMISATION_SETTINGS,
@@ -140,7 +159,8 @@ enum class ResetDepartment(
         willPreserveItems = listOf(
             "All built-in GFinance default expense & income categories",
             "All built-in default subcategories and system category identifiers"
-        )
+        ),
+        titleRes = R.string.reset_dept_custom_cats
     ),
     CUSTOM_DESCRIPTIONS(
         group = ResetSectionGroup.CUSTOMISATION_SETTINGS,
@@ -152,7 +172,8 @@ enum class ResetDepartment(
         ),
         willPreserveItems = listOf(
             "Built-in curated system descriptions and default suggestions"
-        )
+        ),
+        titleRes = R.string.reset_dept_descriptions
     ),
     PERSONAL_PREFERENCES(
         group = ResetSectionGroup.CUSTOMISATION_SETTINGS,
@@ -166,7 +187,8 @@ enum class ResetDepartment(
         willPreserveItems = listOf(
             "Current Language and Light/Dark Theme (unless explicitly selected below)",
             "App Lock, PIN/Biometrics, Base Currency, and core compatibility configs"
-        )
+        ),
+        titleRes = R.string.reset_dept_prefs
     ),
     SMS_AUTO_DETECTION(
         group = ResetSectionGroup.CUSTOMISATION_SETTINGS,
@@ -181,7 +203,8 @@ enum class ResetDepartment(
         willPreserveItems = listOf(
             "SMS detection engine and built-in Tanzania/bank preset sender lists",
             "Default income/expense detection rules and Android permission handling"
-        )
+        ),
+        titleRes = R.string.reset_dept_sms
     ),
     IMPORT_HISTORY(
         group = ResetSectionGroup.DATA_MANAGEMENT,
@@ -195,7 +218,8 @@ enum class ResetDepartment(
         willPreserveItems = listOf(
             "Previously imported transactions (unless Transaction Entries is also selected)",
             "Intelligent Import Wizard and all format parsers (.mmbak, .xlsx, .json, .csv)"
-        )
+        ),
+        titleRes = R.string.reset_dept_import
     ),
     BACKUP_AND_RESTORE_INFO(
         group = ResetSectionGroup.DATA_MANAGEMENT,
@@ -210,7 +234,8 @@ enum class ResetDepartment(
             "Existing local backup files on device (protected by default)",
             "Existing encrypted Google Drive cloud backups (protected by default)",
             "Backup & Restore engine and encryption capabilities"
-        )
+        ),
+        titleRes = R.string.reset_dept_backup
     ),
     AI_ADVISORY_HISTORY(
         group = ResetSectionGroup.DATA_MANAGEMENT,
@@ -224,7 +249,8 @@ enum class ResetDepartment(
         willPreserveItems = listOf(
             "AI Advisory chat functionality and grounded analytical engine",
             "Firebase AI Logic & App Check integration"
-        )
+        ),
+        titleRes = R.string.reset_dept_ai
     );
 
     companion object {

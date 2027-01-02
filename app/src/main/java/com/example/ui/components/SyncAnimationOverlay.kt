@@ -2,15 +2,12 @@ package com.example.ui.components
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
@@ -26,10 +23,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
@@ -174,7 +173,7 @@ fun SyncAnimationOverlay(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Sync,
-                                    contentDescription = "Syncing",
+                                    contentDescription = stringResource(R.string.sync_overlay_title),
                                     tint = PureWhite,
                                     modifier = Modifier
                                         .size(18.dp)
@@ -190,7 +189,7 @@ fun SyncAnimationOverlay(
 
                     Column {
                         Text(
-                            text = event.title,
+                            text = event.title.ifBlank { stringResource(R.string.sync_overlay_title) },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = PureWhite,
@@ -218,7 +217,7 @@ fun SyncAnimationOverlay(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Dismiss",
+                        contentDescription = stringResource(R.string.action_close),
                         tint = SlateGrey300,
                         modifier = Modifier.size(18.dp)
                     )

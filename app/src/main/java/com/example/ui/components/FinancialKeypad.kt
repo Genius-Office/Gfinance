@@ -31,9 +31,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.domain.LanguageService
 import com.example.ui.theme.ForestGreenPrimary
 import com.example.ui.theme.LocalAnimationsEnabled
 import com.example.ui.theme.PureWhite
@@ -167,9 +171,17 @@ fun FinancialKeypad(
             if (cleaned.isNotBlank() && cleaned != ".") {
                 val formatted = formatAmountWithCommas(cleaned)
                 onAmountChange(formatted)
-                Toast.makeText(context, "Pasted: $formatted", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    LanguageService.getLocalizedString(context, R.string.keypad_pasted, formatted),
+                    Toast.LENGTH_SHORT
+                ).show()
             } else {
-                Toast.makeText(context, "No amount found in clipboard", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    LanguageService.getLocalizedString(context, R.string.keypad_no_amount),
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         } catch (_: Exception) {
             // Graceful fallback
@@ -218,7 +230,7 @@ fun FinancialKeypad(
                 icon = {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Backspace,
-                        contentDescription = "Backspace (Long press to clear)",
+                        contentDescription = stringResource(R.string.keypad_backspace_cd),
                         tint = PureWhite,
                         modifier = Modifier.size(24.dp)
                     )
@@ -308,7 +320,7 @@ fun FinancialKeypad(
                 icon = {
                     Icon(
                         imageVector = Icons.Default.ContentPaste,
-                        contentDescription = "Paste Amount",
+                        contentDescription = stringResource(R.string.keypad_paste_cd),
                         tint = Color(0xFF60A5FA),
                         modifier = Modifier.size(24.dp)
                     )
@@ -384,10 +396,12 @@ fun FinancialKeypad(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Done",
+                    text = stringResource(R.string.action_done),
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color = PureWhite
+                    color = PureWhite,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

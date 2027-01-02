@@ -25,7 +25,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -41,11 +40,14 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.AccountEntity
+import com.example.domain.AppLanguage
 import com.example.domain.CurrencyService
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.*
@@ -97,6 +99,7 @@ fun AccountStatsScreen(
     val accounts by viewModel.accounts.collectAsState()
     val baseCurrency by viewModel.baseCurrency.collectAsState()
     val isAnimationsEnabled by viewModel.isAnimationsEnabled.collectAsState()
+    val currentLanguage by viewModel.currentLanguage.collectAsState()
     val density = LocalDensity.current
     val pxPerMonth = with(density) { 76.dp.toPx() }
     val leadOffsetPx = with(density) { 60.dp.toPx() }
@@ -116,20 +119,25 @@ fun AccountStatsScreen(
         }
     }
     var selectedMonthYear by remember { mutableStateOf(calendar.clone() as Calendar) }
-    val monthYearFormat = remember { SimpleDateFormat("MMM yyyy", Locale.US) }
-    val fullMonthYearFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.US) }
-    val dayShortFormat = remember { SimpleDateFormat("d MMM", Locale.US) }
-    val dayFullFormat = remember { SimpleDateFormat("d MMM yyyy", Locale.US) }
+    val dateLocale = remember(currentLanguage) {
+        if (currentLanguage == AppLanguage.SWAHILI) Locale.forLanguageTag("sw-TZ") else Locale.US
+    }
+    val monthYearFormat = remember(dateLocale) { SimpleDateFormat("MMM yyyy", dateLocale) }
+    val fullMonthYearFormat = remember(dateLocale) { SimpleDateFormat("MMMM yyyy", dateLocale) }
+    val shortMonthFormat = remember(dateLocale) { SimpleDateFormat("MMM", dateLocale) }
+    val dayShortFormat = remember(dateLocale) { SimpleDateFormat("d MMM", dateLocale) }
+    val dayFullFormat = remember(dateLocale) { SimpleDateFormat("d MMM yyyy", dateLocale) }
     val selectedYear = selectedMonthYear.get(Calendar.YEAR)
     val selectedMonth = selectedMonthYear.get(Calendar.MONTH)
     val nowMonthIndex = remember { Calendar.getInstance().get(Calendar.MONTH) }
 
-    // Multi-month data: Jan to Dec for selectedYear
-    val monthsConfig = remember {
-        listOf(
-            0 to "Jan", 1 to "Feb", 2 to "Mar", 3 to "Apr", 4 to "May", 5 to "Jun",
-            6 to "Jul", 7 to "Aug", 8 to "Sept", 9 to "Oct", 10 to "Nov", 11 to "Dec"
-        )
+    // Multi-month data: Jan to Dec for selectedYear (localized month names)
+    val monthsConfig = remember(shortMonthFormat) {
+        val c = Calendar.getInstance()
+        (0..11).map { mIdx ->
+            c.set(2026, mIdx, 15)
+            mIdx to shortMonthFormat.format(c.time)
+        }
     }
 
     fun computePeriodTotals(periodTxs: List<com.example.data.local.TransactionEntity>): Pair<Double, Double> {
@@ -146,7 +154,10 @@ fun AccountStatsScreen(
         return inc to exp
     }
 
-    val statsList = remember(transactions, liveAccount, baseCurrency, selectedYear, selectedMonth, granularity) {
+    val statsList = remember(
+        transactions, liveAccount, baseCurrency, selectedYear, selectedMonth, granularity,
+        monthsConfig, fullMonthYearFormat, dayShortFormat, dayFullFormat
+    ) {
         val txCal = Calendar.getInstance()
         val scopedTxs = if (liveAccount == null) transactions
         else transactions.filter { it.fromAccountId == liveAccount.id || it.toAccountId == liveAccount.id }
@@ -273,7 +284,7 @@ fun AccountStatsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (liveAccount != null) "${liveAccount.name} Stats" else "Total Stats",
+                            text = if (liveAccount != null) stringResource(R.string.acc_stats_title, liveAccount.name) else stringResource(R.string.acc_stats_total_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
@@ -298,7 +309,7 @@ fun AccountStatsScreen(
                                 },
                                 modifier = Modifier.size(34.dp)
                             ) {
-                                Icon(Icons.Default.ChevronLeft, contentDescription = "Previous", tint = Color.LightGray)
+                                Icon(Icons.Default.ChevronLeft, contentDescription = stringResource(R.string.action_previous), tint = Color.LightGray)
                             }
                             Text(
                                 text = monthYearFormat.format(selectedMonthYear.time),
@@ -322,14 +333,14 @@ fun AccountStatsScreen(
                                 },
                                 modifier = Modifier.size(34.dp)
                             ) {
-                                Icon(Icons.Default.ChevronRight, contentDescription = "Next", tint = Color.LightGray)
+                                Icon(Icons.Default.ChevronRight, contentDescription = stringResource(R.string.action_next), tint = Color.LightGray)
                             }
                         }
                     }
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = Color.White)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -352,7 +363,7 @@ fun AccountStatsScreen(
             item {
                 Column {
                     Text(
-                        text = "Balance",
+                        text = stringResource(R.string.label_balance),
                         color = SlateGrey400,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -374,13 +385,18 @@ fun AccountStatsScreen(
                 ) {
                     TrendChartGranularity.entries.forEach { g ->
                         val isSel = granularity == g
+                        val gLabel = when (g) {
+                            TrendChartGranularity.DAILY -> stringResource(R.string.label_daily)
+                            TrendChartGranularity.MONTHLY -> stringResource(R.string.label_monthly)
+                            TrendChartGranularity.YEARLY -> stringResource(R.string.label_year)
+                        }
                         FilterChip(
                             selected = isSel,
                             onClick = {
                                 granularity = g
                                 selectedPointIndex = null
                             },
-                            label = { Text(g.label, fontSize = 12.sp, maxLines = 1) },
+                            label = { Text(gLabel, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier.weight(1f).testTag("trend_granularity_${g.name.lowercase(Locale.ROOT)}")
                         )
                     }
@@ -397,13 +413,14 @@ fun AccountStatsScreen(
                 ) {
                     Text(
                         text = when (granularity) {
-                            TrendChartGranularity.DAILY -> "Daily Income & Expense Trend (${monthYearFormat.format(selectedMonthYear.time)})"
-                            TrendChartGranularity.YEARLY -> "Yearly Income & Expense Trend"
-                            TrendChartGranularity.MONTHLY -> "Monthly Income & Expense Trend ($selectedYear)"
+                            TrendChartGranularity.DAILY -> stringResource(R.string.acc_stats_daily_trend, monthYearFormat.format(selectedMonthYear.time))
+                            TrendChartGranularity.YEARLY -> stringResource(R.string.acc_stats_yearly_trend)
+                            TrendChartGranularity.MONTHLY -> stringResource(R.string.acc_stats_monthly_trend, selectedYear)
                         },
                         color = SlateGrey300,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     MonthlyBalanceTrendChart(
@@ -442,7 +459,7 @@ fun AccountStatsScreen(
                         Box(modifier = Modifier.size(10.dp).background(Color(0xFF2196F3), CircleShape))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Income ${CurrencyService.formatDisplayAmount(activeStat?.income ?: 0.0, baseCurrency, withSuffixSlashEquals = true)}",
+                            text = stringResource(R.string.acc_stats_income_val, CurrencyService.formatDisplayAmount(activeStat?.income ?: 0.0, baseCurrency, withSuffixSlashEquals = true)),
                             color = Color(0xFF90CAF9),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
@@ -454,7 +471,7 @@ fun AccountStatsScreen(
                         Box(modifier = Modifier.size(10.dp).background(Color(0xFFEF5350), CircleShape))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Expenses ${CurrencyService.formatDisplayAmount(activeStat?.expenses ?: 0.0, baseCurrency, withSuffixSlashEquals = true)}",
+                            text = stringResource(R.string.acc_stats_expense_val, CurrencyService.formatDisplayAmount(activeStat?.expenses ?: 0.0, baseCurrency, withSuffixSlashEquals = true)),
                             color = Color(0xFFEF9A9A),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
@@ -526,7 +543,7 @@ fun MonthlyBalanceTrendChart(
     val pxPerMonth = with(density) { 76.dp.toPx() }
     val leadOffsetPx = with(density) { 60.dp.toPx() }
     val stepScrollPx = with(density) { 220.dp.toPx() }
-    val currentMonthLabel = stats.getOrNull(currentMonthIndex)?.monthLabel ?: "Now"
+    val currentMonthLabel = stats.getOrNull(currentMonthIndex)?.monthLabel ?: stringResource(R.string.home_current_month)
 
     val latestStats by rememberUpdatedState(stats)
     val latestSelectedPointIndex by rememberUpdatedState(selectedPointIndex)
@@ -622,11 +639,11 @@ fun MonthlyBalanceTrendChart(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.ChevronLeft,
-                        contentDescription = "Scroll backward months",
+                        contentDescription = stringResource(R.string.acc_stats_scroll_back),
                         tint = Color.LightGray,
                         modifier = Modifier.size(15.dp)
                     )
-                    Text("Back", fontSize = 10.5.sp, color = Color.LightGray, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    Text(stringResource(R.string.action_back), fontSize = 10.5.sp, color = Color.LightGray, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
             }
 
@@ -645,7 +662,7 @@ fun MonthlyBalanceTrendChart(
                     }
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-                Text("Today ($currentMonthLabel)", fontSize = 10.5.sp, color = PureWhite, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                Text(stringResource(R.string.acc_stats_today_label, currentMonthLabel), fontSize = 10.5.sp, color = PureWhite, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
 
             Surface(
@@ -660,10 +677,10 @@ fun MonthlyBalanceTrendChart(
                     .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Next", fontSize = 10.5.sp, color = Color.LightGray, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    Text(stringResource(R.string.action_next), fontSize = 10.5.sp, color = Color.LightGray, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
-                        contentDescription = "Scroll forward months",
+                        contentDescription = stringResource(R.string.acc_stats_scroll_forward),
                         tint = Color.LightGray,
                         modifier = Modifier.size(15.dp)
                     )
@@ -673,7 +690,7 @@ fun MonthlyBalanceTrendChart(
             Spacer(modifier = Modifier.weight(1f))
 
             Text(
-                text = "Swipe ↔",
+                text = stringResource(R.string.acc_stats_swipe),
                 fontSize = 10.sp,
                 color = SlateGrey400,
                 fontWeight = FontWeight.Medium,
@@ -937,7 +954,7 @@ fun MonthlyBalanceTrendChart(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Close Tooltip",
+                                    contentDescription = stringResource(R.string.acc_stats_close_tooltip),
                                     tint = SlateGrey400,
                                     modifier = Modifier.size(12.dp)
                                 )
@@ -945,7 +962,7 @@ fun MonthlyBalanceTrendChart(
                         }
 
                         Text(
-                            text = "Income: +${CurrencyService.formatDisplayAmount(activeStat.income, baseCurrency, withSuffixSlashEquals = true)}",
+                            text = stringResource(R.string.acc_stats_tooltip_income, CurrencyService.formatDisplayAmount(activeStat.income, baseCurrency, withSuffixSlashEquals = true)),
                             color = Color(0xFF90CAF9),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
@@ -953,7 +970,7 @@ fun MonthlyBalanceTrendChart(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Expenses: -${CurrencyService.formatDisplayAmount(activeStat.expenses, baseCurrency, withSuffixSlashEquals = true)}",
+                            text = stringResource(R.string.acc_stats_tooltip_expense, CurrencyService.formatDisplayAmount(activeStat.expenses, baseCurrency, withSuffixSlashEquals = true)),
                             color = Color(0xFFEF9A9A),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
@@ -962,7 +979,7 @@ fun MonthlyBalanceTrendChart(
                         )
                         val netPrefix = if (activeStat.netBalance >= 0) "+" else "-"
                         Text(
-                            text = "Net: $netPrefix${CurrencyService.formatDisplayAmount(abs(activeStat.netBalance), baseCurrency, withSuffixSlashEquals = true)}",
+                            text = stringResource(R.string.acc_stats_tooltip_net, "$netPrefix${CurrencyService.formatDisplayAmount(abs(activeStat.netBalance), baseCurrency, withSuffixSlashEquals = true)}"),
                             color = if (activeStat.netBalance >= 0) MintAccent else Color(0xFFFFAB91),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -979,14 +996,14 @@ fun MonthlyBalanceTrendChart(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "View details",
+                                text = stringResource(R.string.action_view_details),
                                 color = MintAccent,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = "View details",
+                                contentDescription = stringResource(R.string.action_view_details),
                                 tint = MintAccent,
                                 modifier = Modifier.size(13.dp)
                             )

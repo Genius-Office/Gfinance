@@ -1148,7 +1148,13 @@ object FinancialImportParsers {
     }
 
     private fun detectHeaderRowIndex(rows: List<List<String>>): Int {
-        val headerKeywords = listOf("date", "amount", "account", "category", "type", "income", "expense", "title", "description", "note", "debit", "credit", "currency", "tarehe", "kiasi")
+        val headerKeywords = listOf(
+            "date", "amount", "account", "category", "type", "income", "expense",
+            "title", "description", "note", "debit", "credit", "currency",
+            "tarehe", "kiasi", "jumla", "aina", "kundi", "akaunti",
+            "maelezo", "kichwa", "dokezo", "madokezo", "sarafu", "makato", "ada",
+            "mapato", "matumizi"
+        )
         for (i in 0 until minOf(rows.size, 8)) {
             val lower = rows[i].map { it.trim().lowercase(Locale.ROOT) }
             val hits = lower.count { cell -> headerKeywords.any { kw -> cell.contains(kw) } }
@@ -1243,7 +1249,8 @@ object FinancialImportParsers {
         // Pre-check if there is an explicit "Amount" column so duplicate currency-named numeric columns (e.g. "TSH") can be ignored
         val hasExplicitAmountHeader = headers.any { h ->
             val l = h.trim().lowercase(Locale.ROOT)
-            l == "amount" || l.contains("amount") || l == "kiasi" || l == "value" || l == "total"
+            l == "amount" || l.contains("amount") || l == "kiasi" || l.contains("kiasi") ||
+                l == "jumla" || l.contains("jumla") || l == "value" || l == "total"
         }
 
         headers.forEachIndexed { idx, rawHeader ->
@@ -1264,8 +1271,10 @@ object FinancialImportParsers {
                     reason = "Matched date header"
                 }
 
-                // Destination Account (Transfers)
-                (h.contains("to account") || h.contains("to_account") || h.contains("destination") || h.contains("target account")) &&
+                // Destination Account (Transfers — checked BEFORE Account so "kwenda akaunti" matches here)
+                (h.contains("to account") || h.contains("to_account") || h.contains("destination") ||
+                    h.contains("target account") || h.contains("kwenda akaunti") ||
+                    h.contains("akaunti ya kupokea") || h.contains("akaunti lengwa")) &&
                     CanonicalField.TO_ACCOUNT !in assignedFields -> {
                     field = CanonicalField.TO_ACCOUNT
                     confidence = MappingConfidence.HIGH
@@ -1289,8 +1298,9 @@ object FinancialImportParsers {
                     }
                 }
 
-                // Subcategory (check BEFORE category!)
-                (h.contains("subcat") || h.contains("sub-cat") || h.contains("sub cat") || h == "subcategory") &&
+                // Subcategory (check BEFORE category so "kundi dogo" matches here!)
+                (h.contains("subcat") || h.contains("sub-cat") || h.contains("sub cat") || h == "subcategory" ||
+                    h.contains("kundi dogo") || h.contains("makundi madogo")) &&
                     CanonicalField.SUBCATEGORY !in assignedFields -> {
                     field = CanonicalField.SUBCATEGORY
                     confidence = MappingConfidence.HIGH
@@ -1298,15 +1308,17 @@ object FinancialImportParsers {
                 }
 
                 // Category
-                (h.contains("category") || h.contains("kundi") || h == "class") && !h.contains("sub") &&
+                (h.contains("category") || h.contains("kundi") || h == "class") &&
+                    !h.contains("sub") && !h.contains("dogo") && !h.contains("madogo") &&
                     CanonicalField.CATEGORY !in assignedFields -> {
                     field = CanonicalField.CATEGORY
                     confidence = MappingConfidence.HIGH
                     reason = "Matched category header"
                 }
 
-                // Transaction Type (including Money Manager's "Income/Expense"!)
+                // Transaction Type (including Money Manager's "Income/Expense" and Swahili "Aina" / "Mapato/Matumizi")
                 (h == "type" || h.contains("income/expense") || h.contains("income / expense") ||
+                    h.contains("mapato/matumizi") || h.contains("mapato / matumizi") ||
                     h.contains("transaction type") || h.contains("aina") || h == "kind" || h == "direction") &&
                     CanonicalField.TYPE !in assignedFields -> {
                     field = CanonicalField.TYPE
@@ -1328,16 +1340,18 @@ object FinancialImportParsers {
                     reason = "Matched credit inflow column"
                 }
 
-                // Fee / Charge
-                (h.contains("fee") || h.contains("charge") || h.contains("tariff") || h.contains("commission")) &&
+                // Fee / Charge (including Swahili "Makato" / "Ada" / "Tozo")
+                (h.contains("fee") || h.contains("charge") || h.contains("tariff") || h.contains("commission") ||
+                    h.contains("makato") || h == "ada" || h.startsWith("ada ") || h.endsWith(" ada") || h.contains("tozo")) &&
                     CanonicalField.FEE !in assignedFields -> {
                     field = CanonicalField.FEE
                     confidence = MappingConfidence.HIGH
                     reason = "Matched fee column"
                 }
 
-                // Explicit Amount
-                (h == "amount" || h.contains("amount") || h == "kiasi" || h == "total" || h == "sum" || h == "value") &&
+                // Explicit Amount (including Swahili "Kiasi" / "Jumla")
+                (h == "amount" || h.contains("amount") || h == "kiasi" || h.contains("kiasi") ||
+                    h == "jumla" || h.contains("jumla") || h == "total" || h == "sum" || h == "value") &&
                     CanonicalField.AMOUNT !in assignedFields -> {
                     field = CanonicalField.AMOUNT
                     confidence = MappingConfidence.HIGH
@@ -1357,15 +1371,17 @@ object FinancialImportParsers {
                     }
                 }
 
-                // Currency code column
-                (h == "currency" || h == "curr" || h == "ccy") && CanonicalField.CURRENCY !in assignedFields -> {
+                // Currency code column (including Swahili "Sarafu")
+                (h == "currency" || h == "curr" || h == "ccy" || h == "sarafu" || h.contains("sarafu")) &&
+                    CanonicalField.CURRENCY !in assignedFields -> {
                     field = CanonicalField.CURRENCY
                     confidence = MappingConfidence.HIGH
                     reason = "Matched currency code column"
                 }
 
-                // Description / Title / Merchant
-                (h.contains("title") || h.contains("merchant") || h.contains("payee") || h.contains("particular") || h.contains("maelezo") || h == "item") &&
+                // Description / Title / Merchant (including Swahili "Maelezo" / "Kichwa")
+                (h.contains("title") || h.contains("merchant") || h.contains("payee") || h.contains("particular") ||
+                    h.contains("maelezo") || h.contains("kichwa") || h == "item") &&
                     CanonicalField.TITLE !in assignedFields -> {
                     field = CanonicalField.TITLE
                     confidence = MappingConfidence.HIGH
@@ -1384,8 +1400,9 @@ object FinancialImportParsers {
                     }
                 }
 
-                // Note / Memo
-                (h == "note" || h == "notes" || h.contains("memo") || h.contains("remark")) -> {
+                // Note / Memo (including Swahili "Dokezo" / "Madokezo")
+                (h == "note" || h == "notes" || h.contains("memo") || h.contains("remark") ||
+                    h == "dokezo" || h == "madokezo" || h.contains("dokezo") || h.contains("madokezo")) -> {
                     if (CanonicalField.NOTES !in assignedFields) {
                         field = CanonicalField.NOTES
                         confidence = MappingConfidence.HIGH
@@ -1397,8 +1414,8 @@ object FinancialImportParsers {
                     }
                 }
 
-                // Reference / Tx ID
-                (h.contains("ref") || h == "tx id" || h == "transaction id" || h == "id") &&
+                // Reference / Tx ID (including Swahili "Kumbukumbu")
+                (h.contains("ref") || h == "tx id" || h == "transaction id" || h == "id" || h.contains("kumbukumbu")) &&
                     CanonicalField.REFERENCE !in assignedFields -> {
                     field = CanonicalField.REFERENCE
                     confidence = MappingConfidence.NEEDS_CONFIRMATION
@@ -1406,7 +1423,7 @@ object FinancialImportParsers {
                 }
 
                 // Tags / Status (also catches Template "Status" column for SAMPLE rows!)
-                (h == "tag" || h == "tags" || h == "status" || h == "label") &&
+                (h == "tag" || h == "tags" || h == "status" || h == "label" || h == "lebo" || h == "hali") &&
                     CanonicalField.TAGS !in assignedFields -> {
                     field = CanonicalField.TAGS
                     confidence = MappingConfidence.HIGH
@@ -1430,6 +1447,20 @@ object FinancialImportParsers {
         // Special enhancement for Money Manager Excel: if Note was mapped to NOTES and Description to TITLE,
         // swap or combine cleanly — both are preserved in extractDraftsFromSheet!
         return result
+    }
+
+    internal fun normalizeTransactionTypeWithSwahili(
+        rawType: String?,
+        signedAmount: Double? = null
+    ): String {
+        val t = rawType?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        return when {
+            t == "hamisha" || t == "hamisha pesa" || t == "uhamisho" ||
+                t.contains("hamisha") || t.contains("uhamisho") -> "TRANSFER"
+            t == "mapato" || t == "kipato" || t.contains("mapato") -> "INCOME"
+            t == "matumizi" || t.contains("matumizi") -> "EXPENSE"
+            else -> ImportNormalizer.normalizeTransactionType(rawType, signedAmount)
+        }
     }
 
     private fun extractDraftsFromSheet(
@@ -1469,6 +1500,7 @@ object FinancialImportParsers {
             val rawRef = cell(refIdx)
 
             val isSampleRow = rawTags.equals("SAMPLE", ignoreCase = true) ||
+                rawTags.equals("MFANO", ignoreCase = true) ||
                 rawTags.contains("EXAMPLE_ROW", ignoreCase = true) ||
                 rawRef.startsWith("SAMPLE_", ignoreCase = true)
 
@@ -1498,7 +1530,7 @@ object FinancialImportParsers {
 
             val rawType = cell(typeIdx)
             val resolvedType = when {
-                rawType.isNotBlank() -> ImportNormalizer.normalizeTransactionType(rawType, signedAmount)
+                rawType.isNotBlank() -> normalizeTransactionTypeWithSwahili(rawType, signedAmount)
                 inferredFromSplit != null -> inferredFromSplit
                 signedAmount != null && signedAmount < 0 -> "EXPENSE"
                 else -> "EXPENSE"
@@ -1740,7 +1772,7 @@ object FinancialImportParsers {
             for (i in 0 until txArray.length()) {
                 val obj = txArray.optJSONObject(i) ?: continue
                 val rawType = obj.optString("type", "EXPENSE")
-                val type = ImportNormalizer.normalizeTransactionType(rawType)
+                val type = normalizeTransactionTypeWithSwahili(rawType)
 
                 val fromId = if (obj.has("fromAccountId") && !obj.isNull("fromAccountId")) obj.optLong("fromAccountId", -1L) else -1L
                 val toId = if (obj.has("toAccountId") && !obj.isNull("toAccountId")) obj.optLong("toAccountId", -1L) else -1L

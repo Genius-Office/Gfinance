@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -22,94 +23,71 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.domain.AppLanguage
 import com.example.ui.theme.*
 
 private data class TourSlide(
     val icon: ImageVector,
     val accent: Color,
-    val titleEn: String,
-    val titleSw: String,
-    val bodyEn: String,
-    val bodySw: String,
-    val tipEn: String,
-    val tipSw: String
+    @param:StringRes val titleRes: Int,
+    @param:StringRes val bodyRes: Int,
+    @param:StringRes val tipRes: Int
 )
 
 private val tourSlides = listOf(
     TourSlide(
         icon = Icons.Default.Dashboard,
         accent = ForestGreenPrimary,
-        titleEn = "Dashboard & Bottom Tabs",
-        titleSw = "Dashibodi na Vichupo vya Chini",
-        bodyEn = "Move effortlessly between Dashboard, Records, Budgets, Milestones, and Settings. Open Planner and AI Advisory from the top bar — or expand to 6 or 7 bottom tabs anytime.",
-        bodySw = "Sogea kwa urahisi kati ya Dashibodi, Kumbukumbu, Bajeti, Malengo na Mipangilio. Fungua Shajara na Ushauri wa AI kutoka juu — au badilisha kuwa vichupo 6 au 7 wakati wowote.",
-        tipEn = "Everything starts at zero balance so your real numbers stay clean.",
-        tipSw = "Kila akaunti inaanza na salio 0 ili namba zako halisi ziwe sahihi."
+        titleRes = R.string.tour_slide1_title,
+        bodyRes = R.string.tour_slide1_body,
+        tipRes = R.string.tour_slide1_tip
     ),
     TourSlide(
         icon = Icons.Default.AddCircle,
         accent = Color(0xFF0284C7),
-        titleEn = "Add Expenses, Income & Transfers with +",
-        titleSw = "Rekodi Matumizi, Mapato na Uhamisho kwa +",
-        bodyEn = "Tap + to record daily spending, salaries, or internal transfers between Cash, M-Pesa, Mixx by Yas, Airtel Money, HaloPesa, NMB, CRDB, Savings, Kibubu, UTT, DSE, and Mgodi.",
-        bodySw = "Bonyeza + kurekodi matumizi ya kila siku, mshahara, au uhamisho kati ya Fedha Mkononi, M-Pesa, Mixx by Yas, Airtel Money, HaloPesa, NMB, CRDB, Akiba, Kibubu, UTT, DSE na Mgodi.",
-        tipEn = "Moving money to Savings or UTT is recorded as a transfer, never an expense.",
-        tipSw = "Kuhamisha pesa kwenda Akiba au UTT ni uhamisho, si matumizi."
+        titleRes = R.string.tour_slide2_title,
+        bodyRes = R.string.tour_slide2_body,
+        tipRes = R.string.tour_slide2_tip
     ),
     TourSlide(
         icon = Icons.AutoMirrored.Filled.ReceiptLong,
         accent = Color(0xFF7C3AED),
-        titleEn = "Records: Today, Daily, Monthly, Calendar",
-        titleSw = "Kumbukumbu: Leo, Kila Siku, Kila Mwezi, Kalenda",
-        bodyEn = "Records opens straight to Today so you see today's spending at a glance. Switch to Daily for the whole month with weekly totals, Monthly for the full year, or Calendar for a day-by-day grid.",
-        bodySw = "Kumbukumbu hufunguka moja kwa moja kwenye Leo ili uone matumizi ya leo kwa haraka. Badilisha kwenda Kila Siku kwa mwezi mzima, Kila Mwezi kwa mwaka, au Kalenda.",
-        tipEn = "Swipe right on a row to edit; swipe left to delete with instant Undo.",
-        tipSw = "Telezesha kulia kuhariri muamala; telezesha kushoto kufuta na Tendua."
+        titleRes = R.string.tour_slide3_title,
+        bodyRes = R.string.tour_slide3_body,
+        tipRes = R.string.tour_slide3_tip
     ),
     TourSlide(
         icon = Icons.Default.AccountBalanceWallet,
         accent = Color(0xFFD97706),
-        titleEn = "Accounts & Categories",
-        titleSw = "Akaunti na Makundi",
-        bodyEn = "We prepared ready-made Tanzanian accounts and categories for you. Rename, drag to reorder, hide, merge, or delete any item in Settings → Accounts & Categories without ever losing history.",
-        bodySw = "Tumekuandalia akaunti na makundi tayari ya Kitanzania. Badilisha jina, panga upya kwa kuvuta, ficha, unganisha, au futa kwenye Mipangilio → Akaunti na Makundi bila kupoteza historia.",
-        tipEn = "Protected Others and Transaction Fees keep your ledger balanced.",
-        tipSw = "Akaunti ya Nyingine na Makato ya Miamala zinalindwa kwa usalama wa salio."
+        titleRes = R.string.tour_slide4_title,
+        bodyRes = R.string.tour_slide4_body,
+        tipRes = R.string.tour_slide4_tip
     ),
     TourSlide(
         icon = Icons.Default.Flag,
         accent = Color(0xFF059669),
-        titleEn = "Budgets, Milestones & Reminders",
-        titleSw = "Bajeti, Malengo na Vikumbusho",
-        bodyEn = "Explore our Sample (Mfano) plan for inspiration — budgets, emergency fund goals, habits, and monthly bill reminders. Tap 'Use this' to turn any sample into a real item, or 'Remove all samples' anytime.",
-        bodySw = "Chunguza mpango wa Mfano — bajeti, malengo ya akiba ya dharura, tabia na vikumbusho vya bili. Bonyeza 'Tumia hii' kugeuza mfano kuwa halisi, au 'Ondoa mifano yote' wakati wowote.",
-        tipEn = "Samples never change your real balances, totals, or AI advice.",
-        tipSw = "Mifano haibadilishi salio lako, jumla, wala ushauri wa AI."
+        titleRes = R.string.tour_slide5_title,
+        bodyRes = R.string.tour_slide5_body,
+        tipRes = R.string.tour_slide5_tip
     ),
     TourSlide(
         icon = Icons.Default.Shield,
         accent = Color(0xFF1E3A8A),
-        titleEn = "Optional SMS, Group Recording, Backup & App Lock",
-        titleSw = "SMS za Hiari, Kurekodi kwa Kundi, Nakala na Kufuli",
-        bodyEn = "Turn on optional features whenever you're ready: automatic mobile-money SMS detection, multi-item Group Recording, AES-256 encrypted Google Drive backups, and PIN/Biometric App Lock.",
-        bodySw = "Washa vipengele vya hiari ukiwa tayari: kugundua SMS za pesa za simu moja kwa moja, Kurekodi kwa Kundi, nakala zilizosimbwa za Google Drive, na kufuli ya PIN au alama ya kidole.",
-        tipEn = "Permissions are only requested when you turn on the feature that needs them.",
-        tipSw = "Ruhusa huombwa tu utakapowasha kipengele kinachozihitaji."
+        titleRes = R.string.tour_slide6_title,
+        bodyRes = R.string.tour_slide6_body,
+        tipRes = R.string.tour_slide6_tip
     )
 )
 
 /**
- * Skippable 6-step First-Time Onboarding Tour with:
- * - Immediate English / Kiswahili switch on screen 1 (so Swahili speakers can read the tour)
- * - Ending language choice that translates the app + all untouched default & sample names
- * - Replayable anytime from Help
- * - Zero permission requests during the tour
+ * Skippable 6-step First-Time Onboarding Tour backed strictly by Android string resources.
  */
 @Composable
 fun FirstTimeTourOverlay(
@@ -119,8 +97,6 @@ fun FirstTimeTourOverlay(
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val isSwahili = currentLanguage == AppLanguage.SWAHILI
-    // Steps 0..5 are the 6 tour slides; step 6 is the final English/Kiswahili confirmation card
     var currentStep by remember { mutableIntStateOf(0) }
     val totalSlides = tourSlides.size
 
@@ -138,7 +114,6 @@ fun FirstTimeTourOverlay(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top bar: Language Switch on Screen 1+ AND Skip button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -179,14 +154,13 @@ fun FirstTimeTourOverlay(
                     modifier = Modifier.testTag("tour_skip_button")
                 ) {
                     Text(
-                        text = if (isSwahili) "Ruka" else "Skip",
+                        text = stringResource(R.string.action_skip),
                         fontWeight = FontWeight.SemiBold,
                         color = colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // Center Slide or Final Language Choice Card
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -228,7 +202,7 @@ fun FirstTimeTourOverlay(
                             )
 
                             Text(
-                                text = if (isSwahili) slide.titleSw else slide.titleEn,
+                                text = stringResource(slide.titleRes),
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center,
@@ -236,7 +210,7 @@ fun FirstTimeTourOverlay(
                             )
 
                             Text(
-                                text = if (isSwahili) slide.bodySw else slide.bodyEn,
+                                text = stringResource(slide.bodyRes),
                                 style = MaterialTheme.typography.bodyLarge,
                                 textAlign = TextAlign.Center,
                                 color = colorScheme.onSurfaceVariant,
@@ -261,7 +235,7 @@ fun FirstTimeTourOverlay(
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Text(
-                                        text = if (isSwahili) slide.tipSw else slide.tipEn,
+                                        text = stringResource(slide.tipRes),
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = colorScheme.onSurface
@@ -270,7 +244,6 @@ fun FirstTimeTourOverlay(
                             }
                         }
                     } else {
-                        // Final Language Choice Card
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -295,7 +268,7 @@ fun FirstTimeTourOverlay(
                             }
 
                             Text(
-                                text = if (isSwahili) "Chagua Lugha Yako" else "Choose Your Language",
+                                text = stringResource(R.string.tour_choose_language_title),
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center,
@@ -303,11 +276,7 @@ fun FirstTimeTourOverlay(
                             )
 
                             Text(
-                                text = if (isSwahili) {
-                                    "Chaguo lako linatafsiri programu pamoja na majina yote chaguo-msingi na mifano. Unaweza kubadilisha baadaye kwenye Mipangilio → Lugha."
-                                } else {
-                                    "Your choice translates the app and every default and sample name. You can change it anytime in Settings → Language Settings."
-                                },
+                                text = stringResource(R.string.tour_choose_language_body),
                                 style = MaterialTheme.typography.bodyMedium,
                                 textAlign = TextAlign.Center,
                                 color = colorScheme.onSurfaceVariant
@@ -318,9 +287,9 @@ fun FirstTimeTourOverlay(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 listOf(
-                                    Triple(AppLanguage.ENGLISH, "🇺🇸 English", "Default accounts & categories in English"),
-                                    Triple(AppLanguage.SWAHILI, "🇹🇿 Kiswahili", "Akaunti na makundi kwa Kiswahili")
-                                ).forEach { (lang, title, desc) ->
+                                    Triple(AppLanguage.ENGLISH, "🇺🇸 English", R.string.tour_lang_en_desc),
+                                    Triple(AppLanguage.SWAHILI, "🇹🇿 Kiswahili", R.string.tour_lang_sw_desc)
+                                ).forEach { (lang, title, descRes) ->
                                     val selected = currentLanguage == lang
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
@@ -346,7 +315,7 @@ fun FirstTimeTourOverlay(
                                                 color = colorScheme.onSurface
                                             )
                                             Text(
-                                                text = desc,
+                                                text = stringResource(descRes),
                                                 fontSize = 12.sp,
                                                 color = colorScheme.onSurfaceVariant,
                                                 maxLines = 2,
@@ -361,7 +330,6 @@ fun FirstTimeTourOverlay(
                 }
             }
 
-            // Bottom Navigation: Dots + Back / Next / Finish
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -399,7 +367,7 @@ fun FirstTimeTourOverlay(
                         ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isSwahili) "Nyuma" else "Back")
+                            Text(stringResource(R.string.action_back))
                         }
                     } else {
                         Spacer(modifier = Modifier.width(1.dp))
@@ -419,9 +387,9 @@ fun FirstTimeTourOverlay(
                     ) {
                         Text(
                             text = when {
-                                currentStep < totalSlides - 1 -> if (isSwahili) "Endelea" else "Next"
-                                currentStep == totalSlides - 1 -> if (isSwahili) "Chagua Lugha" else "Choose Language"
-                                else -> if (isSwahili) "Anza Kutumia GFinance" else "Start Using GFinance"
+                                currentStep < totalSlides - 1 -> stringResource(R.string.action_next)
+                                currentStep == totalSlides - 1 -> stringResource(R.string.tour_btn_choose_language)
+                                else -> stringResource(R.string.tour_btn_start_app)
                             },
                             fontWeight = FontWeight.Bold
                         )

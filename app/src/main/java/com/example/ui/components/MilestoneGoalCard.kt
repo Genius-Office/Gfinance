@@ -4,9 +4,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -20,18 +18,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.AccountEntity
 import com.example.data.local.GoalEntity
 import com.example.domain.DateCountdownUtil
+import com.example.domain.LanguageService
 import com.example.ui.theme.*
-import java.util.*
+import java.util.Locale
 
 // Visual palette matching the guide image
 private val GoalDarkCardBg = Color(0xFF07121B)
@@ -60,6 +59,7 @@ fun MilestoneGoalCard(
 ) {
     var showDropdownMenu by remember { mutableStateOf(false) }
     val animationsEnabled = LocalAnimationsEnabled.current
+    val currentLanguage by LanguageService.currentLanguage.collectAsState()
 
     val rawProgressFraction = if (goal.targetAmount > 0) {
         (goal.currentAmount / goal.targetAmount).toFloat().coerceIn(0f, 1f)
@@ -81,23 +81,35 @@ fun MilestoneGoalCard(
         accounts.find { it.id == goal.linkedAccountId }
     }
 
-    val dateFormattedStr = remember(goal.targetDateMillis) {
-        DateCountdownUtil.formatDeadline(goal.targetDateMillis)
+    val dateFormattedStr = remember(goal.targetDateMillis, currentLanguage) {
+        LanguageService.formatLocalizedDate(goal.targetDateMillis, "MMM dd, yyyy", currentLanguage)
     }
 
     val daysRemaining = DateCountdownUtil.calculateDaysRemaining(goal.targetDateMillis) ?: 0
     val timeRemainingText = when {
-        daysRemaining < 0 -> "Overdue"
-        daysRemaining == 0 -> "Due today"
-        daysRemaining < 30 -> "$daysRemaining d left"
-        else -> "${daysRemaining / 30} mo left"
+        daysRemaining < 0 -> stringResource(R.string.goal_card_overdue)
+        daysRemaining == 0 -> stringResource(R.string.goal_card_due_today)
+        daysRemaining < 30 -> stringResource(R.string.goal_card_days_left, daysRemaining)
+        else -> stringResource(R.string.goal_card_months_left, daysRemaining / 30)
     }
 
     val (statusText, statusColor) = when {
-        goal.isAchieved || goal.currentAmount >= goal.targetAmount -> "Completed" to GoalMintAccent
-        daysRemaining < 0 -> "Behind" to ExpenseRedDarkSurface
-        daysRemaining in 0..14 && pct < 80 -> "Attention" to WarningAmberLightText
-        else -> "On Track" to GoalMintAccent
+        goal.isAchieved || goal.currentAmount >= goal.targetAmount -> stringResource(R.string.tracker_achieved_badge) to GoalMintAccent
+        daysRemaining < 0 -> stringResource(R.string.goal_card_behind) to ExpenseRedDarkSurface
+        daysRemaining in 0..14 && pct < 80 -> stringResource(R.string.goal_card_attention) to WarningAmberLightText
+        else -> stringResource(R.string.budget_status_on_track) to GoalMintAccent
+    }
+
+    val localizedGoalType = when (goal.type.uppercase(Locale.US)) {
+        "SAVINGS" -> stringResource(R.string.entry_group_savings)
+        "INVESTMENT" -> stringResource(R.string.entry_group_investments)
+        "LIFE_GOAL" -> stringResource(R.string.nav_milestones)
+        else -> goal.type.replace('_', ' ')
+    }
+    val localizedGoalPeriod = when (goal.period.uppercase(Locale.US)) {
+        "MONTHLY" -> stringResource(R.string.label_monthly)
+        "YEARLY" -> stringResource(R.string.label_year)
+        else -> goal.period.replace('_', ' ')
     }
 
     val targetFormatted = "$currencySymbol${String.format(Locale.US, "%,.2f", goal.targetAmount)}"
@@ -162,7 +174,7 @@ fun MilestoneGoalCard(
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
 
@@ -173,7 +185,7 @@ fun MilestoneGoalCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "${goal.type.replace('_', ' ').uppercase()} • ${goal.period.uppercase()}",
+                                text = "${localizedGoalType.uppercase()} • ${localizedGoalPeriod.uppercase()}",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = GoalSlateMuted,
@@ -265,7 +277,7 @@ fun MilestoneGoalCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "More Options",
+                                    contentDescription = stringResource(R.string.goal_card_more_cd),
                                     tint = GoalSlateMuted,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -276,7 +288,7 @@ fun MilestoneGoalCard(
                                 onDismissRequest = { showDropdownMenu = false }
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Open Goal Tracker", fontWeight = FontWeight.Bold) },
+                                    text = { Text(stringResource(R.string.goal_card_open_tracker), fontWeight = FontWeight.Bold) },
                                     leadingIcon = {
                                         Icon(
                                             Icons.Default.TrackChanges,
@@ -290,7 +302,7 @@ fun MilestoneGoalCard(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Update Progress / Deposit") },
+                                    text = { Text(stringResource(R.string.goal_card_update_progress)) },
                                     leadingIcon = {
                                         Icon(
                                             Icons.AutoMirrored.Filled.TrendingUp,
@@ -305,7 +317,7 @@ fun MilestoneGoalCard(
                                 )
                                 if (onEditGoal != null) {
                                     DropdownMenuItem(
-                                        text = { Text("Edit Goal Details") },
+                                        text = { Text(stringResource(R.string.goal_card_edit_details)) },
                                         leadingIcon = {
                                             Icon(
                                                 Icons.Default.Edit,
@@ -321,7 +333,7 @@ fun MilestoneGoalCard(
                                 }
                                 if (onChangeDeadline != null) {
                                     DropdownMenuItem(
-                                        text = { Text("Change Deadline", fontWeight = FontWeight.Bold) },
+                                        text = { Text(stringResource(R.string.goal_card_change_deadline), fontWeight = FontWeight.Bold) },
                                         leadingIcon = {
                                             Icon(
                                                 Icons.Default.EditCalendar,
@@ -337,7 +349,14 @@ fun MilestoneGoalCard(
                                 }
                                 if (onLinkAccount != null) {
                                     DropdownMenuItem(
-                                        text = { Text(if (linkedAccount != null) "Change Linked Account" else "Link to Account") },
+                                        text = {
+                                            Text(
+                                                stringResource(
+                                                    if (linkedAccount != null) R.string.goal_card_change_account
+                                                    else R.string.goal_card_link_account
+                                                )
+                                            )
+                                        },
                                         leadingIcon = {
                                             Icon(
                                                 Icons.Default.Link,
@@ -353,7 +372,14 @@ fun MilestoneGoalCard(
                                 }
                                 if (onToggleAchieved != null) {
                                     DropdownMenuItem(
-                                        text = { Text(if (goal.isAchieved) "Mark as In Progress" else "Mark as Achieved 🏆") },
+                                        text = {
+                                            Text(
+                                                stringResource(
+                                                    if (goal.isAchieved) R.string.goal_card_mark_in_progress
+                                                    else R.string.goal_card_mark_achieved
+                                                )
+                                            )
+                                        },
                                         leadingIcon = {
                                             Icon(
                                                 Icons.Default.CheckCircle,
@@ -369,7 +395,7 @@ fun MilestoneGoalCard(
                                 }
                                 if (onShareGoal != null) {
                                     DropdownMenuItem(
-                                        text = { Text("Share Milestone Progress") },
+                                        text = { Text(stringResource(R.string.goal_card_share_progress)) },
                                         leadingIcon = {
                                             Icon(
                                                 Icons.Default.Share,
@@ -386,7 +412,7 @@ fun MilestoneGoalCard(
                                 if (onDeleteGoal != null) {
                                     HorizontalDivider()
                                     DropdownMenuItem(
-                                        text = { Text("Delete Goal", color = MaterialTheme.colorScheme.error) },
+                                        text = { Text(stringResource(R.string.goal_card_delete), color = MaterialTheme.colorScheme.error) },
                                         leadingIcon = {
                                             Icon(
                                                 Icons.Default.DeleteOutline,
@@ -447,7 +473,7 @@ fun MilestoneGoalCard(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "TARGET",
+                            text = stringResource(R.string.goal_card_target),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = GoalSlateMuted,
@@ -490,7 +516,7 @@ fun MilestoneGoalCard(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "SAVED",
+                            text = stringResource(R.string.goal_card_saved),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = GoalSlateMuted,
@@ -516,7 +542,7 @@ fun MilestoneGoalCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Remaining: $remainingFormatted",
+                    text = stringResource(R.string.goal_card_remaining_val, remainingFormatted),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = GoalSlateMuted
@@ -579,11 +605,11 @@ fun MilestoneGoalCard(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = goal.notes.ifBlank { "Dedicated milestone vault" },
+                        text = goal.notes.ifBlank { stringResource(R.string.goal_card_vault_sub) },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Normal,
                         color = GoalSlateMuted,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -608,7 +634,7 @@ fun MilestoneGoalCard(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "Add Funds",
+                            text = stringResource(R.string.goal_card_add_funds),
                             color = GoalMintAccent,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp

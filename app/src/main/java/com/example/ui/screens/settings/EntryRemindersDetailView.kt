@@ -23,10 +23,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.domain.EntryReminderPreferences
+import com.example.domain.LanguageService
 import com.example.domain.ReminderFrequency
 import com.example.ui.theme.*
 
@@ -50,12 +53,20 @@ fun EntryRemindersDetailView(
             val updated = config.copy(isEnabled = true)
             config = updated
             reminderPrefs.saveConfig(updated)
-            Toast.makeText(context, "Entry reminders enabled!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                LanguageService.getLocalizedString(context, R.string.reminder_enabled_toast),
+                Toast.LENGTH_SHORT
+            ).show()
         } else {
             val updated = config.copy(isEnabled = false)
             config = updated
             reminderPrefs.saveConfig(updated)
-            Toast.makeText(context, "Notification permission is needed for reminders", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                context,
+                LanguageService.getLocalizedString(context, R.string.reminder_perm_needed),
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -104,13 +115,17 @@ fun EntryRemindersDetailView(
                             Spacer(modifier = Modifier.width(14.dp))
                             Column {
                                 Text(
-                                    text = "Entry Logging Reminders",
+                                    text = stringResource(R.string.reminder_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = colorScheme.onSurface
                                 )
                                 Text(
-                                    text = if (config.isEnabled) "Active at ${config.formattedTime}" else "Disabled",
+                                    text = if (config.isEnabled) {
+                                        stringResource(R.string.reminder_active_at, config.formattedTime)
+                                    } else {
+                                        stringResource(R.string.reminder_disabled)
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (config.isEnabled) colorScheme.primary else colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Medium
@@ -127,7 +142,18 @@ fun EntryRemindersDetailView(
                                     val updated = config.copy(isEnabled = isChecked)
                                     config = updated
                                     reminderPrefs.saveConfig(updated)
-                                    val msg = if (isChecked) "Entry reminders activated for ${updated.formattedTime}" else "Reminders turned off"
+                                    val msg = if (isChecked) {
+                                        LanguageService.getLocalizedString(
+                                            context,
+                                            R.string.reminder_activated_toast,
+                                            updated.formattedTime
+                                        )
+                                    } else {
+                                        LanguageService.getLocalizedString(
+                                            context,
+                                            R.string.reminder_turned_off_toast
+                                        )
+                                    }
                                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                 }
                             },
@@ -141,7 +167,7 @@ fun EntryRemindersDetailView(
 
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Receive scheduled notifications to remember to record today's cash, bank, and mobile money expenses and income before you forget.",
+                        text = stringResource(R.string.reminder_description),
                         style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.onSurfaceVariant,
                         lineHeight = 18.sp
@@ -170,7 +196,7 @@ fun EntryRemindersDetailView(
                             Icon(Icons.Default.AccessTime, contentDescription = null, tint = colorScheme.primary, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Reminder Time",
+                                text = stringResource(R.string.reminder_time_label),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = colorScheme.onSurface
@@ -202,7 +228,7 @@ fun EntryRemindersDetailView(
                                         color = colorScheme.onPrimaryContainer
                                     )
                                     Text(
-                                        text = "Tap to change reminder time",
+                                        text = stringResource(R.string.reminder_time_tap),
                                         fontSize = 11.5.sp,
                                         color = colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                                     )
@@ -214,7 +240,12 @@ fun EntryRemindersDetailView(
                                     modifier = Modifier.size(36.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.Edit, contentDescription = "Edit Time", tint = PureWhite, modifier = Modifier.size(18.dp))
+                                        Icon(
+                                            Icons.Default.Edit,
+                                            contentDescription = stringResource(R.string.reminder_edit_time),
+                                            tint = PureWhite,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
                                 }
                             }
@@ -222,7 +253,7 @@ fun EntryRemindersDetailView(
 
                         // Preset Quick Times
                         Text(
-                            text = "Or choose a preset time:",
+                            text = stringResource(R.string.reminder_preset_hint),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colorScheme.onSurfaceVariant
@@ -233,9 +264,9 @@ fun EntryRemindersDetailView(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             listOf(
-                                Triple("Lunch (1:00 PM)", 13, 0),
-                                Triple("Evening (8:00 PM)", 20, 0),
-                                Triple("Night (9:30 PM)", 21, 30)
+                                Triple(stringResource(R.string.reminder_preset_lunch), 13, 0),
+                                Triple(stringResource(R.string.reminder_preset_evening), 20, 0),
+                                Triple(stringResource(R.string.reminder_preset_night), 21, 30)
                             ).forEach { (label, h, m) ->
                                 val isSelected = config.hour == h && config.minute == m
                                 Surface(
@@ -287,7 +318,7 @@ fun EntryRemindersDetailView(
                             Icon(Icons.Default.Repeat, contentDescription = null, tint = colorScheme.primary, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Reminder Frequency",
+                                text = stringResource(R.string.reminder_frequency_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = colorScheme.onSurface
@@ -356,7 +387,7 @@ fun EntryRemindersDetailView(
                 ) {
                     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text(
-                            text = "Smart Options & Preferences",
+                            text = stringResource(R.string.reminder_smart_options),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = colorScheme.onSurface
@@ -370,13 +401,13 @@ fun EntryRemindersDetailView(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Quiet if already recorded today",
+                                    text = stringResource(R.string.reminder_quiet_title),
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp,
                                     color = colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Skips the reminder if you have already recorded any transaction today",
+                                    text = stringResource(R.string.reminder_quiet_sub),
                                     fontSize = 11.5.sp,
                                     color = colorScheme.onSurfaceVariant
                                 )
@@ -403,13 +434,13 @@ fun EntryRemindersDetailView(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Sound & Vibration",
+                                    text = stringResource(R.string.reminder_sound_title),
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp,
                                     color = colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Play audible notification alert when reminder triggers",
+                                    text = stringResource(R.string.reminder_sound_sub),
                                     fontSize = 11.5.sp,
                                     color = colorScheme.onSurfaceVariant
                                 )
@@ -428,15 +459,20 @@ fun EntryRemindersDetailView(
                         HorizontalDivider(color = financeColors.cardBorder)
 
                         // Custom message editor
+                        val displayedCustomMessage = if (config.customMessage == "Don't forget to log your daily financial transactions!") {
+                            ""
+                        } else {
+                            config.customMessage
+                        }
                         OutlinedTextField(
-                            value = config.customMessage,
+                            value = displayedCustomMessage,
                             onValueChange = {
                                 val updated = config.copy(customMessage = it)
                                 config = updated
                                 reminderPrefs.saveConfig(updated)
                             },
-                            label = { Text("Reminder Notification Message") },
-                            placeholder = { Text("Don't forget to log your daily entries!") },
+                            label = { Text(stringResource(R.string.reminder_msg_title)) },
+                            placeholder = { Text(stringResource(R.string.reminder_msg_default)) },
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -460,7 +496,7 @@ fun EntryRemindersDetailView(
                             Icon(Icons.Default.TouchApp, contentDescription = null, tint = colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Preview & Test Reminder",
+                                text = stringResource(R.string.reminder_preview_title),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.5.sp,
                                 color = colorScheme.onPrimaryContainer
@@ -468,7 +504,7 @@ fun EntryRemindersDetailView(
                         }
 
                         Text(
-                            text = "Send an immediate test alert to your phone to preview how the reminder appears and functions.",
+                            text = stringResource(R.string.reminder_preview_sub),
                             fontSize = 12.sp,
                             color = colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                         )
@@ -476,7 +512,11 @@ fun EntryRemindersDetailView(
                         Button(
                             onClick = {
                                 reminderPrefs.sendInstantTestReminder()
-                                Toast.makeText(context, "Test reminder notification sent!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    LanguageService.getLocalizedString(context, R.string.reminder_test_sent),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ForestGreenPrimary,
@@ -489,7 +529,7 @@ fun EntryRemindersDetailView(
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Send Test Reminder Notification", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.reminder_send_test_btn), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -506,7 +546,7 @@ fun EntryRemindersDetailView(
             onDismissRequest = { showTimePickerDialog = false },
             title = {
                 Text(
-                    text = "Select Reminder Time",
+                    text = stringResource(R.string.reminder_time_label),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -532,7 +572,11 @@ fun EntryRemindersDetailView(
                         reminderPrefs.saveConfig(updated)
                         Toast.makeText(
                             context,
-                            "Reminder time set to ${updated.formattedTime}",
+                            LanguageService.getLocalizedString(
+                                context,
+                                R.string.reminder_time_set_toast,
+                                updated.formattedTime
+                            ),
                             Toast.LENGTH_SHORT
                         ).show()
                         showTimePickerDialog = false
@@ -542,12 +586,12 @@ fun EntryRemindersDetailView(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Set Time", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.reminder_set_time_btn), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showTimePickerDialog = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )

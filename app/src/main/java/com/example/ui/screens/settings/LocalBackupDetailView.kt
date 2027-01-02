@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -40,9 +41,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.example.R
 import com.example.domain.BackupFrequency
+import com.example.domain.LanguageService
 import com.example.domain.backup.BackupDestination
-import com.example.domain.backup.BackupEngine
 import com.example.domain.backup.BackupItem
 import com.example.domain.backup.BackupValidationResult
 import com.example.domain.backup.GoogleDriveAuthManager
@@ -115,13 +117,13 @@ fun LocalBackupDetailView(
                 } else {
                     isAuthorizingDrive = false
                     viewModel.reportGoogleDriveAuthError(
-                        "Google did not grant a Drive access token. Please try again and approve Drive access."
+                        LanguageService.getLocalizedString(context, R.string.backup_signin_error, "")
                     )
                 }
             } catch (e: ApiException) {
                 isAuthorizingDrive = false
                 if (e.statusCode == CommonStatusCodes.CANCELED || e.statusCode == 12501) {
-                    Toast.makeText(context, "Google Drive sign-in cancelled", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, LanguageService.getLocalizedString(context, R.string.action_cancel), Toast.LENGTH_SHORT).show()
                 } else {
                     viewModel.reportGoogleDriveAuthError(
                         GoogleDriveAuthManager.describeAuthorizationFailure(e)
@@ -135,7 +137,7 @@ fun LocalBackupDetailView(
             }
         } else {
             isAuthorizingDrive = false
-            Toast.makeText(context, "Google Drive sign-in cancelled", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, LanguageService.getLocalizedString(context, R.string.action_cancel), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -166,13 +168,25 @@ fun LocalBackupDetailView(
             val suggestedFileName = "GFinance_Backup_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.json"
             viewModel.exportBackupToCustomLocation(uri, suggestedFileName) { res ->
                 if (res is CustomExportResult.Success) {
-                    Toast.makeText(context, "Data exported successfully to ${res.fileName}!", Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        context,
+                        LanguageService.getLocalizedString(context, R.string.backup_exported_toast, res.fileName),
+                        Toast.LENGTH_LONG
+                    ).show()
                 } else if (res is CustomExportResult.Failure) {
-                    Toast.makeText(context, "Export failed: ${res.errorMessage}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        context,
+                        LanguageService.getLocalizedString(context, R.string.backup_export_failed, res.errorMessage),
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
         } else {
-            Toast.makeText(context, "Export cancelled", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                LanguageService.getLocalizedString(context, R.string.backup_export_cancelled),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -207,33 +221,50 @@ fun LocalBackupDetailView(
                             restoreIsCloudItem = false
                             restorePassphrase = ""
                             showRestorePassphraseField = looksEncrypted || hasBackupPassphrase
+                            val importedLabel = LanguageService.getLocalizedString(context, R.string.backup_import_file_btn)
                             backupToInspect = BackupItem(
                                 id = uri.toString(),
                                 fileName = fileName,
                                 destination = BackupDestination.LOCAL,
                                 timestamp = if (validation.timestamp > 0L) validation.timestamp else System.currentTimeMillis(),
-                                formattedDateTime = validation.formattedDate.ifBlank { "Imported File" },
+                                formattedDateTime = validation.formattedDate.ifBlank { importedLabel },
                                 fileSizeBytes = payload.toByteArray(Charsets.UTF_8).size.toLong(),
                                 counts = validation.counts,
                                 baseCurrency = validation.baseCurrency,
                                 appMode = validation.appMode,
-                                folderName = "Imported File",
+                                folderName = importedLabel,
                                 isValid = validation.isValid,
                                 integrityVerified = validation.integrityVerified,
                                 rawJson = payload
                             )
                         } else {
-                            Toast.makeText(context, "Could not read backup file content", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                LanguageService.getLocalizedString(context, R.string.backup_read_error),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     } else {
                         Toast.makeText(
                             context,
-                            "Incompatible backup file: ${validation.errorMessage ?: "Format unreadable"}",
+                            LanguageService.getLocalizedString(
+                                context,
+                                R.string.backup_incompatible,
+                                validation.errorMessage ?: ""
+                            ),
                             Toast.LENGTH_LONG
                         ).show()
                     }
                 } catch (e: Exception) {
-                    Toast.makeText(context, "Error importing file: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        LanguageService.getLocalizedString(
+                            context,
+                            R.string.backup_import_error,
+                            e.localizedMessage ?: ""
+                        ),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }
@@ -283,7 +314,9 @@ fun LocalBackupDetailView(
                                     color = if (isCloudAuthorized) DarkGreenContainer else WarningAmber.copy(alpha = 0.22f)
                                 ) {
                                     Text(
-                                        text = if (isCloudAuthorized) "CLOUD PROTECTED" else "LOCAL-ONLY",
+                                        text = stringResource(
+                                            if (isCloudAuthorized) R.string.backup_badge_cloud_protected else R.string.backup_badge_local_only
+                                        ),
                                         color = if (isCloudAuthorized) MintAccent else WarningAmberLightText,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp,
@@ -296,7 +329,7 @@ fun LocalBackupDetailView(
                                         color = DarkNavyCard
                                     ) {
                                         Text(
-                                            text = "E2E LOCKED",
+                                            text = stringResource(R.string.backup_badge_e2e_locked),
                                             color = PaleGreenContainer,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 10.sp,
@@ -307,16 +340,16 @@ fun LocalBackupDetailView(
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Google Drive Cloud Recovery",
+                                text = stringResource(R.string.backup_drive_title),
                                 color = PureWhite,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 18.sp
                             )
                             Text(
                                 text = if (isCloudAuthorized) {
-                                    config.googleAccountEmail.ifBlank { "Google Drive account connected" }
+                                    config.googleAccountEmail.ifBlank { stringResource(R.string.backup_drive_connected) }
                                 } else {
-                                    "Connect Google Drive to recover data if your phone is lost or replaced"
+                                    stringResource(R.string.backup_drive_disconnected)
                                 },
                                 color = SlateGrey300,
                                 fontSize = 12.sp,
@@ -378,9 +411,13 @@ fun LocalBackupDetailView(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Last Sync", color = SlateGrey400, fontSize = 11.sp)
+                            Text(stringResource(R.string.backup_last_sync), color = SlateGrey400, fontSize = 11.sp)
                             Text(
-                                text = config.lastBackupFormatted,
+                                text = if (config.lastBackupTimestamp > 0L) {
+                                    LanguageService.formatLocalizedDate(config.lastBackupTimestamp, "dd MMM yyyy, HH:mm")
+                                } else {
+                                    config.lastBackupFormatted
+                                },
                                 color = PureWhite,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
@@ -389,7 +426,7 @@ fun LocalBackupDetailView(
                             )
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Cloud", color = SlateGrey400, fontSize = 11.sp)
+                            Text(stringResource(R.string.backup_cloud_label), color = SlateGrey400, fontSize = 11.sp)
                             Text(
                                 text = "$cloudCount",
                                 color = MintAccent,
@@ -399,7 +436,7 @@ fun LocalBackupDetailView(
                         }
                         Spacer(modifier = Modifier.width(16.dp))
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("Device", color = SlateGrey400, fontSize = 11.sp)
+                            Text(stringResource(R.string.backup_device_label), color = SlateGrey400, fontSize = 11.sp)
                             Text(
                                 text = "$localCount",
                                 color = PaleGreenContainer,
@@ -436,13 +473,17 @@ fun LocalBackupDetailView(
                                                     } catch (e: Exception) {
                                                         isAuthorizingDrive = false
                                                         viewModel.reportGoogleDriveAuthError(
-                                                            "Could not open Google consent prompt: ${e.localizedMessage}"
+                                                            LanguageService.getLocalizedString(
+                                                                context,
+                                                                R.string.backup_signin_error,
+                                                                e.localizedMessage ?: ""
+                                                            )
                                                         )
                                                     }
                                                 } else {
                                                     isAuthorizingDrive = false
                                                     viewModel.reportGoogleDriveAuthError(
-                                                        "Google authorization requires consent, but no prompt was returned."
+                                                        LanguageService.getLocalizedString(context, R.string.backup_signin_error, "")
                                                     )
                                                 }
                                             } else {
@@ -454,7 +495,7 @@ fun LocalBackupDetailView(
                                                 } else {
                                                     isAuthorizingDrive = false
                                                     viewModel.reportGoogleDriveAuthError(
-                                                        "Google did not return a Drive access token."
+                                                        LanguageService.getLocalizedString(context, R.string.backup_signin_error, "")
                                                     )
                                                 }
                                             }
@@ -464,7 +505,11 @@ fun LocalBackupDetailView(
                                             if (e is ApiException &&
                                                 (e.statusCode == CommonStatusCodes.CANCELED || e.statusCode == 12501)
                                             ) {
-                                                Toast.makeText(context, "Google Drive sign-in cancelled", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(
+                                                    context,
+                                                    LanguageService.getLocalizedString(context, R.string.action_cancel),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
                                             } else {
                                                 viewModel.reportGoogleDriveAuthError(
                                                     GoogleDriveAuthManager.describeAuthorizationFailure(e)
@@ -496,11 +541,11 @@ fun LocalBackupDetailView(
                                     strokeWidth = 2.dp
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Connecting to Google Drive...", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(stringResource(R.string.backup_working), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             } else {
                                 Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Sign In with Google Drive", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(stringResource(R.string.backup_signin_btn), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             }
                         }
                     } else {
@@ -520,11 +565,11 @@ fun LocalBackupDetailView(
                             if (isBusy) {
                                 CircularProgressIndicator(color = PureWhite, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Syncing to Google Drive...", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.backup_syncing), fontWeight = FontWeight.Bold)
                             } else {
                                 Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Sync to Cloud Now", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(stringResource(R.string.backup_sync_now_btn), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             }
                         }
 
@@ -544,7 +589,7 @@ fun LocalBackupDetailView(
                             ) {
                                 Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Scan Cloud Backups", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(R.string.backup_scan_cloud_btn), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
 
                             OutlinedButton(
@@ -555,7 +600,7 @@ fun LocalBackupDetailView(
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = ExpenseRedDarkSurface),
                                 modifier = Modifier.testTag("disconnect_cloud_button")
                             ) {
-                                Text("Disconnect", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.backup_disconnect_btn), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -579,7 +624,7 @@ fun LocalBackupDetailView(
                                     Icon(Icons.Default.Key, contentDescription = null, tint = SlateGrey300, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Advanced OAuth Setup (Client ID)",
+                                        text = stringResource(R.string.backup_oauth_title),
                                         color = SlateGrey200,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -587,7 +632,7 @@ fun LocalBackupDetailView(
                                 }
                                 Icon(
                                     imageVector = if (showAdvancedOAuth) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    contentDescription = "Toggle OAuth setup",
+                                    contentDescription = stringResource(R.string.backup_oauth_toggle_cd),
                                     tint = SlateGrey300,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -599,7 +644,7 @@ fun LocalBackupDetailView(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = "Google Drive now signs in natively via Google Play Services (no browser redirect or custom URI scheme needed). Use this field only if you want a custom Android OAuth 2.0 Client ID override.",
+                                        text = stringResource(R.string.backup_oauth_hint),
                                         fontSize = 11.sp,
                                         color = SlateGrey300
                                     )
@@ -621,7 +666,11 @@ fun LocalBackupDetailView(
                                     Button(
                                         onClick = {
                                             viewModel.setBackupOAuthClientId(oauthClientIdInput.trim())
-                                            Toast.makeText(context, "OAuth Client ID saved", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(
+                                                context,
+                                                LanguageService.getLocalizedString(context, R.string.backup_oauth_saved),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
                                         },
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = ForestGreenPrimary,
@@ -630,7 +679,7 @@ fun LocalBackupDetailView(
                                         shape = RoundedCornerShape(8.dp),
                                         modifier = Modifier.align(Alignment.End)
                                     ) {
-                                        Text("Save Client ID", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.backup_oauth_save_btn), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -680,17 +729,15 @@ fun LocalBackupDetailView(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = "End-to-End Encryption (AES-256-GCM)",
+                                    text = stringResource(R.string.backup_e2e_title),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
                                     color = colorScheme.onSurface
                                 )
                                 Text(
-                                    text = if (hasBackupPassphrase) {
-                                        "Zero-knowledge custom recovery passphrase active"
-                                    } else {
-                                        "Using default account-linked encryption"
-                                    },
+                                    text = stringResource(
+                                        if (hasBackupPassphrase) R.string.backup_e2e_custom_active else R.string.backup_e2e_default_active
+                                    ),
                                     fontSize = 11.5.sp,
                                     color = if (hasBackupPassphrase) financeColors.positive else colorScheme.onSurfaceVariant
                                 )
@@ -699,11 +746,9 @@ fun LocalBackupDetailView(
                     }
 
                     Text(
-                        text = if (hasBackupPassphrase) {
-                            "Your cloud backups are locked with your personal recovery passphrase before leaving this device. Remember this passphrase — you will need it when restoring on a new phone."
-                        } else {
-                            "Backups are automatically protected with account-linked encryption. Optionally set a custom zero-knowledge passphrase so only you can decrypt cloud backups."
-                        },
+                        text = stringResource(
+                            if (hasBackupPassphrase) R.string.backup_e2e_custom_desc else R.string.backup_e2e_default_desc
+                        ),
                         fontSize = 11.5.sp,
                         color = colorScheme.onSurfaceVariant,
                         lineHeight = 16.sp
@@ -729,7 +774,9 @@ fun LocalBackupDetailView(
                             Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (hasBackupPassphrase) "Change Passphrase" else "Set Recovery Passphrase",
+                                text = stringResource(
+                                    if (hasBackupPassphrase) R.string.backup_change_passphrase else R.string.backup_set_passphrase
+                                ),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -739,11 +786,15 @@ fun LocalBackupDetailView(
                             TextButton(
                                 onClick = {
                                     viewModel.setBackupPassphrase(null)
-                                    Toast.makeText(context, "Custom passphrase removed (reverted to account-linked encryption)", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        LanguageService.getLocalizedString(context, R.string.backup_passphrase_removed),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 },
                                 colors = ButtonDefaults.textButtonColors(contentColor = financeColors.expense)
                             ) {
-                                Text("Remove", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.next_exp_remove), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -778,7 +829,7 @@ fun LocalBackupDetailView(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Automatic Backup Schedule",
+                                    text = stringResource(R.string.backup_schedule_title),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
                                     color = colorScheme.onSurface
@@ -787,9 +838,9 @@ fun LocalBackupDetailView(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = if (config.isAutoBackupEnabled) {
-                                    "${config.autoFrequency.displayName} • ${config.preferredDestination.displayName}"
+                                    "${localizedBackupFrequencyLabel(config.autoFrequency)} • ${localizedBackupDestinationLabel(config.preferredDestination)}"
                                 } else {
-                                    "Automatic scheduled backups are paused"
+                                    stringResource(R.string.backup_schedule_paused)
                                 },
                                 fontSize = 11.5.sp,
                                 color = colorScheme.onSurfaceVariant
@@ -813,7 +864,7 @@ fun LocalBackupDetailView(
                     // Backup Destination Picker
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Backup Destination",
+                            text = stringResource(R.string.backup_destination_label),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colorScheme.onSurfaceVariant
@@ -823,9 +874,9 @@ fun LocalBackupDetailView(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             listOf(
-                                BackupDestination.LOCAL to "Device",
-                                BackupDestination.GOOGLE_DRIVE to "Cloud",
-                                BackupDestination.BOTH to "Both"
+                                BackupDestination.LOCAL to stringResource(R.string.backup_device_label),
+                                BackupDestination.GOOGLE_DRIVE to stringResource(R.string.backup_cloud_label),
+                                BackupDestination.BOTH to stringResource(R.string.backup_dest_both)
                             ).forEach { (dest, label) ->
                                 val selected = config.preferredDestination == dest
                                 Surface(
@@ -859,7 +910,7 @@ fun LocalBackupDetailView(
                     // Backup Frequency Picker
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Schedule Frequency",
+                            text = stringResource(R.string.backup_schedule_freq_label),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colorScheme.onSurfaceVariant
@@ -887,7 +938,7 @@ fun LocalBackupDetailView(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = freq.displayName,
+                                            text = localizedBackupFrequencyLabel(freq),
                                             fontSize = 12.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                             color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface
@@ -941,13 +992,13 @@ fun LocalBackupDetailView(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = "Intelligent Financial Data Import",
+                                    text = stringResource(R.string.backup_import_card_title),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
                                     color = colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Import .mmbak, Excel (.xlsx/.xls), CSV & JSON with interactive account & category reconciliation",
+                                    text = stringResource(R.string.backup_import_card_sub),
                                     fontSize = 11.5.sp,
                                     color = colorScheme.onSurfaceVariant
                                 )
@@ -959,7 +1010,7 @@ fun LocalBackupDetailView(
                                 color = colorScheme.primaryContainer
                             ) {
                                 Text(
-                                    text = "${importBatches.size} Batches",
+                                    text = stringResource(R.string.backup_batches_badge, importBatches.size),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = colorScheme.onPrimaryContainer,
@@ -987,7 +1038,7 @@ fun LocalBackupDetailView(
                         ) {
                             Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Import Wizard", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(stringResource(R.string.backup_import_wizard_btn), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
 
                         OutlinedButton(
@@ -997,7 +1048,11 @@ fun LocalBackupDetailView(
                                         viewModel.shareOfficialExcelTemplate(context)
                                     }
                                     if (ok) {
-                                        Toast.makeText(context, "Excel template (.xlsx) ready to share or save", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            context,
+                                            LanguageService.getLocalizedString(context, R.string.backup_template_ready),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 }
                             },
@@ -1011,7 +1066,7 @@ fun LocalBackupDetailView(
                         ) {
                             Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text("Template", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            Text(stringResource(R.string.backup_template_btn), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                         }
                     }
                 }
@@ -1031,7 +1086,7 @@ fun LocalBackupDetailView(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Manual Device Backup & File Transfer",
+                        text = stringResource(R.string.backup_manual_title),
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         color = colorScheme.onSurface
@@ -1041,9 +1096,17 @@ fun LocalBackupDetailView(
                         onClick = {
                             viewModel.triggerLocalBackup(isAuto = false) { ok ->
                                 if (ok) {
-                                    Toast.makeText(context, "Local backup created successfully!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        LanguageService.getLocalizedString(context, R.string.backup_local_created),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 } else {
-                                    Toast.makeText(context, "Failed to create local backup", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        LanguageService.getLocalizedString(context, R.string.backup_local_failed),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             }
                         },
@@ -1065,11 +1128,11 @@ fun LocalBackupDetailView(
                                 strokeWidth = 2.dp
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Working...", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.backup_working), fontWeight = FontWeight.Bold)
                         } else {
                             Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(19.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Create Local Backup Now", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(stringResource(R.string.backup_create_local_btn), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         }
                     }
 
@@ -1083,7 +1146,11 @@ fun LocalBackupDetailView(
                                 try {
                                     exportLauncher.launch(defaultName)
                                 } catch (_: ActivityNotFoundException) {
-                                    Toast.makeText(context, "No document manager app found to save files.", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(
+                                        context,
+                                        LanguageService.getLocalizedString(context, R.string.backup_no_doc_app),
+                                        Toast.LENGTH_LONG
+                                    ).show()
                                 }
                             },
                             modifier = Modifier
@@ -1098,7 +1165,7 @@ fun LocalBackupDetailView(
                         ) {
                             Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Export File", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(stringResource(R.string.backup_export_file_btn), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
 
                         OutlinedButton(
@@ -1106,7 +1173,11 @@ fun LocalBackupDetailView(
                                 try {
                                     importLauncher.launch(arrayOf("application/json", "application/zip", "application/octet-stream", "*/*"))
                                 } catch (_: ActivityNotFoundException) {
-                                    Toast.makeText(context, "No file picker app found on this device.", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(
+                                        context,
+                                        LanguageService.getLocalizedString(context, R.string.backup_no_picker_app),
+                                        Toast.LENGTH_LONG
+                                    ).show()
                                 }
                             },
                             modifier = Modifier
@@ -1119,7 +1190,7 @@ fun LocalBackupDetailView(
                         ) {
                             Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Import File", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(stringResource(R.string.backup_import_file_btn), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
                 }
@@ -1136,7 +1207,7 @@ fun LocalBackupDetailView(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "CLOUD & DEVICE SNAPSHOTS (${allSnapshots.size})",
+                    text = stringResource(R.string.backup_snapshots_header, allSnapshots.size),
                     style = MaterialTheme.typography.labelSmall,
                     color = colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Bold,
@@ -1153,7 +1224,7 @@ fun LocalBackupDetailView(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
-                        contentDescription = "Refresh snapshots",
+                        contentDescription = stringResource(R.string.backup_refresh_cd),
                         tint = colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1185,14 +1256,14 @@ fun LocalBackupDetailView(
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "No cloud or device backups yet",
+                                text = stringResource(R.string.backup_no_snapshots_title),
                                 fontWeight = FontWeight.Bold,
                                 color = colorScheme.onSurface,
                                 fontSize = 14.sp
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Sign in to Google Drive or create a local backup above to protect your financial ledger.",
+                                text = stringResource(R.string.backup_no_snapshots_sub),
                                 color = colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp
                             )
@@ -1237,7 +1308,11 @@ fun LocalBackupDetailView(
                                 showRestorePassphraseField = item.fileName.endsWith(".gfenc", ignoreCase = true) || hasBackupPassphrase
                                 backupToInspect = item
                             } else {
-                                Toast.makeText(context, "Could not load backup content", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    LanguageService.getLocalizedString(context, R.string.backup_load_error),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     },
@@ -1248,18 +1323,31 @@ fun LocalBackupDetailView(
                             }
                             if (shareUri != null) {
                                 try {
+                                    val shareTitle = LanguageService.getLocalizedString(context, R.string.backup_share_title)
                                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "application/json"
                                         putExtra(Intent.EXTRA_STREAM, shareUri)
-                                        putExtra(Intent.EXTRA_SUBJECT, "GFinance Local Backup - ${item.fileName}")
+                                        putExtra(Intent.EXTRA_SUBJECT, "$shareTitle - ${item.fileName}")
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     }
-                                    context.startActivity(Intent.createChooser(sendIntent, "Share GFinance Backup"))
+                                    context.startActivity(Intent.createChooser(sendIntent, shareTitle))
                                 } catch (e: Exception) {
-                                    Toast.makeText(context, "Error sharing backup: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        LanguageService.getLocalizedString(
+                                            context,
+                                            R.string.backup_share_error,
+                                            e.localizedMessage ?: ""
+                                        ),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             } else {
-                                Toast.makeText(context, "Backup file not found on disk", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    LanguageService.getLocalizedString(context, R.string.backup_file_missing),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     },
@@ -1290,7 +1378,7 @@ fun LocalBackupDetailView(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Automatic Pre-Restore Safety Snapshot",
+                            text = stringResource(R.string.backup_safety_title),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                             color = colorScheme.onSurface
@@ -1298,7 +1386,7 @@ fun LocalBackupDetailView(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Before restoring any cloud or local backup, GFinance automatically archives a local safety snapshot so you can never lose your current ledger by mistake.",
+                        text = stringResource(R.string.backup_safety_desc),
                         fontSize = 11.5.sp,
                         color = colorScheme.onSurfaceVariant,
                         lineHeight = 16.sp
@@ -1318,7 +1406,9 @@ fun LocalBackupDetailView(
                     Icon(Icons.Default.EnhancedEncryption, contentDescription = null, tint = colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (hasBackupPassphrase) "Update Recovery Passphrase" else "Set Recovery Passphrase",
+                        text = stringResource(
+                            if (hasBackupPassphrase) R.string.backup_update_passphrase_title else R.string.backup_set_passphrase
+                        ),
                         fontWeight = FontWeight.Bold,
                         color = colorScheme.onSurface
                     )
@@ -1327,21 +1417,21 @@ fun LocalBackupDetailView(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Encrypts cloud backups with AES-256-GCM using a key derived from your passphrase. Keep it somewhere safe — GFinance cannot reset a forgotten passphrase.",
+                        text = stringResource(R.string.backup_e2e_custom_desc),
                         fontSize = 12.sp,
                         color = colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = newPassphraseInput,
                         onValueChange = { newPassphraseInput = it },
-                        label = { Text("Recovery Passphrase") },
+                        label = { Text(stringResource(R.string.backup_passphrase_label)) },
                         singleLine = true,
                         visualTransformation = if (showPassphraseChars) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
                             IconButton(onClick = { showPassphraseChars = !showPassphraseChars }) {
                                 Icon(
                                     imageVector = if (showPassphraseChars) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = "Toggle visibility"
+                                    contentDescription = stringResource(R.string.backup_toggle_visibility_cd)
                                 )
                             }
                         },
@@ -1350,11 +1440,11 @@ fun LocalBackupDetailView(
                     OutlinedTextField(
                         value = confirmPassphraseInput,
                         onValueChange = { confirmPassphraseInput = it },
-                        label = { Text("Confirm Passphrase") },
+                        label = { Text(stringResource(R.string.backup_confirm_passphrase_label)) },
                         singleLine = true,
                         isError = mismatch,
                         supportingText = if (mismatch) {
-                            { Text("Passphrases do not match", color = colorScheme.error) }
+                            { Text(stringResource(R.string.backup_passphrase_mismatch), color = colorScheme.error) }
                         } else null,
                         visualTransformation = if (showPassphraseChars) VisualTransformation.None else PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
@@ -1366,7 +1456,11 @@ fun LocalBackupDetailView(
                     onClick = {
                         viewModel.setBackupPassphrase(newPassphraseInput.trim())
                         showPassphraseDialog = false
-                        Toast.makeText(context, "AES-256 recovery passphrase enabled!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            LanguageService.getLocalizedString(context, R.string.backup_passphrase_enabled),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     },
                     enabled = newPassphraseInput.trim().length >= 4 && newPassphraseInput == confirmPassphraseInput,
                     colors = ButtonDefaults.buttonColors(
@@ -1374,7 +1468,7 @@ fun LocalBackupDetailView(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Save Passphrase", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.backup_save_passphrase_btn), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1382,7 +1476,7 @@ fun LocalBackupDetailView(
                     onClick = { showPassphraseDialog = false },
                     colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )
@@ -1393,6 +1487,11 @@ fun LocalBackupDetailView(
         val targetItem = backupToInspect!!
         val validation = inspectedValidationResult!!
         val currentJson = rawJsonToRestore!!
+        val createdDateText = when {
+            validation.timestamp > 0L -> LanguageService.formatLocalizedDate(validation.timestamp, "dd MMM yyyy, HH:mm")
+            targetItem.timestamp > 0L -> LanguageService.formatLocalizedDate(targetItem.timestamp, "dd MMM yyyy, HH:mm")
+            else -> validation.formattedDate.ifBlank { targetItem.formattedDateTime }
+        }
 
         AlertDialog(
             onDismissRequest = {
@@ -1411,7 +1510,9 @@ fun LocalBackupDetailView(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (restoreIsCloudItem) "Restore Cloud Backup" else "Restore Backup",
+                        text = stringResource(
+                            if (restoreIsCloudItem) R.string.backup_restore_cloud_title else R.string.backup_restore_title
+                        ),
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
                         color = colorScheme.onSurface
@@ -1440,7 +1541,7 @@ fun LocalBackupDetailView(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Created: ${validation.formattedDate.ifBlank { targetItem.formattedDateTime }}",
+                                text = stringResource(R.string.backup_created_val, createdDateText),
                                 fontSize = 11.sp,
                                 color = colorScheme.onSurfaceVariant
                             )
@@ -1459,7 +1560,7 @@ fun LocalBackupDetailView(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "Verified SHA-256 Checksum",
+                                        text = stringResource(R.string.backup_checksum_verified),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = financeColors.positive
@@ -1473,7 +1574,7 @@ fun LocalBackupDetailView(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "Legacy / Unverified Checksum",
+                                        text = stringResource(R.string.backup_checksum_legacy),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = financeColors.warning
@@ -1485,22 +1586,22 @@ fun LocalBackupDetailView(
 
                     // Content Breakdown Stats (with high-contrast semantic ink)
                     Text(
-                        text = "Records contained in backup:",
+                        text = stringResource(R.string.backup_records_contained),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = colorScheme.onSurface
                     )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("• Transactions: ${validation.counts.transactionsCount}", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
-                        Text("• Accounts: ${validation.counts.accountsCount}", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.backup_count_tx, validation.counts.transactionsCount), fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.backup_count_acc, validation.counts.accountsCount), fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("• Budgets: ${validation.counts.budgetsCount}", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
-                        Text("• Goals: ${validation.counts.goalsCount}", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.backup_count_bgt, validation.counts.budgetsCount), fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.backup_count_goal, validation.counts.goalsCount), fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("• Habits: ${validation.counts.habitsCount}", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
-                        Text("• Currency: ${validation.baseCurrency}", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.backup_count_hab, validation.counts.habitsCount), fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.backup_currency_val, validation.baseCurrency), fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
                     }
 
                     // Optional Recovery Passphrase Input
@@ -1508,14 +1609,14 @@ fun LocalBackupDetailView(
                         OutlinedTextField(
                             value = restorePassphrase,
                             onValueChange = { restorePassphrase = it },
-                            label = { Text("Recovery Passphrase (if encrypted)") },
+                            label = { Text(stringResource(R.string.backup_passphrase_if_enc)) },
                             singleLine = true,
                             visualTransformation = if (showRestorePassphraseChars) VisualTransformation.None else PasswordVisualTransformation(),
                             trailingIcon = {
                                 IconButton(onClick = { showRestorePassphraseChars = !showRestorePassphraseChars }) {
                                     Icon(
                                         imageVector = if (showRestorePassphraseChars) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = "Toggle passphrase visibility"
+                                        contentDescription = stringResource(R.string.backup_toggle_visibility_cd)
                                     )
                                 }
                             },
@@ -1531,7 +1632,7 @@ fun LocalBackupDetailView(
                         ) {
                             Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Backup encrypted? Enter recovery passphrase", fontSize = 11.5.sp)
+                            Text(stringResource(R.string.backup_passphrase_prompt), fontSize = 11.5.sp)
                         }
                     }
 
@@ -1539,7 +1640,7 @@ fun LocalBackupDetailView(
 
                     // Restoration Mode Selector
                     Text(
-                        text = "Restoration Mode:",
+                        text = stringResource(R.string.backup_restore_mode_label),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = colorScheme.onSurface
@@ -1559,13 +1660,13 @@ fun LocalBackupDetailView(
                         ) {
                             Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    text = "Replace All",
+                                    text = stringResource(R.string.backup_mode_replace),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
                                     color = if (restoreReplaceMode) colorScheme.onPrimaryContainer else colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Clean State",
+                                    text = stringResource(R.string.backup_mode_clean),
                                     fontSize = 10.sp,
                                     color = if (restoreReplaceMode) colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else colorScheme.onSurfaceVariant
                                 )
@@ -1583,13 +1684,13 @@ fun LocalBackupDetailView(
                         ) {
                             Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    text = "Merge Data",
+                                    text = stringResource(R.string.backup_mode_merge),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
                                     color = if (!restoreReplaceMode) colorScheme.onPrimaryContainer else colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Append Records",
+                                    text = stringResource(R.string.backup_mode_append),
                                     fontSize = 10.sp,
                                     color = if (!restoreReplaceMode) colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else colorScheme.onSurfaceVariant
                                 )
@@ -1598,7 +1699,7 @@ fun LocalBackupDetailView(
                     }
 
                     Text(
-                        text = "A pre-restore safety snapshot will be archived before proceeding.",
+                        text = stringResource(R.string.backup_pre_restore_note),
                         fontSize = 11.sp,
                         color = colorScheme.onSurfaceVariant
                     )
@@ -1648,9 +1749,9 @@ fun LocalBackupDetailView(
                     if (isRestoring) {
                         CircularProgressIndicator(color = PureWhite, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Restoring...", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.backup_restoring), fontWeight = FontWeight.Bold)
                     } else {
-                        Text("Restore Backup", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.backup_restore_title), fontWeight = FontWeight.Bold)
                     }
                 }
             },
@@ -1664,7 +1765,7 @@ fun LocalBackupDetailView(
                     enabled = !isRestoring,
                     colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )
@@ -1676,11 +1777,11 @@ fun LocalBackupDetailView(
         AlertDialog(
             onDismissRequest = { backupToDelete = null },
             title = {
-                Text("Delete Backup Snapshot?", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = colorScheme.onSurface)
+                Text(stringResource(R.string.backup_delete_title), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = colorScheme.onSurface)
             },
             text = {
                 Text(
-                    text = "Are you sure you want to permanently delete '${target.fileName}'?",
+                    text = stringResource(R.string.backup_delete_body, target.fileName),
                     color = colorScheme.onSurfaceVariant
                 )
             },
@@ -1690,7 +1791,11 @@ fun LocalBackupDetailView(
                         coroutineScope.launch {
                             val ok = viewModel.unifiedBackupManager.deleteBackup(target)
                             if (ok) {
-                                Toast.makeText(context, "Backup deleted", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    LanguageService.getLocalizedString(context, R.string.backup_deleted_toast),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                             backupToDelete = null
                         }
@@ -1700,7 +1805,7 @@ fun LocalBackupDetailView(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Delete", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_delete), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1708,7 +1813,7 @@ fun LocalBackupDetailView(
                     onClick = { backupToDelete = null },
                     colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.onSurfaceVariant)
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )
@@ -1720,6 +1825,20 @@ fun LocalBackupDetailView(
             onDismiss = { showIntelligentImportWizard = false }
         )
     }
+}
+
+@Composable
+private fun localizedBackupFrequencyLabel(freq: BackupFrequency): String = when (freq) {
+    BackupFrequency.DAILY -> stringResource(R.string.label_daily)
+    BackupFrequency.WEEKLY -> stringResource(R.string.label_weekly)
+    BackupFrequency.MONTHLY -> stringResource(R.string.label_monthly)
+}
+
+@Composable
+private fun localizedBackupDestinationLabel(dest: BackupDestination): String = when (dest) {
+    BackupDestination.LOCAL -> stringResource(R.string.backup_device_label)
+    BackupDestination.GOOGLE_DRIVE -> stringResource(R.string.backup_cloud_label)
+    BackupDestination.BOTH -> stringResource(R.string.backup_dest_both)
 }
 
 /**
@@ -1736,6 +1855,11 @@ private fun BackupSnapshotCard(
     val financeColors = LocalFinanceColors.current
     val isCloud = item.destination == BackupDestination.GOOGLE_DRIVE
     val isBoth = item.destination == BackupDestination.BOTH
+    val displayDate = if (item.timestamp > 0L) {
+        LanguageService.formatLocalizedDate(item.timestamp, "dd MMM yyyy, HH:mm")
+    } else {
+        item.formattedDateTime
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
@@ -1781,7 +1905,7 @@ private fun BackupSnapshotCard(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "${item.formattedDateTime} • ${formatFileSize(item.fileSizeBytes)}",
+                            text = "$displayDate • ${formatFileSize(item.fileSizeBytes)}",
                             fontSize = 11.5.sp,
                             color = colorScheme.onSurfaceVariant
                         )
@@ -1798,9 +1922,9 @@ private fun BackupSnapshotCard(
                     ) {
                         Text(
                             text = when {
-                                isBoth -> "Cloud + Device"
-                                isCloud -> "Cloud"
-                                else -> "Device"
+                                isBoth -> stringResource(R.string.backup_cloud_and_device)
+                                isCloud -> stringResource(R.string.backup_cloud_label)
+                                else -> stringResource(R.string.backup_device_label)
                             },
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -1815,7 +1939,7 @@ private fun BackupSnapshotCard(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = "LATEST",
+                                text = stringResource(R.string.backup_latest_badge),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = colorScheme.onPrimaryContainer,
@@ -1839,7 +1963,7 @@ private fun BackupSnapshotCard(
                     border = BorderStroke(0.8.dp, financeColors.cardBorder)
                 ) {
                     Text(
-                        text = "${item.counts.transactionsCount} Transactions",
+                        text = stringResource(R.string.backup_tx_count, item.counts.transactionsCount),
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = colorScheme.onSurfaceVariant,
@@ -1852,7 +1976,7 @@ private fun BackupSnapshotCard(
                     border = BorderStroke(0.8.dp, financeColors.cardBorder)
                 ) {
                     Text(
-                        text = "${item.counts.accountsCount} Accounts",
+                        text = stringResource(R.string.backup_acc_count, item.counts.accountsCount),
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = colorScheme.onSurfaceVariant,
@@ -1865,7 +1989,7 @@ private fun BackupSnapshotCard(
                     border = BorderStroke(0.8.dp, financeColors.cardBorder)
                 ) {
                     Text(
-                        text = "${item.counts.budgetsCount} Budgets",
+                        text = stringResource(R.string.backup_bgt_count, item.counts.budgetsCount),
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = colorScheme.onSurfaceVariant,
@@ -1894,9 +2018,9 @@ private fun BackupSnapshotCard(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.height(34.dp)
                         ) {
-                            Icon(Icons.Default.Share, contentDescription = "Share", modifier = Modifier.size(14.dp))
+                            Icon(Icons.Default.Share, contentDescription = stringResource(R.string.backup_share_btn), modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Share", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.backup_share_btn), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
@@ -1906,7 +2030,7 @@ private fun BackupSnapshotCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = "Delete",
+                            contentDescription = stringResource(R.string.action_delete),
                             tint = financeColors.expense,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1929,7 +2053,7 @@ private fun BackupSnapshotCard(
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Restore", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.backup_restore_btn), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

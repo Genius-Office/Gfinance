@@ -15,16 +15,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.AccountEntity
 import com.example.domain.AppMode
 import com.example.domain.CategoryRegistry
 import com.example.domain.CurrencyService
-import com.example.domain.DataEntryConfig
 import com.example.domain.LocalAppMode
 import com.example.domain.OptionalEntryField
 import com.example.domain.PastEntryRecord
@@ -94,9 +94,9 @@ fun DataEntrySettingsDetailView(
         // 0. Quick Entry Settings (Settings -> Data Entry Settings -> Quick Entry)
         item {
             SettingsCardSection(
-                title = "Quick Entry",
+                title = stringResource(R.string.qe_title),
                 icon = Icons.Default.FlashOn,
-                subtitle = "Choose which accounts, categories & sub-categories appear in Quick Entry and the home screen widget"
+                subtitle = stringResource(R.string.set_de_qe_sub)
             ) {
                 OutlinedButton(
                     onClick = { showQuickEntrySettings = true },
@@ -107,7 +107,7 @@ fun DataEntrySettingsDetailView(
                 ) {
                     Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Configure Quick Entry Items, Order & Defaults", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.set_de_qe_btn), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -115,9 +115,9 @@ fun DataEntrySettingsDetailView(
         // 1. Group Recording
         item {
             SettingsCardSection(
-                title = "Group Recording",
+                title = stringResource(R.string.entry_group_recording),
                 icon = Icons.Default.Layers,
-                subtitle = "Expenses only · saves each item as its own normal entry"
+                subtitle = stringResource(R.string.set_de_group_sub)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -126,14 +126,14 @@ fun DataEntrySettingsDetailView(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
-                            text = "Enable Group Recording",
+                            text = stringResource(R.string.set_de_group_enable),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Fill in several items from one purchase on one screen and save once.",
+                            text = stringResource(R.string.set_de_group_sub),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -157,19 +157,19 @@ fun DataEntrySettingsDetailView(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "Example · One shopping trip (Total: 12,000)",
+                            text = stringResource(R.string.set_de_group_example_title),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                         Text(
-                            text = "4,000 Vegetables  ·  5,000 Cooking Oil  ·  2,000 Drinks  ·  1,000 Salt",
+                            text = stringResource(R.string.set_de_group_example_items),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.9f)
                         )
                         if (appMode == AppMode.LEARNER) {
                             Text(
-                                text = "When ON, a group icon appears next to Amount for expenses. Each saved row becomes an independent record you can edit or delete separately.",
+                                text = stringResource(R.string.set_de_group_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f),
                                 modifier = Modifier.padding(top = 2.dp)
@@ -183,18 +183,22 @@ fun DataEntrySettingsDetailView(
         // 2. Entry sections (Settings -> Data Entry Settings -> Entry sections)
         item {
             SettingsCardSection(
-                title = "Entry sections",
+                title = stringResource(R.string.set_de_sections_title),
                 icon = Icons.Default.ViewAgenda,
                 subtitle = if (appMode == AppMode.LEARNER)
-                    "Receipt and Note start hidden. Show, hide, or reorder optional sections here — changes apply to your next entry without deleting saved data."
-                else "Show, hide, or reorder optional entry sections"
+                    stringResource(R.string.set_de_sections_desc)
+                else stringResource(R.string.set_de_sections_short)
             ) {
                 // Locked required fields notice
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("Amount", "Account", "Category").forEach { reqLabel ->
+                    listOf(
+                        stringResource(R.string.label_amount),
+                        stringResource(R.string.label_account),
+                        stringResource(R.string.label_category)
+                    ).forEach { reqLabel ->
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
@@ -206,7 +210,7 @@ fun DataEntrySettingsDetailView(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Lock,
-                                    contentDescription = "Always visible",
+                                    contentDescription = stringResource(R.string.set_de_always_visible),
                                     modifier = Modifier.size(13.dp),
                                     tint = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
@@ -227,6 +231,8 @@ fun DataEntrySettingsDetailView(
 
                 orderedFields.forEachIndexed { index, field ->
                     val isVisible = config.isFieldVisible(field)
+                    val fieldLabel = optionalFieldLabel(field)
+                    val fieldDesc = optionalFieldDescription(field)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -235,19 +241,19 @@ fun DataEntrySettingsDetailView(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = field.label,
+                                text = fieldLabel,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             if (appMode == AppMode.LEARNER) {
                                 Text(
-                                    text = field.description,
+                                    text = fieldDesc,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -266,7 +272,7 @@ fun DataEntrySettingsDetailView(
                             enabled = index > 0,
                             modifier = Modifier.testTag("field_move_up_${field.id.lowercase()}")
                         ) {
-                            Icon(Icons.Default.ArrowUpward, contentDescription = "Move ${field.label} up")
+                            Icon(Icons.Default.ArrowUpward, contentDescription = stringResource(R.string.action_move_up))
                         }
                         IconButton(
                             onClick = {
@@ -282,7 +288,7 @@ fun DataEntrySettingsDetailView(
                             enabled = index < orderedFields.lastIndex,
                             modifier = Modifier.testTag("field_move_down_${field.id.lowercase()}")
                         ) {
-                            Icon(Icons.Default.ArrowDownward, contentDescription = "Move ${field.label} down")
+                            Icon(Icons.Default.ArrowDownward, contentDescription = stringResource(R.string.action_move_down))
                         }
                         Switch(
                             checked = isVisible,
@@ -303,12 +309,12 @@ fun DataEntrySettingsDetailView(
         // 3. Defaults
         item {
             SettingsCardSection(
-                title = "Defaults",
+                title = stringResource(R.string.set_de_defaults_title),
                 icon = Icons.AutoMirrored.Filled.PlaylistAddCheck,
-                subtitle = "Prefill new entries faster (always editable)"
+                subtitle = stringResource(R.string.set_de_defaults_sub)
             ) {
                 Text(
-                    text = "Default entry type",
+                    text = stringResource(R.string.set_de_default_type),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface
@@ -317,7 +323,11 @@ fun DataEntrySettingsDetailView(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("EXPENSE" to "Expense", "INCOME" to "Income", "TRANSFER" to "Transfer").forEach { (key, label) ->
+                    listOf(
+                        "EXPENSE" to stringResource(R.string.type_expense),
+                        "INCOME" to stringResource(R.string.type_income),
+                        "TRANSFER" to stringResource(R.string.type_transfer)
+                    ).forEach { (key, label) ->
                         FilterChip(
                             selected = config.defaultEntryType == key,
                             onClick = {
@@ -335,13 +345,13 @@ fun DataEntrySettingsDetailView(
 
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Default Records view",
+                    text = stringResource(R.string.set_de_default_records_view),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Which tab Records opens on first (Daily is default)",
+                    text = stringResource(R.string.set_de_default_records_sub),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -351,10 +361,10 @@ fun DataEntrySettingsDetailView(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
-                        "TODAY" to "Today",
-                        "DAILY" to "Daily",
-                        "MONTHLY" to "Monthly",
-                        "CALENDAR" to "Calendar"
+                        "TODAY" to stringResource(R.string.label_today),
+                        "DAILY" to stringResource(R.string.label_daily),
+                        "MONTHLY" to stringResource(R.string.label_monthly),
+                        "CALENDAR" to stringResource(R.string.label_calendar)
                     ).forEach { (key, label) ->
                         FilterChip(
                             selected = config.defaultRecordsView.equals(key, ignoreCase = true),
@@ -370,7 +380,8 @@ fun DataEntrySettingsDetailView(
                 }
 
                 // Default account selector
-                val selectedAccName = accounts.find { it.id == config.defaultAccountId }?.name ?: "Last used account"
+                val lastUsedAccLabel = stringResource(R.string.set_de_last_used_acc)
+                val selectedAccName = accounts.find { it.id == config.defaultAccountId }?.name ?: lastUsedAccLabel
                 Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedCard(
                         modifier = Modifier
@@ -389,7 +400,7 @@ fun DataEntrySettingsDetailView(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Default Account",
+                                    text = stringResource(R.string.set_de_default_acc),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -401,7 +412,7 @@ fun DataEntrySettingsDetailView(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Choose default account")
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.set_de_choose_default_acc))
                         }
                     }
                     DropdownMenu(
@@ -409,7 +420,7 @@ fun DataEntrySettingsDetailView(
                         onDismissRequest = { showAccountMenu = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Last used account") },
+                            text = { Text(lastUsedAccLabel) },
                             onClick = {
                                 viewModel.updateDataEntryConfig { copy(defaultAccountId = 0L) }
                                 showAccountMenu = false
@@ -428,7 +439,8 @@ fun DataEntrySettingsDetailView(
                 }
 
                 // Default category selector
-                val selectedCatLabel = config.defaultCategory.ifBlank { "Last used category" }
+                val lastUsedCatLabel = stringResource(R.string.set_de_last_used_cat)
+                val selectedCatLabel = config.defaultCategory.ifBlank { lastUsedCatLabel }
                 Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedCard(
                         modifier = Modifier
@@ -447,7 +459,7 @@ fun DataEntrySettingsDetailView(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Default Category",
+                                    text = stringResource(R.string.set_de_default_cat),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -459,7 +471,7 @@ fun DataEntrySettingsDetailView(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Choose default category")
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.set_de_choose_default_cat))
                         }
                     }
                     DropdownMenu(
@@ -467,7 +479,7 @@ fun DataEntrySettingsDetailView(
                         onDismissRequest = { showCategoryMenu = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Last used category") },
+                            text = { Text(lastUsedCatLabel) },
                             onClick = {
                                 viewModel.updateDataEntryConfig { copy(defaultCategory = "") }
                                 showCategoryMenu = false
@@ -490,13 +502,13 @@ fun DataEntrySettingsDetailView(
         // 4. Smart Suggestions
         item {
             SettingsCardSection(
-                title = "Suggestions",
+                title = stringResource(R.string.set_de_suggestions_title),
                 icon = Icons.Default.TipsAndUpdates,
-                subtitle = "All suggestions run locally on this device"
+                subtitle = stringResource(R.string.set_de_suggestions_sub)
             ) {
                 SuggestionToggleRow(
-                    title = "Enable Suggestions",
-                    subtitle = "Master switch for all smart entry hints",
+                    title = stringResource(R.string.set_de_enable_suggestions),
+                    subtitle = stringResource(R.string.set_de_enable_suggestions_sub),
                     checked = config.suggestionsEnabled,
                     testTag = "suggestions_master_switch",
                     onCheckedChange = { enabled ->
@@ -505,40 +517,40 @@ fun DataEntrySettingsDetailView(
                 )
                 HorizontalDivider()
                 SuggestionToggleRow(
-                    title = "Show Last used & Most used in pickers",
-                    subtitle = "Show quick ranking sections above the full account and category lists",
+                    title = stringResource(R.string.set_de_show_ranking),
+                    subtitle = stringResource(R.string.set_de_show_ranking_sub),
                     checked = config.showPickerQuickSuggestions,
                     enabled = config.suggestionsEnabled,
                     testTag = "suggestions_picker_quick_switch",
                     onCheckedChange = { viewModel.updateDataEntryConfig { copy(showPickerQuickSuggestions = it) } }
                 )
                 SuggestionToggleRow(
-                    title = "Suggest Descriptions",
-                    subtitle = "Show past titles and saved phrases while typing",
+                    title = stringResource(R.string.set_de_suggest_desc),
+                    subtitle = stringResource(R.string.set_de_suggest_desc_sub),
                     checked = config.suggestDescriptions,
                     enabled = config.suggestionsEnabled,
                     testTag = "suggestions_descriptions_switch",
                     onCheckedChange = { viewModel.updateDataEntryConfig { copy(suggestDescriptions = it) } }
                 )
                 SuggestionToggleRow(
-                    title = "Suggest Categories",
-                    subtitle = "Fill usual category when picking a description",
+                    title = stringResource(R.string.set_de_suggest_cats),
+                    subtitle = stringResource(R.string.set_de_suggest_cats_sub),
                     checked = config.suggestCategories,
                     enabled = config.suggestionsEnabled,
                     testTag = "suggestions_categories_switch",
                     onCheckedChange = { viewModel.updateDataEntryConfig { copy(suggestCategories = it) } }
                 )
                 SuggestionToggleRow(
-                    title = "Suggest Accounts",
-                    subtitle = "Preselect your most recently used account",
+                    title = stringResource(R.string.set_de_suggest_accs),
+                    subtitle = stringResource(R.string.set_de_last_used_acc),
                     checked = config.suggestAccounts,
                     enabled = config.suggestionsEnabled,
                     testTag = "suggestions_accounts_switch",
                     onCheckedChange = { viewModel.updateDataEntryConfig { copy(suggestAccounts = it) } }
                 )
                 SuggestionToggleRow(
-                    title = "Suggest Amounts",
-                    subtitle = "Offer quick amount presets and past amounts",
+                    title = stringResource(R.string.set_de_suggest_amts),
+                    subtitle = stringResource(R.string.set_de_suggest_amts_sub),
                     checked = config.suggestAmounts,
                     enabled = config.suggestionsEnabled,
                     testTag = "suggestions_amounts_switch",
@@ -558,7 +570,7 @@ fun DataEntrySettingsDetailView(
                     ) {
                         Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Saved Phrases", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.entry_saved_phrases), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = { showClearHistoryConfirm = true },
@@ -571,7 +583,7 @@ fun DataEntrySettingsDetailView(
                     ) {
                         Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Clear History", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.set_de_clear_history), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -580,9 +592,9 @@ fun DataEntrySettingsDetailView(
         // 5. Quick Amount Presets
         item {
             SettingsCardSection(
-                title = "Quick Amounts",
+                title = stringResource(R.string.set_de_quick_amounts),
                 icon = Icons.Default.AddCircleOutline,
-                subtitle = "Tap buttons such as +1,000 and +5,000 on entry screens"
+                subtitle = stringResource(R.string.set_de_quick_amounts_sub)
             ) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -615,7 +627,7 @@ fun DataEntrySettingsDetailView(
                                     ) {
                                         Icon(
                                             Icons.Default.Close,
-                                            contentDescription = "Remove preset $amt",
+                                            contentDescription = stringResource(R.string.action_delete),
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -645,7 +657,7 @@ fun DataEntrySettingsDetailView(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Add Preset", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.set_de_add_preset), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = { viewModel.resetQuickAmounts() },
@@ -653,7 +665,7 @@ fun DataEntrySettingsDetailView(
                             .heightIn(min = 48.dp)
                             .testTag("reset_quick_amounts_button")
                     ) {
-                        Text("Reset")
+                        Text(stringResource(R.string.action_reset))
                     }
                 }
             }
@@ -662,7 +674,7 @@ fun DataEntrySettingsDetailView(
 
     if (showSavedPhrasesDialog) {
         CustomizeDescriptionWordsDialog(
-            initialCategory = config.defaultCategory.ifBlank { "Food & Beverages" },
+            initialCategory = config.defaultCategory.ifBlank { availableCategories.firstOrNull() ?: "" },
             pastFeedEntries = pastFeedEntries,
             onDismiss = { showSavedPhrasesDialog = false },
             onWordUpdated = { }
@@ -672,9 +684,9 @@ fun DataEntrySettingsDetailView(
     if (showClearHistoryConfirm) {
         AlertDialog(
             onDismissRequest = { showClearHistoryConfirm = false },
-            title = { Text("Clear Suggestion History?") },
+            title = { Text(stringResource(R.string.set_de_clear_hist_title)) },
             text = {
-                Text("Past descriptions and amounts recorded before now will no longer appear as suggestions. Your transactions and saved phrases stay intact.")
+                Text(stringResource(R.string.set_de_clear_hist_body))
             },
             confirmButton = {
                 Button(
@@ -684,11 +696,11 @@ fun DataEntrySettingsDetailView(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Clear")
+                    Text(stringResource(R.string.action_clear))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearHistoryConfirm = false }) { Text("Cancel") }
+                TextButton(onClick = { showClearHistoryConfirm = false }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
@@ -699,12 +711,18 @@ fun DataEntrySettingsDetailView(
                 showAddPresetDialog = false
                 editingPresetIndex = null
             },
-            title = { Text(if (editingPresetIndex != null) "Edit Quick Amount" else "Add Quick Amount") },
+            title = {
+                Text(
+                    stringResource(
+                        if (editingPresetIndex != null) R.string.set_de_edit_quick_amt else R.string.set_de_add_quick_amt
+                    )
+                )
+            },
             text = {
                 OutlinedTextField(
                     value = presetInputStr,
                     onValueChange = { presetInputStr = formatAmountWithCommas(it) },
-                    label = { Text("Amount ($baseCurrency)") },
+                    label = { Text(stringResource(R.string.records_amount_currency, baseCurrency)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier
@@ -733,7 +751,7 @@ fun DataEntrySettingsDetailView(
                     },
                     modifier = Modifier.testTag("quick_amount_dialog_save")
                 ) {
-                    Text("Save")
+                    Text(stringResource(R.string.action_save))
                 }
             },
             dismissButton = {
@@ -742,10 +760,26 @@ fun DataEntrySettingsDetailView(
                         showAddPresetDialog = false
                         editingPresetIndex = null
                     }
-                ) { Text("Cancel") }
+                ) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
+}
+
+@Composable
+private fun optionalFieldLabel(field: OptionalEntryField): String = when (field) {
+    OptionalEntryField.DESCRIPTION -> stringResource(R.string.label_description)
+    OptionalEntryField.NOTE -> stringResource(R.string.label_note)
+    OptionalEntryField.RECURRENCE -> stringResource(R.string.entry_repeat_plan)
+    OptionalEntryField.RECEIPT -> stringResource(R.string.label_receipt)
+}
+
+@Composable
+private fun optionalFieldDescription(field: OptionalEntryField): String = when (field) {
+    OptionalEntryField.DESCRIPTION -> stringResource(R.string.qe_desc_hint)
+    OptionalEntryField.NOTE -> stringResource(R.string.qe_note_hint)
+    OptionalEntryField.RECURRENCE -> stringResource(R.string.entry_recurrence_options)
+    OptionalEntryField.RECEIPT -> stringResource(R.string.entry_attach_receipt_photo)
 }
 
 @Composable
@@ -783,7 +817,7 @@ private fun SettingsCardSection(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
@@ -819,7 +853,7 @@ private fun SuggestionToggleRow(
                 fontWeight = FontWeight.Medium,
                 color = if (enabled) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(

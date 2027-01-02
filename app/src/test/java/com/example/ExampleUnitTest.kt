@@ -274,13 +274,13 @@ class ExampleUnitTest {
         val spanish = com.example.domain.AppLanguage.SPANISH
         assertEquals(4, spanish.orderIndex)
 
-        // Test Swahili Localization
-        assertEquals("Dashibodi", com.example.domain.LanguageService.getString("nav_dashboard", swahili))
-        assertEquals("Kumbukumbu", com.example.domain.LanguageService.getString("nav_records", swahili))
+        // Test Swahili Localization (Page 2 Word List)
+        assertEquals("Nyumbani", com.example.domain.LanguageService.getString("nav_dashboard", swahili))
+        assertEquals("Miamala", com.example.domain.LanguageService.getString("nav_records", swahili))
         assertEquals("Bajeti", com.example.domain.LanguageService.getString("nav_budgets", swahili))
         assertEquals("Malengo", com.example.domain.LanguageService.getString("nav_milestones", swahili))
-        assertEquals("Shajara", com.example.domain.LanguageService.getString("nav_journal", swahili))
-        assertEquals("Ushauri wa AI", com.example.domain.LanguageService.getString("nav_advisory", swahili))
+        assertEquals("Mipango", com.example.domain.LanguageService.getString("nav_journal", swahili))
+        assertEquals("Mshauri", com.example.domain.LanguageService.getString("nav_advisory", swahili))
         assertEquals("Mipangilio", com.example.domain.LanguageService.getString("nav_settings", swahili))
 
         // Test Glossary

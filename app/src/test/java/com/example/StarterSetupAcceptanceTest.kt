@@ -140,7 +140,7 @@ class StarterSetupAcceptanceTest {
 
         val swAccounts = db.accountDao().getAllAccountsList()
         val swBySourceId = swAccounts.associateBy { it.sourceId }
-        assertEquals("Fedha Mkononi", swBySourceId[StarterCatalog.ID_ACC_CASH]!!.name)
+        assertEquals("Pesa Mkononi", swBySourceId[StarterCatalog.ID_ACC_CASH]!!.name)
         assertEquals("Taslimu", swBySourceId[StarterCatalog.ID_ACC_CASH]!!.group)
         assertEquals("Pesa za Simu", swBySourceId[StarterCatalog.ID_ACC_MPESA]!!.group)
         assertEquals("Benki", swBySourceId[StarterCatalog.ID_ACC_NMB]!!.group)
@@ -286,7 +286,7 @@ class StarterSetupAcceptanceTest {
     fun acceptance6_smsDetectionAndImportStillMatchAccountsAfterRenamingOrTranslation() = runBlocking {
         starterManager.seedOnFreshInstallIfEmpty(language = AppLanguage.ENGLISH)
 
-        // Translate to Kiswahili ("Cash in Hand" -> "Fedha Mkononi") AND rename M-Pesa -> "Simu Yangu"
+        // Translate to Kiswahili ("Cash in Hand" -> "Pesa Mkononi") AND rename M-Pesa -> "Simu Yangu"
         starterManager.applyLanguageToStarterAccounts(AppLanguage.SWAHILI)
         val mpesaAcc = db.accountDao().getAllAccountsList().first { it.sourceId == StarterCatalog.ID_ACC_MPESA }
         assertTrue(catalogManager.editAccount(mpesaAcc.id, "Simu Yangu", "mobile", "#DC2626").success)
@@ -295,7 +295,7 @@ class StarterSetupAcceptanceTest {
         val renamedMpesa = currentAccounts.first { it.id == mpesaAcc.id }
         val translatedCash = currentAccounts.first { it.sourceId == StarterCatalog.ID_ACC_CASH }
         assertEquals("Simu Yangu", renamedMpesa.name)
-        assertEquals("Fedha Mkononi", translatedCash.name)
+        assertEquals("Pesa Mkononi", translatedCash.name)
 
         // 1. SMS detection still matches renamed "Simu Yangu" via fixed sourceId & senderIds!
         val ownSmsAccounts = currentAccounts.map { acc ->

@@ -19,14 +19,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.domain.CategoryRegistry
-import com.example.domain.ExpenseGroup
 import com.example.ui.FinanceViewModel
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.SlateGrey300
@@ -141,13 +142,13 @@ fun EvaluatorGroupSettingsDialog(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "Group Settings",
+                                text = stringResource(R.string.eval_groups_title),
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 17.sp
                             )
                             Text(
-                                text = "Distribute expenses and manage groups",
+                                text = stringResource(R.string.eval_groups_subtitle),
                                 color = SlateGrey400,
                                 fontSize = 11.5.sp
                             )
@@ -158,7 +159,7 @@ fun EvaluatorGroupSettingsDialog(
                         onClick = onDismiss,
                         modifier = Modifier.testTag("close_evaluator_settings_button")
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = SlateGrey300)
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close), tint = SlateGrey300)
                     }
                 }
 
@@ -198,10 +199,12 @@ fun EvaluatorGroupSettingsDialog(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Distribute Expenses",
+                                text = stringResource(R.string.eval_groups_tab_distribute),
                                 color = if (selectedTab == 0) Color.White else Color.LightGray,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -231,10 +234,12 @@ fun EvaluatorGroupSettingsDialog(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Expense Groups (${expenseGroups.size})",
+                                text = stringResource(R.string.eval_groups_tab_groups, expenseGroups.size),
                                 color = if (selectedTab == 1) Color.White else Color.LightGray,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -247,7 +252,7 @@ fun EvaluatorGroupSettingsDialog(
                     // TAB 0: Distribute Expenses
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Assign each expense category to any available group (Necessity, Essentials, Investments, or custom groups).",
+                            text = stringResource(R.string.eval_groups_distribute_hint),
                             color = Color.LightGray,
                             fontSize = 11.5.sp,
                             modifier = Modifier.padding(bottom = 8.dp)
@@ -262,7 +267,7 @@ fun EvaluatorGroupSettingsDialog(
                             OutlinedTextField(
                                 value = searchQuery,
                                 onValueChange = { searchQuery = it },
-                                placeholder = { Text("Filter expenses...", fontSize = 12.sp, color = SlateGrey400) },
+                                placeholder = { Text(stringResource(R.string.eval_groups_filter_hint), fontSize = 12.sp, color = SlateGrey400) },
                                 singleLine = true,
                                 modifier = Modifier
                                     .weight(1f)
@@ -280,7 +285,7 @@ fun EvaluatorGroupSettingsDialog(
                                 trailingIcon = {
                                     if (searchQuery.isNotEmpty()) {
                                         IconButton(onClick = { searchQuery = "" }) {
-                                            Icon(Icons.Default.Clear, contentDescription = "Clear", tint = SlateGrey400, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.action_clear), tint = SlateGrey400, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                 }
@@ -295,7 +300,7 @@ fun EvaluatorGroupSettingsDialog(
                             ) {
                                 Icon(
                                     imageVector = if (showAddCategoryField) Icons.Default.Close else Icons.Default.Add,
-                                    contentDescription = "Add Category",
+                                    contentDescription = stringResource(R.string.eval_groups_add_cat),
                                     tint = PureWhite
                                 )
                             }
@@ -310,12 +315,12 @@ fun EvaluatorGroupSettingsDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
-                                    Text("Add & Categorize Custom Expense", fontSize = 12.sp, color = PureWhite, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.eval_groups_add_custom_title), fontSize = 12.sp, color = PureWhite, fontWeight = FontWeight.Bold)
                                     Spacer(modifier = Modifier.height(6.dp))
                                     OutlinedTextField(
                                         value = newCategoryInput,
                                         onValueChange = { newCategoryInput = it },
-                                        placeholder = { Text("Expense name...", fontSize = 12.sp, color = SlateGrey400) },
+                                        placeholder = { Text(stringResource(R.string.eval_groups_expense_name_hint), fontSize = 12.sp, color = SlateGrey400) },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth(),
                                         colors = OutlinedTextFieldDefaults.colors(
@@ -382,7 +387,7 @@ fun EvaluatorGroupSettingsDialog(
                                                     }
                                                     Icon(
                                                         Icons.Default.ArrowDropDown,
-                                                        contentDescription = "Select Expense Group",
+                                                        contentDescription = stringResource(R.string.action_select),
                                                         tint = Color.LightGray,
                                                         modifier = Modifier.size(18.dp)
                                                     )
@@ -448,7 +453,7 @@ fun EvaluatorGroupSettingsDialog(
                                             ),
                                             modifier = Modifier.height(44.dp)
                                         ) {
-                                            Text("Assign", fontSize = 12.sp, color = PureWhite)
+                                            Text(stringResource(R.string.eval_groups_assign_btn), fontSize = 12.sp, color = PureWhite)
                                         }
                                     }
                                 }
@@ -492,7 +497,7 @@ fun EvaluatorGroupSettingsDialog(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = "Group: ${currentGroup?.name ?: currentGroupName}",
+                                                text = stringResource(R.string.eval_groups_group_val, currentGroup?.name ?: currentGroupName),
                                                 color = SlateGrey400,
                                                 fontSize = 10.5.sp
                                             )
@@ -580,7 +585,7 @@ fun EvaluatorGroupSettingsDialog(
                             .weight(1f)
                     ) {
                         Text(
-                            text = "Manage groups used to evaluate spending. Add custom groups or distribute expenses across Necessity, Essentials, and Investments.",
+                            text = stringResource(R.string.eval_groups_manage_hint),
                             color = Color.LightGray,
                             fontSize = 11.5.sp,
                             modifier = Modifier.padding(bottom = 8.dp)
@@ -630,7 +635,7 @@ fun EvaluatorGroupSettingsDialog(
                                                             shape = RoundedCornerShape(4.dp)
                                                         ) {
                                                             Text(
-                                                                text = "Default",
+                                                                text = stringResource(R.string.eval_groups_default_badge),
                                                                 color = SlateGrey300,
                                                                 fontSize = 9.sp,
                                                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
@@ -657,7 +662,7 @@ fun EvaluatorGroupSettingsDialog(
                                             ) {
                                                 Icon(
                                                     Icons.Default.Delete,
-                                                    contentDescription = "Delete Group",
+                                                    contentDescription = stringResource(R.string.eval_groups_delete_cd),
                                                     tint = Color(0xFFF87171),
                                                     modifier = Modifier.size(18.dp)
                                                 )
@@ -676,7 +681,7 @@ fun EvaluatorGroupSettingsDialog(
                                 ) {
                                     Column(modifier = Modifier.padding(12.dp)) {
                                         Text(
-                                            text = "+ Add New Expense Group",
+                                            text = stringResource(R.string.eval_groups_add_new_title),
                                             color = PureWhite,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.5.sp
@@ -686,7 +691,7 @@ fun EvaluatorGroupSettingsDialog(
                                         OutlinedTextField(
                                             value = newGroupName,
                                             onValueChange = { newGroupName = it },
-                                            placeholder = { Text("Group Name (e.g. Leisure, Giving, Charity)", fontSize = 12.sp, color = SlateGrey400) },
+                                            placeholder = { Text(stringResource(R.string.eval_groups_name_hint), fontSize = 12.sp, color = SlateGrey400) },
                                             singleLine = true,
                                             modifier = Modifier.fillMaxWidth().testTag("new_group_name_input"),
                                             colors = OutlinedTextFieldDefaults.colors(
@@ -706,7 +711,7 @@ fun EvaluatorGroupSettingsDialog(
                                         OutlinedTextField(
                                             value = newGroupDesc,
                                             onValueChange = { newGroupDesc = it },
-                                            placeholder = { Text("Brief description of what belongs here", fontSize = 12.sp, color = SlateGrey400) },
+                                            placeholder = { Text(stringResource(R.string.eval_groups_desc_hint), fontSize = 12.sp, color = SlateGrey400) },
                                             singleLine = true,
                                             modifier = Modifier.fillMaxWidth(),
                                             colors = OutlinedTextFieldDefaults.colors(
@@ -724,7 +729,7 @@ fun EvaluatorGroupSettingsDialog(
                                         Spacer(modifier = Modifier.height(8.dp))
 
                                         // Color picker with 40.dp touch targets and crisp 26.dp centered swatches
-                                        Text("Pick Group Color:", fontSize = 11.sp, color = SlateGrey300)
+                                        Text(stringResource(R.string.eval_groups_pick_color), fontSize = 11.sp, color = SlateGrey300)
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Row(
                                             modifier = Modifier
@@ -777,7 +782,7 @@ fun EvaluatorGroupSettingsDialog(
                                         ) {
                                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Add Group", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = PureWhite)
+                                            Text(stringResource(R.string.eval_groups_add_btn), fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = PureWhite)
                                         }
                                     }
                                 }
@@ -791,7 +796,7 @@ fun EvaluatorGroupSettingsDialog(
                                 ) {
                                     Icon(Icons.Default.Restore, contentDescription = null, tint = SlateGrey400, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Reset Groups & Categorizations to Default", color = SlateGrey400, fontSize = 11.5.sp)
+                                    Text(stringResource(R.string.eval_groups_reset_btn), color = SlateGrey400, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -813,7 +818,7 @@ fun EvaluatorGroupSettingsDialog(
                         contentColor = PureWhite
                     )
                 ) {
-                    Text("Done", color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    Text(stringResource(R.string.action_done), color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                 }
             }
         }
@@ -822,9 +827,9 @@ fun EvaluatorGroupSettingsDialog(
     if (showResetConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showResetConfirmDialog = false },
-            title = { Text("Reset Expense Groups?", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.eval_groups_reset_title), fontWeight = FontWeight.Bold) },
             text = {
-                Text("This will restore Necessity, Essentials, and Investments to default and remove any custom expense groups and category mappings.")
+                Text(stringResource(R.string.eval_groups_reset_body))
             },
             confirmButton = {
                 Button(
@@ -834,11 +839,11 @@ fun EvaluatorGroupSettingsDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626), contentColor = PureWhite)
                 ) {
-                    Text("Reset to Default", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.eval_groups_reset_confirm), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showResetConfirmDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showResetConfirmDialog = false }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }

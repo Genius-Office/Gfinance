@@ -10,6 +10,7 @@ import android.graphics.*
 import android.widget.RemoteViews
 import androidx.core.graphics.ColorUtils
 import com.example.R
+import com.example.domain.LanguageService
 import com.example.domain.WidgetConfig
 import com.example.domain.WidgetPreferences
 import com.example.ui.QuickEntryActivity
@@ -30,6 +31,7 @@ class QuickEntryWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int,
             config: WidgetConfig
         ) {
+            LanguageService.initialize(context)
             val bitmap = createWidgetButtonBitmap(config)
             try {
                 updateAppWidgetWithBitmap(context, appWidgetManager, appWidgetId, bitmap)
@@ -55,6 +57,7 @@ class QuickEntryWidgetProvider : AppWidgetProvider() {
             appWidgetIds: IntArray,
             config: WidgetConfig
         ) {
+            LanguageService.initialize(context)
             val bitmap = createWidgetButtonBitmap(config)
             try {
                 for (appWidgetId in appWidgetIds) {
@@ -75,6 +78,10 @@ class QuickEntryWidgetProvider : AppWidgetProvider() {
         ) {
             val views = RemoteViews(context.packageName, R.layout.widget_floating_quick_entry)
             views.setImageViewBitmap(R.id.widget_button_image, bitmap)
+            views.setContentDescription(
+                R.id.widget_button_image,
+                LanguageService.getLocalizedString(context, R.string.widget_cd_open_quick_entry)
+            )
 
             // Setup intent to launch QuickEntryActivity directly without opening the full app
             val intent = Intent(context, QuickEntryActivity::class.java).apply {

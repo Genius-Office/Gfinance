@@ -2,17 +2,27 @@ package com.example.domain
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.Configuration
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.PluralsRes
+import androidx.annotation.StringRes
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
+import com.example.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 /**
  * Supported Languages in GFinance.
- * As requested:
  * Option 1: English (Default)
- * Option 2: Swahili (Kiswahili)
- * Followed by other international & regional languages.
+ * Option 2: Swahili (Kiswahili) — full app localization via res/values-sw/strings.xml
+ * Followed by additional international & regional languages (falling back to English
+ * with Arabic RTL layout support).
  */
 enum class AppLanguage(
     val code: String,
@@ -41,7 +51,7 @@ enum class AppLanguage(
         subtitle = "Option 2 • Lugha ya Kiswahili (Afrika Mashariki)",
         flag = "🇹🇿",
         orderIndex = 2,
-        sampleGreeting = "Karibu GFinance - Mfumo madhubuti wa usimamizi wa fedha, bajeti na akiba.",
+        sampleGreeting = "Karibu GFinance - Mfumo rahisi wa kusimamia pesa, bajeti na akiba.",
         regionLabel = "Afrika Mashariki (Tanzania, Kenya, Uganda, Rwanda, DRC)"
     ),
     FRENCH(
@@ -117,14 +127,15 @@ enum class AppLanguage(
 
     companion object {
         fun fromCode(code: String?): AppLanguage {
-            if (code == null) return ENGLISH
-            return values().firstOrNull { it.code.equals(code, ignoreCase = true) } ?: ENGLISH
+            if (code.isNullOrBlank()) return ENGLISH
+            val base = code.trim().substringBefore('-').substringBefore('_')
+            return entries.firstOrNull { it.code.equals(base, ignoreCase = true) } ?: ENGLISH
         }
     }
 }
 
 /**
- * Glossary item for financial phrases in different languages
+ * Glossary item for financial phrases in English & Swahili.
  */
 data class FinancialGlossaryItem(
     val termKey: String,
@@ -136,7 +147,15 @@ data class FinancialGlossaryItem(
 )
 
 /**
- * Centralized Language & Localization Service.
+ * Centralized Android Per-App Language & Localization Service.
+ *
+ * - Single source of truth for English & Kiswahili UI strings: res/values/strings.xml and
+ *   res/values-sw/strings.xml, applied via AppCompatDelegate.setApplicationLocales().
+ * - Persists selected language code in SharedPreferences alongside AppCompat's per-app locale
+ *   storage so receivers, widgets, and background jobs resolve localized resources on API 24-36.
+ * - Preserves the additional 7 listed languages (falling back to English, Arabic RTL kept).
+ * - Formats dates with Swahili month/day names when Kiswahili is active while keeping currency
+ *   and numeric formatting unchanged.
  */
 object LanguageService {
     private const val PREFS_NAME = "gfinance_language_prefs"
@@ -150,18 +169,40 @@ object LanguageService {
     private val initLock = Any()
 
     fun initialize(context: Context) {
-        if (sharedPreferences != null) return
-        synchronized(initLock) {
-            if (sharedPreferences != null) return
-            val appCtx = context.applicationContext ?: context
-            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            sharedPreferences = prefs
-            val savedCode = prefs.getString(KEY_LANG_CODE, "en")
-            _currentLanguage.value = AppLanguage.fromCode(savedCode)
+        val appCtx = context.applicationContext ?: context
+        val prefs = sharedPreferences ?: synchronized(initLock) {
+            sharedPreferences ?: appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also {
+                sharedPreferences = it
+            }
+        }
+
+        // Prefer Android system per-app locale if already set (e.g. from Android 13+ App Languages)
+        val systemAppLocaleCode = runCatching {
+            val locales = AppCompatDelegate.getApplicationLocales()
+            if (!locales.isEmpty) locales[0]?.language else null
+        }.getOrNull()
+
+        val savedCode = prefs.getString(KEY_LANG_CODE, null)
+        val resolved = when {
+            !systemAppLocaleCode.isNullOrBlank() -> AppLanguage.fromCode(systemAppLocaleCode)
+            !savedCode.isNullOrBlank() -> AppLanguage.fromCode(savedCode)
+            else -> AppLanguage.ENGLISH
+        }
+
+        if (savedCode != resolved.code) {
+            prefs.edit().putString(KEY_LANG_CODE, resolved.code).apply()
+        }
+        _currentLanguage.value = resolved
+        applyProcessLocale(resolved)
+
+        // Ensure AppCompat per-app locales match saved preference on API 24-32
+        if (systemAppLocaleCode.isNullOrBlank() && resolved != AppLanguage.ENGLISH) {
+            applyAppCompatLocales(resolved)
         }
     }
 
     fun setLanguage(context: Context, language: AppLanguage) {
+        val previous = _currentLanguage.value
         _currentLanguage.value = language
         val appCtx = context.applicationContext ?: context
         val prefs = sharedPreferences ?: synchronized(initLock) {
@@ -169,757 +210,325 @@ object LanguageService {
                 sharedPreferences = it
             }
         }
-        prefs.edit().putString(KEY_LANG_CODE, language.code)?.apply()
+        prefs.edit().putString(KEY_LANG_CODE, language.code).apply()
+        applyProcessLocale(language)
+        if (previous != language || getAppliedAppCompatLocaleCode() != language.code) {
+            applyAppCompatLocales(language)
+        }
+    }
 
-        // Update default locale
-        try {
-            val locale = Locale.forLanguageTag(language.code)
-            Locale.setDefault(locale)
-            val config = appCtx.resources.configuration
-            config.setLocale(locale)
-        } catch (e: Exception) {
-            e.printStackTrace()
+    private fun getAppliedAppCompatLocaleCode(): String? = runCatching {
+        val locales = AppCompatDelegate.getApplicationLocales()
+        if (!locales.isEmpty) locales[0]?.language else null
+    }.getOrNull()
+
+    private fun applyProcessLocale(language: AppLanguage) {
+        runCatching {
+            Locale.setDefault(localeFor(language))
+        }
+    }
+
+    private fun applyAppCompatLocales(language: AppLanguage) {
+        val locales = LocaleListCompat.forLanguageTags(language.code)
+        runCatching {
+            val mainLooper = Looper.getMainLooper()
+            if (mainLooper == null || Looper.myLooper() == mainLooper) {
+                AppCompatDelegate.setApplicationLocales(locales)
+            } else {
+                Handler(mainLooper).post {
+                    runCatching { AppCompatDelegate.setApplicationLocales(locales) }
+                }
+            }
         }
     }
 
     /**
-     * Translated term lookup with complete fallback
+     * Returns the Locale used for dates and Android resource resolution.
+     * Swahili uses sw-TZ so month/day names appear in everyday Tanzanian Swahili.
      */
-    fun getString(key: String, language: AppLanguage = _currentLanguage.value): String {
-        val langMap = translations[language.code] ?: translations["en"] ?: emptyMap()
-        return langMap[key] ?: translations["en"]?.get(key) ?: key
+    fun localeFor(language: AppLanguage = _currentLanguage.value): Locale = when (language) {
+        AppLanguage.SWAHILI -> Locale.forLanguageTag("sw-TZ")
+        AppLanguage.ENGLISH -> Locale.US
+        else -> Locale.forLanguageTag(language.code)
     }
 
     /**
-     * Returns a concise localized bottom-bar navigation label (suitable for compact 6/7-tab layouts)
-     * so non-English locales never revert to English fallbacks.
+     * Returns a Context configured with the chosen app language so widgets, BroadcastReceivers,
+     * JobServices, notifications, and ViewModel toasts always resolve res/values-sw/strings.xml
+     * vs res/values/strings.xml on every Android version (API 24-36).
      */
-    fun getShortNavLabel(navKey: String, language: AppLanguage = _currentLanguage.value): String {
-        val shortKey = if (navKey.endsWith("_short")) navKey else "${navKey}_short"
-        val langMap = translations[language.code] ?: translations["en"] ?: emptyMap()
-        return langMap[shortKey]
-            ?: langMap[navKey]
-            ?: translations["en"]?.get(shortKey)
-            ?: getString(navKey, language)
+    fun localizedContext(context: Context, language: AppLanguage = _currentLanguage.value): Context {
+        return runCatching {
+            val config = Configuration(context.resources.configuration)
+            val targetLocale = when (language) {
+                AppLanguage.SWAHILI -> Locale.forLanguageTag("sw")
+                AppLanguage.ENGLISH -> Locale.ENGLISH
+                else -> Locale.forLanguageTag(language.code)
+            }
+            config.setLocale(targetLocale)
+            config.setLayoutDirection(targetLocale)
+            context.createConfigurationContext(config)
+        }.getOrElse { context }
     }
 
-    // Comprehensive translations for UI elements across all supported languages
-    private val translations: Map<String, Map<String, String>> = mapOf(
-        "en" to mapOf(
-            "app_title" to "GFinance",
-            "nav_dashboard" to "Dashboard",
-            "nav_records" to "Records",
-            "nav_budgets" to "Budgets",
-            "nav_milestones" to "Milestones",
-            "nav_journal" to "Planner",
-            "nav_advisory" to "AI Advisory",
-            "nav_settings" to "Settings",
-            "nav_dashboard_short" to "Home",
-            "nav_records_short" to "Records",
-            "nav_budgets_short" to "Budget",
-            "nav_milestones_short" to "Goals",
-            "nav_journal_short" to "Planner",
-            "nav_advisory_short" to "AI",
-            "nav_settings_short" to "More",
-            "btn_new_entry" to "New Entry",
-            "btn_help" to "Help & Guide",
-            "top_help_title" to "Help & Knowledge Centre",
-            "total_wealth" to "Total Wealth",
-            "net_cash_flow" to "Net Cash Flow",
-            "total_income" to "Total Income",
-            "total_expenses" to "Total Expenses",
-            "action_save" to "Save",
-            "action_cancel" to "Cancel",
-            "action_search" to "Search",
-            "action_apply" to "Apply",
-            "action_delete" to "Delete",
-            "action_undo" to "Undo",
-            "action_restore" to "Restore",
-            "action_backup" to "Backup",
-            "action_edit" to "Edit",
-            "action_add" to "Add",
-            "action_close" to "Close",
-            "action_confirm" to "Confirm",
-            "action_done" to "Done",
-            "action_share" to "Share",
-            "action_export" to "Export",
-            "action_reset" to "Reset",
-            "empty_transactions" to "No transactions recorded yet",
-            "empty_budgets" to "No budgets configured yet",
-            "empty_goals" to "No milestones or goals yet",
-            "empty_habits" to "No habits tracked yet",
-            "empty_notes" to "No notes or reminders yet",
-            "empty_search" to "No matching results found",
-            "security_title" to "App Lock & Privacy",
-            "security_app_lock" to "App Lock",
-            "security_pin_code" to "PIN Code",
-            "security_biometric" to "Biometric Unlock",
-            "security_privacy_screen" to "Privacy Screen",
-            "security_lock_now" to "Lock Now",
-            "cloud_backup_title" to "Cloud Backup & Restore",
-            "cloud_backup_now" to "Back Up Now",
-            "cloud_restore_now" to "Restore Backup",
-            "cloud_last_synced" to "Last Synced",
-            "entry_reminders_title" to "Entry Logging Reminders",
-            "recurring_expenses" to "Upcoming & Recurring Expenses",
-            "income_evaluator" to "Income Evaluator",
-            "visual_evaluator" to "Visual Evaluator",
-            "budget_limits" to "Budget Limits",
-            "goal_achieved" to "Milestone Achieved!",
-            "streak_milestone" to "Streak Milestone!",
-            "setting_lang_title" to "Language Settings",
-            "setting_lang_subtitle" to "English (Default), Option 2: Swahili & other languages",
-            "language_swahili_label" to "Option 2: Swahili (Kiswahili)",
-            "active_language" to "Active Language",
-            "language_applied_toast" to "Language changed successfully!",
-            "cloud_sync" to "Cloud Sync",
-            "base_currency" to "Base Currency",
-            "accounts" to "Accounts"
-        ),
-        "sw" to mapOf(
-            "app_title" to "GFinance",
-            "nav_dashboard" to "Dashibodi",
-            "nav_records" to "Kumbukumbu",
-            "nav_budgets" to "Bajeti",
-            "nav_milestones" to "Malengo",
-            "nav_journal" to "Shajara",
-            "nav_advisory" to "Ushauri wa AI",
-            "nav_settings" to "Mipangilio",
-            "nav_dashboard_short" to "Mwanzo",
-            "nav_records_short" to "Miamala",
-            "nav_budgets_short" to "Bajeti",
-            "nav_milestones_short" to "Malengo",
-            "nav_journal_short" to "Shajara",
-            "nav_advisory_short" to "AI",
-            "nav_settings_short" to "Zaidi",
-            "btn_new_entry" to "Ingizo Jipya",
-            "btn_help" to "Msaada & Mwongozo",
-            "top_help_title" to "Kituo cha Msaada & Mwongozo",
-            "total_wealth" to "Jumla ya Mali",
-            "net_cash_flow" to "Mtiririko Halisi wa Fedha",
-            "total_income" to "Jumla ya Mapato",
-            "total_expenses" to "Jumla ya Matumizi",
-            "action_save" to "Hifadhi",
-            "action_cancel" to "Ghairi",
-            "action_search" to "Tafuta",
-            "action_apply" to "Tekeleza",
-            "action_delete" to "Futa",
-            "action_undo" to "Tendua",
-            "action_restore" to "Rejesha",
-            "action_backup" to "Hifadhi Nakala",
-            "action_edit" to "Hariri",
-            "action_add" to "Ongeza",
-            "action_close" to "Funga",
-            "action_confirm" to "Thibitisha",
-            "action_done" to "Imekamilika",
-            "action_share" to "Shiriki",
-            "action_export" to "Hamisha",
-            "action_reset" to "Weka Upya",
-            "empty_transactions" to "Hakuna miamala iliyorekodiwa bado",
-            "empty_budgets" to "Hakuna bajeti zilizowekwa bado",
-            "empty_goals" to "Hakuna malengo yaliyosajiliwa bado",
-            "empty_habits" to "Hakuna tabia zinazofuatiliwa bado",
-            "empty_notes" to "Hakuna kumbukumbu au vikumbusho bado",
-            "empty_search" to "Hakuna matokeo yanayolingana",
-            "security_title" to "Kufuli ya Programu & Faragha",
-            "security_app_lock" to "Kufuli ya Programu",
-            "security_pin_code" to "Namba ya Siri (PIN)",
-            "security_biometric" to "Alama ya Kidole / Biometriki",
-            "security_privacy_screen" to "Skrini ya Faragha",
-            "security_lock_now" to "Funga Sasa",
-            "cloud_backup_title" to "Nakala ya Wingu & Kurejesha",
-            "cloud_backup_now" to "Hifadhi Nakala Sasa",
-            "cloud_restore_now" to "Rejesha Nakala",
-            "cloud_last_synced" to "Usawazishaji wa Mwisho",
-            "entry_reminders_title" to "Vikumbusho vya Kurekodi",
-            "recurring_expenses" to "Matumizi Yajayo & ya Kawaida",
-            "income_evaluator" to "Tathmini ya Mapato",
-            "visual_evaluator" to "Tathmini ya Picha",
-            "budget_limits" to "Ukomo wa Bajeti",
-            "goal_achieved" to "Lengo Limefikiwa!",
-            "streak_milestone" to "Hatua ya Mfululizo!",
-            "setting_lang_title" to "Mipangilio ya Lugha",
-            "setting_lang_subtitle" to "Kiingereza, Chaguo la 2: Kiswahili & lugha nyinginezo",
-            "language_swahili_label" to "Chaguo la 2: Kiswahili (Afrika Mashariki)",
-            "active_language" to "Lugha Inayotumika",
-            "language_applied_toast" to "Lugha imebadilishwa kuwa Kiswahili kwa mafanikio!",
-            "cloud_sync" to "Usawazishaji Wingu",
-            "base_currency" to "Sarafu Msingi",
-            "accounts" to "Akaunti"
-        ),
+    fun getLocalizedString(
+        context: Context,
+        @StringRes resId: Int,
+        vararg args: Any,
+        language: AppLanguage = _currentLanguage.value
+    ): String {
+        val locCtx = localizedContext(context, language)
+        return if (args.isEmpty()) locCtx.getString(resId) else locCtx.getString(resId, *args)
+    }
+
+    fun getLocalizedQuantityString(
+        context: Context,
+        @PluralsRes resId: Int,
+        quantity: Int,
+        vararg args: Any,
+        language: AppLanguage = _currentLanguage.value
+    ): String {
+        val locCtx = localizedContext(context, language)
+        return if (args.isEmpty()) {
+            locCtx.resources.getQuantityString(resId, quantity, quantity)
+        } else {
+            locCtx.resources.getQuantityString(resId, quantity, *args)
+        }
+    }
+
+    /**
+     * Formats a date using localized month/day names (Swahili when Kiswahili is active)
+     * while keeping numeric/currency formatting consistent elsewhere.
+     */
+    fun formatLocalizedDate(
+        millis: Long,
+        pattern: String,
+        language: AppLanguage = _currentLanguage.value
+    ): String {
+        val dateLocale = when (language) {
+            AppLanguage.SWAHILI -> Locale.forLanguageTag("sw-TZ")
+            else -> Locale.US
+        }
+        return SimpleDateFormat(pattern, dateLocale).format(Date(millis))
+    }
+
+    /**
+     * Resolves a navigation label for all 9 supported languages:
+     * - English & Kiswahili come strictly from Android XML resources (single source of truth).
+     * - Other 7 languages keep their existing translated labels (falling back to English).
+     */
+    fun getNavLabel(
+        context: Context,
+        navKey: String,
+        short: Boolean = false,
+        language: AppLanguage = _currentLanguage.value
+    ): String {
+        val effectiveKey = if (short && !navKey.endsWith("_short")) "${navKey}_short" else navKey
+        if (language == AppLanguage.ENGLISH || language == AppLanguage.SWAHILI) {
+            val resId = navKeyToStringRes[effectiveKey] ?: navKeyToStringRes[navKey]
+            if (resId != null) return getLocalizedString(context, resId, language = language)
+        }
+        return otherLanguageLabels[language.code]?.get(effectiveKey)
+            ?: otherLanguageLabels[language.code]?.get(navKey)
+            ?: navKeyToStringRes[effectiveKey]?.let { getLocalizedString(context, it, language = AppLanguage.ENGLISH) }
+            ?: navKeyToStringRes[navKey]?.let { getLocalizedString(context, it, language = AppLanguage.ENGLISH) }
+            ?: navKey
+    }
+
+    /**
+     * Compatibility lookup for non-Context unit tests & legacy callers.
+     * English & Swahili UI code should use stringResource(R.string.*) or UiText.StringResource.
+     */
+    fun getString(key: String, language: AppLanguage = _currentLanguage.value): String {
+        if (language == AppLanguage.SWAHILI) {
+            return swahiliCoreFallback[key] ?: englishCoreFallback[key] ?: key
+        }
+        if (language == AppLanguage.ENGLISH) {
+            return englishCoreFallback[key] ?: key
+        }
+        return otherLanguageLabels[language.code]?.get(key)
+            ?: englishCoreFallback[key]
+            ?: key
+    }
+
+    fun getShortNavLabel(navKey: String, language: AppLanguage = _currentLanguage.value): String {
+        val shortKey = if (navKey.endsWith("_short")) navKey else "${navKey}_short"
+        return getString(shortKey, language)
+    }
+
+    private val navKeyToStringRes: Map<String, Int> = mapOf(
+        "nav_dashboard" to R.string.nav_dashboard,
+        "nav_records" to R.string.nav_records,
+        "nav_budgets" to R.string.nav_budgets,
+        "nav_milestones" to R.string.nav_milestones,
+        "nav_journal" to R.string.nav_planner,
+        "nav_advisory" to R.string.nav_advisory,
+        "nav_settings" to R.string.nav_settings,
+        "nav_dashboard_short" to R.string.nav_dashboard_short,
+        "nav_records_short" to R.string.nav_records_short,
+        "nav_budgets_short" to R.string.nav_budgets_short,
+        "nav_milestones_short" to R.string.nav_milestones_short,
+        "nav_journal_short" to R.string.nav_planner_short,
+        "nav_advisory_short" to R.string.nav_advisory_short,
+        "nav_settings_short" to R.string.nav_settings_short
+    )
+
+    private val englishCoreFallback: Map<String, String> = mapOf(
+        "app_title" to "GFinance",
+        "nav_dashboard" to "Dashboard",
+        "nav_records" to "Records",
+        "nav_budgets" to "Budgets",
+        "nav_milestones" to "Milestones",
+        "nav_journal" to "Planner",
+        "nav_advisory" to "AI Advisory",
+        "nav_settings" to "Settings",
+        "nav_dashboard_short" to "Home",
+        "nav_records_short" to "Records",
+        "nav_budgets_short" to "Budget",
+        "nav_milestones_short" to "Goals",
+        "nav_journal_short" to "Planner",
+        "nav_advisory_short" to "AI",
+        "nav_settings_short" to "More"
+    )
+
+    private val swahiliCoreFallback: Map<String, String> = mapOf(
+        "app_title" to "GFinance",
+        "nav_dashboard" to "Nyumbani",
+        "nav_records" to "Miamala",
+        "nav_budgets" to "Bajeti",
+        "nav_milestones" to "Malengo",
+        "nav_journal" to "Mipango",
+        "nav_advisory" to "Mshauri",
+        "nav_settings" to "Mipangilio",
+        "nav_dashboard_short" to "Nyumbani",
+        "nav_records_short" to "Miamala",
+        "nav_budgets_short" to "Bajeti",
+        "nav_milestones_short" to "Malengo",
+        "nav_journal_short" to "Mipango",
+        "nav_advisory_short" to "Mshauri",
+        "nav_settings_short" to "Zaidi"
+    )
+
+    // Retained navigation labels for the other 7 listed languages (fall back to English for all else)
+    private val otherLanguageLabels: Map<String, Map<String, String>> = mapOf(
         "fr" to mapOf(
-            "app_title" to "GFinance",
-            "nav_dashboard" to "Tableau de bord",
-            "nav_records" to "Registres",
-            "nav_budgets" to "Budgets",
-            "nav_milestones" to "Objectifs",
-            "nav_journal" to "Journal",
-            "nav_advisory" to "Conseil IA",
-            "nav_settings" to "Paramètres",
-            "nav_dashboard_short" to "Accueil",
-            "nav_records_short" to "Journal",
-            "nav_budgets_short" to "Budget",
-            "nav_milestones_short" to "Buts",
-            "nav_journal_short" to "Agenda",
-            "nav_advisory_short" to "IA",
-            "nav_settings_short" to "Plus",
-            "btn_new_entry" to "Nouvelle entrée",
-            "btn_help" to "Aide & Guide",
-            "top_help_title" to "Centre d'aide et connaissances",
-            "total_wealth" to "Richesse totale",
-            "net_cash_flow" to "Flux de trésorerie net",
-            "total_income" to "Revenu total",
-            "total_expenses" to "Dépenses totales",
-            "action_save" to "Enregistrer",
-            "action_cancel" to "Annuler",
-            "action_search" to "Rechercher",
-            "action_apply" to "Appliquer",
-            "action_delete" to "Supprimer",
-            "action_undo" to "Annuler",
-            "action_restore" to "Restaurer",
-            "action_backup" to "Sauvegarder",
-            "action_edit" to "Modifier",
-            "action_add" to "Ajouter",
-            "action_close" to "Fermer",
-            "action_confirm" to "Confirmer",
-            "action_done" to "Terminé",
-            "action_share" to "Partager",
-            "action_export" to "Exporter",
-            "action_reset" to "Réinitialiser",
-            "empty_transactions" to "Aucune transaction enregistrée",
-            "empty_budgets" to "Aucun budget configuré",
-            "empty_goals" to "Aucun objectif défini",
-            "empty_habits" to "Aucune habitude suivie",
-            "empty_notes" to "Aucune note ou rappel",
-            "empty_search" to "Aucun résultat trouvé",
-            "security_title" to "Verrouillage et confidentialité",
-            "security_app_lock" to "Verrouillage de l'application",
-            "security_pin_code" to "Code PIN",
-            "security_biometric" to "Déverrouillage biométrique",
-            "security_privacy_screen" to "Écran de confidentialité",
-            "security_lock_now" to "Verrouiller maintenant",
-            "cloud_backup_title" to "Sauvegarde et restauration Cloud",
-            "cloud_backup_now" to "Sauvegarder maintenant",
-            "cloud_restore_now" to "Restaurer la sauvegarde",
-            "cloud_last_synced" to "Dernière synchronisation",
-            "entry_reminders_title" to "Rappels de saisie",
-            "recurring_expenses" to "Dépenses à venir et récurrentes",
-            "income_evaluator" to "Évaluateur de revenus",
-            "visual_evaluator" to "Évaluateur visuel",
-            "budget_limits" to "Limites budgétaires",
-            "goal_achieved" to "Objectif atteint !",
-            "streak_milestone" to "Série accomplie !",
-            "setting_lang_title" to "Paramètres de langue",
-            "setting_lang_subtitle" to "Anglais, Option 2: Swahili & autres langues",
-            "language_swahili_label" to "Option 2: Swahili (Afrique de l'Est)",
-            "active_language" to "Langue active",
-            "language_applied_toast" to "Langue changée avec succès!",
-            "cloud_sync" to "Synchro Cloud",
-            "base_currency" to "Devise de base",
-            "accounts" to "Comptes"
+            "nav_dashboard" to "Tableau de bord", "nav_records" to "Registres", "nav_budgets" to "Budgets",
+            "nav_milestones" to "Objectifs", "nav_journal" to "Agenda", "nav_advisory" to "Conseil IA", "nav_settings" to "Paramètres",
+            "nav_dashboard_short" to "Accueil", "nav_records_short" to "Registres", "nav_budgets_short" to "Budget",
+            "nav_milestones_short" to "Buts", "nav_journal_short" to "Agenda", "nav_advisory_short" to "IA", "nav_settings_short" to "Plus"
         ),
         "es" to mapOf(
-            "app_title" to "GFinance",
-            "nav_dashboard" to "Panel",
-            "nav_records" to "Registros",
-            "nav_budgets" to "Presupuestos",
-            "nav_milestones" to "Metas",
-            "nav_journal" to "Diario",
-            "nav_advisory" to "Asesoría IA",
-            "nav_settings" to "Ajustes",
-            "nav_dashboard_short" to "Inicio",
-            "nav_records_short" to "Datos",
-            "nav_budgets_short" to "Presup.",
-            "nav_milestones_short" to "Metas",
-            "nav_journal_short" to "Diario",
-            "nav_advisory_short" to "IA",
-            "nav_settings_short" to "Más",
-            "btn_new_entry" to "Nueva entrada",
-            "btn_help" to "Ayuda y Guía",
-            "top_help_title" to "Centro de ayuda y conocimientos",
-            "total_wealth" to "Patrimonio total",
-            "net_cash_flow" to "Flujo de caja neto",
-            "total_income" to "Ingresos totales",
-            "total_expenses" to "Gastos totales",
-            "action_save" to "Guardar",
-            "action_cancel" to "Cancelar",
-            "action_search" to "Buscar",
-            "action_apply" to "Aplicar",
-            "action_delete" to "Eliminar",
-            "action_undo" to "Deshacer",
-            "action_restore" to "Restaurar",
-            "action_backup" to "Copia de seguridad",
-            "action_edit" to "Editar",
-            "action_add" to "Añadir",
-            "action_close" to "Cerrar",
-            "action_confirm" to "Confirmar",
-            "action_done" to "Listo",
-            "action_share" to "Compartir",
-            "action_export" to "Exportar",
-            "action_reset" to "Restablecer",
-            "empty_transactions" to "Aún no hay transacciones registradas",
-            "empty_budgets" to "Aún no hay presupuestos configurados",
-            "empty_goals" to "Aún no hay metas registradas",
-            "empty_habits" to "Aún no hay hábitos registrados",
-            "empty_notes" to "Aún no hay notas ni recordatorios",
-            "empty_search" to "No se encontraron resultados",
-            "security_title" to "Bloqueo y privacidad",
-            "security_app_lock" to "Bloqueo de aplicación",
-            "security_pin_code" to "Código PIN",
-            "security_biometric" to "Desbloqueo biométrico",
-            "security_privacy_screen" to "Pantalla de privacidad",
-            "security_lock_now" to "Bloquear ahora",
-            "cloud_backup_title" to "Respaldo y restauración en la nube",
-            "cloud_backup_now" to "Respaldar ahora",
-            "cloud_restore_now" to "Restaurar respaldo",
-            "cloud_last_synced" to "Última sincronización",
-            "entry_reminders_title" to "Recordatorios de registro",
-            "recurring_expenses" to "Gastos próximos y recurrentes",
-            "income_evaluator" to "Evaluador de ingresos",
-            "visual_evaluator" to "Evaluador visual",
-            "budget_limits" to "Límites de presupuesto",
-            "goal_achieved" to "¡Meta alcanzada!",
-            "streak_milestone" to "¡Racha alcanzada!",
-            "setting_lang_title" to "Configuración de idioma",
-            "setting_lang_subtitle" to "Inglés, Opción 2: Swahili y otros idiomas",
-            "language_swahili_label" to "Opción 2: Swahili (África Oriental)",
-            "active_language" to "Idioma activo",
-            "language_applied_toast" to "¡Idioma cambiado con éxito!",
-            "cloud_sync" to "Sincronización en la nube",
-            "base_currency" to "Moneda base",
-            "accounts" to "Cuentas"
+            "nav_dashboard" to "Panel", "nav_records" to "Registros", "nav_budgets" to "Presupuestos",
+            "nav_milestones" to "Metas", "nav_journal" to "Plan", "nav_advisory" to "Asesoría IA", "nav_settings" to "Ajustes",
+            "nav_dashboard_short" to "Inicio", "nav_records_short" to "Datos", "nav_budgets_short" to "Presup.",
+            "nav_milestones_short" to "Metas", "nav_journal_short" to "Plan", "nav_advisory_short" to "IA", "nav_settings_short" to "Más"
         ),
         "ar" to mapOf(
-            "app_title" to "GFinance",
-            "nav_dashboard" to "لوحة التحكم",
-            "nav_records" to "السجلات",
-            "nav_budgets" to "الميزانيات",
-            "nav_milestones" to "الأهداف",
-            "nav_journal" to "اليوميات",
-            "nav_advisory" to "استشارات AI",
-            "nav_settings" to "الإعدادات",
-            "nav_dashboard_short" to "الرئيسية",
-            "nav_records_short" to "السجل",
-            "nav_budgets_short" to "الميزانية",
-            "nav_milestones_short" to "الأهداف",
-            "nav_journal_short" to "يومي",
-            "nav_advisory_short" to "AI",
-            "nav_settings_short" to "المزيد",
-            "btn_new_entry" to "إدخال جديد",
-            "btn_help" to "المساعدة والدليل",
-            "top_help_title" to "مركز المساعدة والمعرفة",
-            "total_wealth" to "إجمالي الثروة",
-            "net_cash_flow" to "صافي التدفق النقدي",
-            "total_income" to "إجمالي الدخل",
-            "total_expenses" to "إجمالي المصروفات",
-            "action_save" to "حفظ",
-            "action_cancel" to "إلغاء",
-            "action_search" to "بحث",
-            "action_apply" to "تطبيق",
-            "action_delete" to "حذف",
-            "action_undo" to "تراجع",
-            "action_restore" to "استعادة",
-            "action_backup" to "نسخ احتياطي",
-            "action_edit" to "تعديل",
-            "action_add" to "إضافة",
-            "action_close" to "إغلاق",
-            "action_confirm" to "تأكيد",
-            "action_done" to "تم",
-            "action_share" to "مشاركة",
-            "action_export" to "تصدير",
-            "action_reset" to "إعادة تعيين",
-            "empty_transactions" to "لا توجد معاملات مسجلة بعد",
-            "empty_budgets" to "لا توجد ميزانيات محددة بعد",
-            "empty_goals" to "لا توجد أهداف مسجلة بعد",
-            "empty_habits" to "لا توجد عادات متابعة بعد",
-            "empty_notes" to "لا توجد ملاحظات أو تذكيرات بعد",
-            "empty_search" to "لم يتم العثور على نتائج مطابقة",
-            "security_title" to "قفل التطبيق والخصوصية",
-            "security_app_lock" to "قفل التطبيق",
-            "security_pin_code" to "رمز PIN",
-            "security_biometric" to "فتح بالبصمة",
-            "security_privacy_screen" to "شاشة الخصوصية",
-            "security_lock_now" to "قفل الآن",
-            "cloud_backup_title" to "النسخ الاحتياطي والاستعادة السحابية",
-            "cloud_backup_now" to "نسخ احتياطي الآن",
-            "cloud_restore_now" to "استعادة النسخة الاحتياطية",
-            "cloud_last_synced" to "آخر مزامنة",
-            "entry_reminders_title" to "تذكيرات تسجيل المعاملات",
-            "recurring_expenses" to "المصروفات القادمة والمتكررة",
-            "income_evaluator" to "مقيّم الدخل",
-            "visual_evaluator" to "المقيّم المرئي",
-            "budget_limits" to "حدود الميزانية",
-            "goal_achieved" to "تم تحقيق الهدف!",
-            "streak_milestone" to "إنجاز سلسلة متتالية!",
-            "setting_lang_title" to "إعدادات اللغة",
-            "setting_lang_subtitle" to "الإنجليزية، الخيار 2: السواحيلية ولغات أخرى",
-            "language_swahili_label" to "الخيار 2: السواحيلية (شرق أفريقيا)",
-            "active_language" to "اللغة الحالية",
-            "language_applied_toast" to "تم تغيير اللغة بنجاح!",
-            "cloud_sync" to "المزامنة السحابية",
-            "base_currency" to "العملة الأساسية",
-            "accounts" to "الحسابات"
+            "nav_dashboard" to "لوحة التحكم", "nav_records" to "السجلات", "nav_budgets" to "الميزانيات",
+            "nav_milestones" to "الأهداف", "nav_journal" to "المخطط", "nav_advisory" to "استشارات AI", "nav_settings" to "الإعدادات",
+            "nav_dashboard_short" to "الرئيسية", "nav_records_short" to "السجل", "nav_budgets_short" to "الميزانية",
+            "nav_milestones_short" to "الأهداف", "nav_journal_short" to "المخطط", "nav_advisory_short" to "AI", "nav_settings_short" to "المزيد"
         ),
         "de" to mapOf(
-            "app_title" to "GFinance",
-            "nav_dashboard" to "Dashboard",
-            "nav_records" to "Einträge",
-            "nav_budgets" to "Budgets",
-            "nav_milestones" to "Meilensteine",
-            "nav_journal" to "Tagebuch",
-            "nav_advisory" to "KI-Beratung",
-            "nav_settings" to "Einstellungen",
-            "nav_dashboard_short" to "Start",
-            "nav_records_short" to "Einträge",
-            "nav_budgets_short" to "Budget",
-            "nav_milestones_short" to "Ziele",
-            "nav_journal_short" to "Planer",
-            "nav_advisory_short" to "KI",
-            "nav_settings_short" to "Mehr",
-            "btn_new_entry" to "Neuer Eintrag",
-            "btn_help" to "Hilfe & Handbuch",
-            "top_help_title" to "Hilfe & Wissenszentrum",
-            "total_wealth" to "Gesamtvermögen",
-            "net_cash_flow" to "Netto-Cashflow",
-            "total_income" to "Gesamteinnahmen",
-            "total_expenses" to "Gesamtausgaben",
-            "action_save" to "Speichern",
-            "action_cancel" to "Abbrechen",
-            "action_search" to "Suchen",
-            "action_apply" to "Anwenden",
-            "action_delete" to "Löschen",
-            "action_undo" to "Rückgängig",
-            "action_restore" to "Wiederherstellen",
-            "action_backup" to "Sichern",
-            "action_edit" to "Bearbeiten",
-            "action_add" to "Hinzufügen",
-            "action_close" to "Schließen",
-            "action_confirm" to "Bestätigen",
-            "action_done" to "Fertig",
-            "action_share" to "Teilen",
-            "action_export" to "Exportieren",
-            "action_reset" to "Zurücksetzen",
-            "empty_transactions" to "Noch keine Transaktionen erfasst",
-            "empty_budgets" to "Noch keine Budgets eingerichtet",
-            "empty_goals" to "Noch keine Ziele angelegt",
-            "empty_habits" to "Noch keine Gewohnheiten erfasst",
-            "empty_notes" to "Noch keine Notizen oder Erinnerungen",
-            "empty_search" to "Keine passenden Ergebnisse gefunden",
-            "security_title" to "App-Sperre & Datenschutz",
-            "security_app_lock" to "App-Sperre",
-            "security_pin_code" to "PIN-Code",
-            "security_biometric" to "Biometrische Entsperrung",
-            "security_privacy_screen" to "Datenschutzbildschirm",
-            "security_lock_now" to "Jetzt sperren",
-            "cloud_backup_title" to "Cloud-Backup & Wiederherstellung",
-            "cloud_backup_now" to "Jetzt sichern",
-            "cloud_restore_now" to "Backup wiederherstellen",
-            "cloud_last_synced" to "Zuletzt synchronisiert",
-            "entry_reminders_title" to "Eintragserinnerungen",
-            "recurring_expenses" to "Anstehende & wiederkehrende Ausgaben",
-            "income_evaluator" to "Einkommensauswertung",
-            "visual_evaluator" to "Visuelle Auswertung",
-            "budget_limits" to "Budgetlimits",
-            "goal_achieved" to "Meilenstein erreicht!",
-            "streak_milestone" to "Serien-Meilenstein!",
-            "setting_lang_title" to "Spracheinstellungen",
-            "setting_lang_subtitle" to "Englisch, Option 2: Swahili & weitere Sprachen",
-            "language_swahili_label" to "Option 2: Swahili (Ostafrika)",
-            "active_language" to "Aktive Sprache",
-            "language_applied_toast" to "Sprache erfolgreich geändert!",
-            "cloud_sync" to "Cloud-Synchronisation",
-            "base_currency" to "Basiswährung",
-            "accounts" to "Konten"
+            "nav_dashboard" to "Dashboard", "nav_records" to "Einträge", "nav_budgets" to "Budgets",
+            "nav_milestones" to "Meilensteine", "nav_journal" to "Planer", "nav_advisory" to "KI-Beratung", "nav_settings" to "Einstellungen",
+            "nav_dashboard_short" to "Start", "nav_records_short" to "Einträge", "nav_budgets_short" to "Budget",
+            "nav_milestones_short" to "Ziele", "nav_journal_short" to "Planer", "nav_advisory_short" to "KI", "nav_settings_short" to "Mehr"
         ),
         "pt" to mapOf(
-            "app_title" to "GFinance",
-            "nav_dashboard" to "Painel",
-            "nav_records" to "Registros",
-            "nav_budgets" to "Orçamentos",
-            "nav_milestones" to "Metas",
-            "nav_journal" to "Diário",
-            "nav_advisory" to "Consultoria IA",
-            "nav_settings" to "Configurações",
-            "nav_dashboard_short" to "Início",
-            "nav_records_short" to "Dados",
-            "nav_budgets_short" to "Orçam.",
-            "nav_milestones_short" to "Metas",
-            "nav_journal_short" to "Diário",
-            "nav_advisory_short" to "IA",
-            "nav_settings_short" to "Mais",
-            "btn_new_entry" to "Novo registro",
-            "btn_help" to "Ajuda & Guia",
-            "top_help_title" to "Central de Ajuda e Conhecimento",
-            "total_wealth" to "Patrimônio total",
-            "net_cash_flow" to "Fluxo de caixa líquido",
-            "total_income" to "Renda total",
-            "total_expenses" to "Despesas totais",
-            "action_save" to "Salvar",
-            "action_cancel" to "Cancelar",
-            "action_search" to "Pesquisar",
-            "action_apply" to "Aplicar",
-            "action_delete" to "Excluir",
-            "action_undo" to "Desfazer",
-            "action_restore" to "Restaurar",
-            "action_backup" to "Backup",
-            "action_edit" to "Editar",
-            "action_add" to "Adicionar",
-            "action_close" to "Fechar",
-            "action_confirm" to "Confirmar",
-            "action_done" to "Concluído",
-            "action_share" to "Compartilhar",
-            "action_export" to "Exportar",
-            "action_reset" to "Redefinir",
-            "empty_transactions" to "Nenhuma transação registrada ainda",
-            "empty_budgets" to "Nenhum orçamento configurado ainda",
-            "empty_goals" to "Nenhuma meta cadastrada ainda",
-            "empty_habits" to "Nenhum hábito acompanhado ainda",
-            "empty_notes" to "Nenhuma nota ou lembrete ainda",
-            "empty_search" to "Nenhum resultado encontrado",
-            "security_title" to "Bloqueio e Privacidade",
-            "security_app_lock" to "Bloqueio do aplicativo",
-            "security_pin_code" to "Código PIN",
-            "security_biometric" to "Desbloqueio biométrico",
-            "security_privacy_screen" to "Tela de privacidade",
-            "security_lock_now" to "Bloquear agora",
-            "cloud_backup_title" to "Backup e Restauração na Nuvem",
-            "cloud_backup_now" to "Fazer backup agora",
-            "cloud_restore_now" to "Restaurar backup",
-            "cloud_last_synced" to "Última sincronização",
-            "entry_reminders_title" to "Lembretes de registro",
-            "recurring_expenses" to "Despesas futuras e recorrentes",
-            "income_evaluator" to "Avaliador de renda",
-            "visual_evaluator" to "Avaliador visual",
-            "budget_limits" to "Limites de orçamento",
-            "goal_achieved" to "Meta alcançada!",
-            "streak_milestone" to "Sequência alcançada!",
-            "setting_lang_title" to "Configurações de Idioma",
-            "setting_lang_subtitle" to "Inglês, Opção 2: Swahili e outros idiomas",
-            "language_swahili_label" to "Opção 2: Swahili (África Oriental)",
-            "active_language" to "Idioma ativo",
-            "language_applied_toast" to "Idioma alterado com sucesso!",
-            "cloud_sync" to "Sincronização na nuvem",
-            "base_currency" to "Moeda base",
-            "accounts" to "Contas"
+            "nav_dashboard" to "Painel", "nav_records" to "Registros", "nav_budgets" to "Orçamentos",
+            "nav_milestones" to "Metas", "nav_journal" to "Plano", "nav_advisory" to "Consultoria IA", "nav_settings" to "Configurações",
+            "nav_dashboard_short" to "Início", "nav_records_short" to "Dados", "nav_budgets_short" to "Orçam.",
+            "nav_milestones_short" to "Metas", "nav_journal_short" to "Plano", "nav_advisory_short" to "IA", "nav_settings_short" to "Mais"
         ),
         "hi" to mapOf(
-            "app_title" to "GFinance",
-            "nav_dashboard" to "डैशबोर्ड",
-            "nav_records" to "रिकॉर्ड",
-            "nav_budgets" to "बजट",
-            "nav_milestones" to "मील के पत्थर",
-            "nav_journal" to "जर्नल",
-            "nav_advisory" to "एआई सलाह",
-            "nav_settings" to "सेटिंग्स",
-            "nav_dashboard_short" to "होम",
-            "nav_records_short" to "रिकॉर्ड",
-            "nav_budgets_short" to "बजट",
-            "nav_milestones_short" to "लक्ष्य",
-            "nav_journal_short" to "प्लानर",
-            "nav_advisory_short" to "AI",
-            "nav_settings_short" to "अधिक",
-            "btn_new_entry" to "नई प्रविष्टि",
-            "btn_help" to "मदद और गाइड",
-            "top_help_title" to "सहायता और ज्ञान केंद्र",
-            "total_wealth" to "कुल संपत्ति",
-            "net_cash_flow" to "शुद्ध नकदी प्रवाह",
-            "total_income" to "कुल आय",
-            "total_expenses" to "कुल व्यय",
-            "action_save" to "सहेजें",
-            "action_cancel" to "रद्द करें",
-            "action_search" to "खोजें",
-            "action_apply" to "लागू करें",
-            "action_delete" to "हटाएं",
-            "action_undo" to "पूर्ववत करें",
-            "action_restore" to "पुनर्स्थापित करें",
-            "action_backup" to "बैकअप",
-            "action_edit" to "संपादित करें",
-            "action_add" to "जोड़ें",
-            "action_close" to "बंद करें",
-            "action_confirm" to "पुष्टि करें",
-            "action_done" to "पूर्ण",
-            "action_share" to "साझा करें",
-            "action_export" to "निर्यात करें",
-            "action_reset" to "रीसेट करें",
-            "empty_transactions" to "अभी तक कोई लेन-देन दर्ज नहीं है",
-            "empty_budgets" to "अभी तक कोई बजट सेट नहीं है",
-            "empty_goals" to "अभी तक कोई लक्ष्य नहीं है",
-            "empty_habits" to "अभी तक कोई आदत ट्रैक नहीं की गई",
-            "empty_notes" to "अभी तक कोई नोट या रिमाइंडर नहीं है",
-            "empty_search" to "कोई मेल खाता परिणाम नहीं मिला",
-            "security_title" to "ऐप लॉक और गोपनीयता",
-            "security_app_lock" to "ऐप लॉक",
-            "security_pin_code" to "पिन कोड",
-            "security_biometric" to "बायोमेट्रिक अनलॉक",
-            "security_privacy_screen" to "गोपनीयता स्क्रीन",
-            "security_lock_now" to "अभी लॉक करें",
-            "cloud_backup_title" to "क्लाउड बैकअप और रिस्टोर",
-            "cloud_backup_now" to "अभी बैकअप लें",
-            "cloud_restore_now" to "बैकअप पुनर्स्थापित करें",
-            "cloud_last_synced" to "अंतिम सिंक",
-            "entry_reminders_title" to "प्रविष्टि रिमाइंडर",
-            "recurring_expenses" to "आगामी और आवर्ती व्यय",
-            "income_evaluator" to "आय मूल्यांकनकर्ता",
-            "visual_evaluator" to "विजुअल मूल्यांकनकर्ता",
-            "budget_limits" to "बजट सीमाएं",
-            "goal_achieved" to "लक्ष्य प्राप्त हुआ!",
-            "streak_milestone" to "स्ट्रीक उपलब्धि!",
-            "setting_lang_title" to "भाषा सेटिंग्स",
-            "setting_lang_subtitle" to "अंग्रेजी, विकल्प 2: स्वाहिली और अन्य भाषाएं",
-            "language_swahili_label" to "विकल्प 2: स्वाहिली (पूर्वी अफ्रीका)",
-            "active_language" to "सक्रिय भाषा",
-            "language_applied_toast" to "भाषा सफलतापूर्वक बदल दी गई!",
-            "cloud_sync" to "क्लाउड सिंक",
-            "base_currency" to "मूल मुद्रा",
-            "accounts" to "खाते"
+            "nav_dashboard" to "डैशबोर्ड", "nav_records" to "रिकॉर्ड", "nav_budgets" to "बजट",
+            "nav_milestones" to "लक्ष्य", "nav_journal" to "प्लानर", "nav_advisory" to "एआई सलाह", "nav_settings" to "सेटिंग्स",
+            "nav_dashboard_short" to "होम", "nav_records_short" to "रिकॉर्ड", "nav_budgets_short" to "बजट",
+            "nav_milestones_short" to "लक्ष्य", "nav_journal_short" to "प्लानर", "nav_advisory_short" to "AI", "nav_settings_short" to "अधिक"
         ),
         "zh" to mapOf(
-            "app_title" to "GFinance",
-            "nav_dashboard" to "仪表盘",
-            "nav_records" to "记录",
-            "nav_budgets" to "预算",
-            "nav_milestones" to "里程碑",
-            "nav_journal" to "日记",
-            "nav_advisory" to "AI 顾问",
-            "nav_settings" to "设置",
-            "nav_dashboard_short" to "首页",
-            "nav_records_short" to "记录",
-            "nav_budgets_short" to "预算",
-            "nav_milestones_short" to "目标",
-            "nav_journal_short" to "计划",
-            "nav_advisory_short" to "AI",
-            "nav_settings_short" to "更多",
-            "btn_new_entry" to "新增记录",
-            "btn_help" to "帮助与指南",
-            "top_help_title" to "帮助与知识中心",
-            "total_wealth" to "总财富",
-            "net_cash_flow" to "净现金流",
-            "total_income" to "总收入",
-            "total_expenses" to "总支出",
-            "action_save" to "保存",
-            "action_cancel" to "取消",
-            "action_search" to "搜索",
-            "action_apply" to "应用",
-            "action_delete" to "删除",
-            "action_undo" to "撤销",
-            "action_restore" to "恢复",
-            "action_backup" to "备份",
-            "action_edit" to "编辑",
-            "action_add" to "添加",
-            "action_close" to "关闭",
-            "action_confirm" to "确认",
-            "action_done" to "完成",
-            "action_share" to "分享",
-            "action_export" to "导出",
-            "action_reset" to "重置",
-            "empty_transactions" to "暂无交易记录",
-            "empty_budgets" to "暂无预算配置",
-            "empty_goals" to "暂无目标或里程碑",
-            "empty_habits" to "暂无习惯记录",
-            "empty_notes" to "暂无笔记或提醒",
-            "empty_search" to "未找到匹配结果",
-            "security_title" to "应用锁与隐私",
-            "security_app_lock" to "应用锁",
-            "security_pin_code" to "PIN 密码",
-            "security_biometric" to "生物识别解锁",
-            "security_privacy_screen" to "隐私屏幕",
-            "security_lock_now" to "立即锁定",
-            "cloud_backup_title" to "云备份与恢复",
-            "cloud_backup_now" to "立即备份",
-            "cloud_restore_now" to "恢复备份",
-            "cloud_last_synced" to "上次同步",
-            "entry_reminders_title" to "记账提醒",
-            "recurring_expenses" to "即将到期与定期支出",
-            "income_evaluator" to "收入评估",
-            "visual_evaluator" to "可视化评估",
-            "budget_limits" to "预算限额",
-            "goal_achieved" to "目标已达成！",
-            "streak_milestone" to "连续打卡里程碑！",
-            "setting_lang_title" to "语言设置",
-            "setting_lang_subtitle" to "英语，选项 2：斯瓦希里语及其他语言",
-            "language_swahili_label" to "选项 2：斯瓦希里语 (东非)",
-            "active_language" to "当前语言",
-            "language_applied_toast" to "语言切换成功！",
-            "cloud_sync" to "云同步",
-            "base_currency" to "基准货币",
-            "accounts" to "账户"
+            "nav_dashboard" to "仪表盘", "nav_records" to "记录", "nav_budgets" to "预算",
+            "nav_milestones" to "里程碑", "nav_journal" to "计划", "nav_advisory" to "AI 顾问", "nav_settings" to "设置",
+            "nav_dashboard_short" to "首页", "nav_records_short" to "记录", "nav_budgets_short" to "预算",
+            "nav_milestones_short" to "目标", "nav_journal_short" to "计划", "nav_advisory_short" to "AI", "nav_settings_short" to "更多"
         )
     )
 
     /**
-     * Financial Glossary comparing English & Swahili terminology with explanations
+     * Financial Glossary comparing English & Swahili terminology with everyday explanations.
      */
     val financialGlossary: List<FinancialGlossaryItem> = listOf(
         FinancialGlossaryItem(
             termKey = "income",
             englishTerm = "Income / Revenue",
             swahiliTerm = "Mapato",
-            swahiliExplanation = "Fedha zote unazoingiza kutokana na mishahara, faida ya biashara, uwekezaji au vibarua.",
-            englishExplanation = "All monetary earnings received from wages, business profits, investments or side hustles.",
+            swahiliExplanation = "Fedha zote unazoingiza kutokana na mshahara, biashara, uwekezaji au vibarua.",
+            englishExplanation = "All money received from salary, business profits, investments, or side work.",
             category = "Core"
         ),
         FinancialGlossaryItem(
             termKey = "expenses",
             englishTerm = "Expenses / Spending",
             swahiliTerm = "Matumizi",
-            swahiliExplanation = "Fedha zote unazolipia bidhaa, huduma, kodi, bili za umeme/maji na mahitaji mengine.",
-            englishExplanation = "Outflows of money paid for goods, services, utilities, rent, food, and daily needs.",
+            swahiliExplanation = "Fedha zote unazolipia chakula, usafiri, kodi, umeme, maji na mahitaji mengine.",
+            englishExplanation = "Money spent on food, transport, rent, electricity, water, and daily needs.",
             category = "Core"
         ),
         FinancialGlossaryItem(
             termKey = "budget",
             englishTerm = "Budget & Allocation",
-            swahiliTerm = "Bajeti & Mgao wa Fedha",
-            swahiliExplanation = "Mpango wa makadirio na ukomo wa fedha unazopanga kutumia kabla ya matumizi halisi.",
-            englishExplanation = "A structured financial estimate determining spending limits before money is spent.",
+            swahiliTerm = "Bajeti na Mgao wa Pesa",
+            swahiliExplanation = "Mpango wa kiwango cha juu cha matumizi unachojiwekea kabla ya kutumia pesa.",
+            englishExplanation = "A spending limit plan you set for each category before money is spent.",
             category = "Planning"
         ),
         FinancialGlossaryItem(
             termKey = "milestones",
-            englishTerm = "Milestones & Financial Goals",
-            swahiliTerm = "Malengo & Hatua za Fedha",
-            swahiliExplanation = "Mipango maalum unayolenga kuifikia, kama kununua kiwanja, gari, ada ya shule au mtaji.",
-            englishExplanation = "Specific targets with completion timelines, such as emergency funds, real estate or investments.",
+            englishTerm = "Milestones & Goals",
+            swahiliTerm = "Malengo",
+            swahiliExplanation = "Malengo maalum unayoweka akiba kuyafikia, kama akiba ya dharura, kiwanja au ada.",
+            englishExplanation = "Specific targets with deadlines, such as an emergency fund, land, or school fees.",
             category = "Goals"
         ),
         FinancialGlossaryItem(
             termKey = "journal",
-            englishTerm = "Financial Journal & Diary",
-            swahiliTerm = "Shajara ya Fedha",
-            swahiliExplanation = "Kumbukumbu ya kila siku unapoandika hisia, sababu za matumizi na maamuzi ya kifedha.",
-            englishExplanation = "A daily reflective log tracking emotional spending drivers and financial decisions.",
+            englishTerm = "Planner & Reminders",
+            swahiliTerm = "Mipango na Vikumbusho",
+            swahiliExplanation = "Sehemu ya kuandika madokezo, sheria zako za pesa na vikumbusho vya bili zinazokuja.",
+            englishExplanation = "A place for notes, pinned money rules, and reminders for upcoming bills.",
             category = "Habits"
         ),
         FinancialGlossaryItem(
             termKey = "ai_advisory",
-            englishTerm = "AI Financial Advisory",
-            swahiliTerm = "Ushauri wa Kifedha wa AI",
-            swahiliExplanation = "Uchambuzi wa akili mnemba unaobainisha mianya ya upotevu wa fedha na kukupa ushauri bora.",
-            englishExplanation = "Automated machine intelligence auditing financial patterns and suggesting optimizations.",
+            englishTerm = "AI Advisory",
+            swahiliTerm = "Mshauri",
+            swahiliExplanation = "Msaidizi anayekagua matumizi yako na kukupa ushauri rahisi wa kuboresha akiba.",
+            englishExplanation = "An assistant that reviews your spending patterns and suggests ways to save more.",
             category = "Intelligence"
         ),
         FinancialGlossaryItem(
             termKey = "carrier_rates",
-            englishTerm = "Transfer Rates & Tariffs",
-            swahiliTerm = "Gharama & Tozo za Miamala",
-            swahiliExplanation = "Mwongozo wa viwango vya makato ya kutuma na kutoa fedha kupitia mitandao (M-Pesa, Airtel, Tigo).",
-            englishExplanation = "Official tariff charts detailing sending and withdrawal fees across telecom & bank carriers.",
+            englishTerm = "Transfer Tariffs",
+            swahiliTerm = "Viwango vya makato",
+            swahiliExplanation = "Jedwali la makato ya kutuma na kutoa pesa kwenye mitandao (M-Pesa, Airtel, Mixx) na benki.",
+            englishExplanation = "Official fee tables for sending and withdrawing money on mobile money and banks.",
             category = "Transfers"
         ),
         FinancialGlossaryItem(
             termKey = "allocation_strategy",
-            englishTerm = "50/30/20 Strategy Framework",
-            swahiliTerm = "Mfumo wa Mgao wa 50/30/20",
-            swahiliExplanation = "Mgawanyo wa asilimia: 50% Mahitaji Muhimu, 30% Matamanio ya Maisha, 20% Akiba na Uwekezaji.",
-            englishExplanation = "Income framework apportioning 50% to Needs, 30% to Wants, and 20% to Savings & Investments.",
+            englishTerm = "50/30/20 Framework",
+            swahiliTerm = "Mfumo wa 50/30/20",
+            swahiliExplanation = "Mgawanyo wa mapato: 50% Mahitaji, 30% Matamanio, 20% Akiba na Uwekezaji.",
+            englishExplanation = "Income rule dividing 50% for Needs, 30% for Wants, and 20% for Savings & Investment.",
             category = "Framework"
         ),
         FinancialGlossaryItem(
             termKey = "cloud_sync",
-            englishTerm = "Cloud Sync & Backup",
-            swahiliTerm = "Usawazishaji & Nakala ya Wingu",
-            swahiliExplanation = "Kuhifadhi data zako mtandaoni kwenye Google Drive ili usipoteze kumbukumbu simu ikiharibika.",
-            englishExplanation = "Automated secure backups stored in Google Drive protecting your transactions from loss.",
+            englishTerm = "Backup & Restore",
+            swahiliTerm = "Hifadhi nakala na Rudisha taarifa",
+            swahiliExplanation = "Kuhifadhi nakala salama kwenye Google Drive ili uweze kurudisha taarifa zako ukipoteza simu.",
+            englishExplanation = "Encrypted backups on Google Drive so you can restore your records if you lose your phone.",
             category = "Security"
         )
     )

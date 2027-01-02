@@ -17,6 +17,7 @@ import com.example.R
 import com.example.data.local.AppDatabase
 import com.example.domain.EntryReminderConfig
 import com.example.domain.EntryReminderPreferences
+import com.example.domain.LanguageService
 import com.example.domain.ReminderFrequency
 import com.example.ui.QuickEntryActivity
 import kotlinx.coroutines.CoroutineScope
@@ -37,11 +38,13 @@ class EntryReminderReceiver : BroadcastReceiver() {
         private const val REQUEST_CODE_REMINDER = 1001
         private const val BROADCAST_TIMEOUT_MS = 8_000L
         private const val EARLY_FIRE_GUARD_OFFSET_MS = 60_000L
+        private const val DEFAULT_LEGACY_REMINDER_MESSAGE = "Don't forget to log your daily financial transactions!"
     }
 
     override fun onReceive(context: Context, intent: Intent?) {
         val pendingResult = goAsync()
         val appContext = context.applicationContext ?: context
+        LanguageService.initialize(appContext)
         val isTestReminder = intent?.getBooleanExtra(
             EntryReminderPreferences.EXTRA_IS_TEST_REMINDER,
             false
@@ -148,6 +151,7 @@ class EntryReminderReceiver : BroadcastReceiver() {
     }
 
     private fun sendReminderNotification(context: Context, config: EntryReminderConfig) {
+        LanguageService.initialize(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -167,20 +171,20 @@ class EntryReminderReceiver : BroadcastReceiver() {
             val channel = if (playAlert) {
                 NotificationChannel(
                     channelId,
-                    "Daily Entry Reminders",
+                    LanguageService.getLocalizedString(context, R.string.notif_reminder_channel_name),
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Reminds you to record and track your daily transactions and financial entries"
+                    description = LanguageService.getLocalizedString(context, R.string.notif_reminder_channel_desc)
                     enableVibration(true)
                     setShowBadge(true)
                 }
             } else {
                 NotificationChannel(
                     channelId,
-                    "Daily Entry Reminders (Silent)",
+                    LanguageService.getLocalizedString(context, R.string.notif_reminder_silent_name),
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
-                    description = "Silent reminders to record your daily transactions"
+                    description = LanguageService.getLocalizedString(context, R.string.notif_reminder_silent_desc)
                     enableVibration(false)
                     setSound(null, null)
                     setShowBadge(true)
@@ -212,17 +216,19 @@ class EntryReminderReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val messageText = config.customMessage.ifBlank {
-            "Don't forget to log your income and expenses for today to keep your finances and budget accurate!"
+        val messageText = if (config.customMessage.isBlank() || config.customMessage == DEFAULT_LEGACY_REMINDER_MESSAGE) {
+            LanguageService.getLocalizedString(context, R.string.notif_reminder_default_body)
+        } else {
+            config.customMessage
         }
 
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_gfinance)
-            .setContentTitle("Time to Log Your Daily Entries")
+            .setContentTitle(LanguageService.getLocalizedString(context, R.string.notif_reminder_title))
             .setContentText(messageText)
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "$messageText\n\nTap below to quickly record any cash, card, bank, or mobile money transactions."
+                    LanguageService.getLocalizedString(context, R.string.notif_reminder_big_text, messageText)
                 )
             )
             .setContentIntent(mainPendingIntent)
@@ -232,12 +238,12 @@ class EntryReminderReceiver : BroadcastReceiver() {
             )
             .addAction(
                 R.drawable.ic_stat_gfinance,
-                "Quick Entry",
+                LanguageService.getLocalizedString(context, R.string.qe_title),
                 quickPendingIntent
             )
             .addAction(
                 R.drawable.ic_stat_gfinance,
-                "Open App",
+                LanguageService.getLocalizedString(context, R.string.notif_action_open_app),
                 mainPendingIntent
             )
 

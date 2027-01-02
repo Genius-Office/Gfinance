@@ -4,9 +4,11 @@ import android.app.Application
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
+import com.example.R
 import com.example.data.local.*
 import com.example.data.repository.FinanceRepository
 import com.example.domain.*
@@ -238,14 +240,14 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun setBackupOAuthClientId(clientId: String) {
         unifiedBackupManager.authManager.setOAuthClientId(clientId)
         _backupOAuthClientId.value = unifiedBackupManager.authManager.getOAuthClientId()
-        showMessage("OAuth Client ID saved")
+        showMessageRes(R.string.backup_oauth_saved)
     }
 
     fun setBackupPassphrase(passphrase: String?) {
         unifiedBackupManager.setBackupPassphrase(passphrase)
-        showMessage(
-            if (passphrase.isNullOrBlank()) "Switched to automatic account-linked cloud encryption"
-            else "Custom AES-256-GCM recovery passphrase enabled"
+        showMessageRes(
+            if (passphrase.isNullOrBlank()) R.string.backup_passphrase_removed
+            else R.string.backup_passphrase_enabled
         )
     }
 
@@ -380,7 +382,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                             formattedDate = result.validation.formattedDate,
                             recordsCount = result.validation.counts.totalRecordsCount
                         )
-                        showMessage("Backup exported successfully to ${result.fileName}!")
+                        showMessageRes(R.string.backup_exported_toast, result.fileName)
                     }
                     is CustomExportResult.Failure -> {
                         _customExportState.value = BackupExportState.Error(result.errorMessage)
@@ -394,7 +396,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     onComplete?.invoke(result)
                 }
             } catch (e: Exception) {
-                val err = "Export failed: ${e.localizedMessage}"
+                val err = str(R.string.backup_export_failed, e.localizedMessage ?: "")
                 _customExportState.value = BackupExportState.Error(err)
                 showMessage(err)
                 withContext(Dispatchers.Main) {
@@ -1031,7 +1033,11 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                         val finalCurr = primaryAcc?.currency ?: existing.currency
                         val incomingFee = if (result.currency.equals(finalCurr, true)) result.fee else CurrencyService.convert(result.fee, result.currency, finalCurr)
                         val mergedTitle = if (mergedType == "TRANSFER" && mergedFrom != null && mergedTo != null) {
-                            "Transfer: ${accs.find { it.id == mergedFrom }?.name ?: "Account"} → ${accs.find { it.id == mergedTo }?.name ?: "Account"}"
+                            str(
+                                R.string.label_transfer_title,
+                                accs.find { it.id == mergedFrom }?.name ?: str(R.string.label_account),
+                                accs.find { it.id == mergedTo }?.name ?: str(R.string.label_account)
+                            )
                         } else if (result.cleanTitle.length > existing.title.length) result.cleanTitle else existing.title
                         val merged = existing.copy(
                             title = mergedTitle,
@@ -1519,12 +1525,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun removeAllStarterSamples() {
         _starterSampleState.value = samplePlanStore.removeAllSamples()
-        val msg = if (currentLanguage.value == AppLanguage.SWAHILI) {
-            "Mifano yote imeondolewa. Data yako halisi iko salama."
-        } else {
-            "All sample items removed. Your real data is untouched."
-        }
-        showMessage(msg)
+        showMessageRes(R.string.vm_sample_removed_all)
     }
 
     fun useSampleBudget(sample: SamplePlanCatalog.SampleBudget, reviewedAmount: Double = sample.amountTzs) {
@@ -1532,7 +1533,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             starterSetupManager.convertSampleBudgetToReal(sample, reviewedAmount)
             withContext(Dispatchers.Main) {
                 _starterSampleState.value = samplePlanStore.loadState()
-                showMessage("Added '${sample.titleFor(currentLanguage.value)}' to your real budgets!")
+                showMessageRes(R.string.vm_sample_added_budget, sample.titleFor(currentLanguage.value))
             }
         }
     }
@@ -1551,7 +1552,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             )
             withContext(Dispatchers.Main) {
                 _starterSampleState.value = samplePlanStore.loadState()
-                showMessage("Added '${sample.titleFor(currentLanguage.value)}' to your real goals!")
+                showMessageRes(R.string.vm_sample_added_goal, sample.titleFor(currentLanguage.value))
             }
         }
     }
@@ -1564,7 +1565,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             starterSetupManager.convertSampleMilestoneToReal(sample, currentLanguage.value, reviewedTargetAmount)
             withContext(Dispatchers.Main) {
                 _starterSampleState.value = samplePlanStore.loadState()
-                showMessage("Added '${sample.titleFor(currentLanguage.value)}' to your milestones!")
+                showMessageRes(R.string.vm_sample_added_milestone, sample.titleFor(currentLanguage.value))
             }
         }
     }
@@ -1574,7 +1575,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             starterSetupManager.convertSampleHabitToReal(sample, currentLanguage.value)
             withContext(Dispatchers.Main) {
                 _starterSampleState.value = samplePlanStore.loadState()
-                showMessage("Added '${sample.titleFor(currentLanguage.value)}' to your habits!")
+                showMessageRes(R.string.vm_sample_added_habit, sample.titleFor(currentLanguage.value))
             }
         }
     }
@@ -1593,7 +1594,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             )
             withContext(Dispatchers.Main) {
                 _starterSampleState.value = samplePlanStore.loadState()
-                showMessage("Added '${sample.titleFor(currentLanguage.value)}' to your reminders!")
+                showMessageRes(R.string.vm_sample_added_reminder, sample.titleFor(currentLanguage.value))
             }
         }
     }
@@ -2596,7 +2597,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             googleDriveBackupService.deleteBackupFile(file)
             _driveBackupHistory.value = googleDriveBackupService.getBackupFiles()
             _detailedBackupHistory.value = googleDriveBackupService.getDetailedBackupHistory()
-            showMessage("Backup snapshot deleted.")
+            showMessageRes(R.string.backup_deleted_toast)
         } catch (e: Exception) {
             showMessage("Could not delete file: ${e.localizedMessage}")
         }
@@ -3048,8 +3049,15 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     private val _userMessage = MutableStateFlow<String?>(null)
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
 
+    private fun str(@StringRes resId: Int, vararg args: Any): String =
+        LanguageService.getLocalizedString(getApplication(), resId, *args)
+
     fun showMessage(msg: String) {
         _userMessage.value = msg
+    }
+
+    fun showMessageRes(@StringRes resId: Int, vararg args: Any) {
+        _userMessage.value = str(resId, *args)
     }
 
     fun clearMessage() {
@@ -3322,7 +3330,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 } else {
                     "Transaction deleted"
                 },
-                actionLabel = "Undo",
+                actionLabel = str(R.string.action_undo),
                 onUndo = {
                     launchSafe(Dispatchers.IO) {
                         val restoreDeltas = repository.restoreTransactionWithFeeAtomically(
@@ -3421,7 +3429,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 } else ""
                 _undoBannerEvent.value = UndoBannerEvent(
                     message = "Saved ${entries.size} entries · $formattedTotal$feeNote",
-                    actionLabel = "Undo",
+                    actionLabel = str(R.string.action_undo),
                     onUndo = { undoGroupExpenses(groupId) }
                 )
                 refreshAiReport()
@@ -3616,9 +3624,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                         val toAcc = resolveAccount(toAccountId)
 
                         val defaultTransferTitle = if (fromAcc != null && toAcc != null) {
-                            "Transfer: ${fromAcc.name} → ${toAcc.name}"
+                            str(R.string.label_transfer_title, fromAcc.name, toAcc.name)
                         } else {
-                            "Account Transfer"
+                            str(R.string.label_account_transfer)
                         }
 
                         val effectiveTransferTitle = title.ifBlank { defaultTransferTitle }
@@ -3654,7 +3662,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                             }
                         )
                     } else {
-                        showMessage("Error: Source and destination accounts must be different.")
+                        showMessageRes(R.string.qe_error_same_account)
                         return@launchSafe
                     }
                 }
@@ -3771,7 +3779,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
 
-            showMessage("Transaction saved successfully & account balance updated!")
+            showMessageRes(R.string.vm_saved)
             refreshAiReport()
             if (_isCloudSyncEnabled.value || backupSystemConfig.value.isAutoBackupEnabled) {
                 BackupSyncScheduler.scheduleDebouncedSync(getApplication())
@@ -3815,10 +3823,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
             withContext(Dispatchers.Main) {
-                showMessage("Account balances verified & synchronized!")
+                showMessageRes(R.string.vm_accounts_reconciled)
                 triggerSyncAnimation(
-                    title = "Ledger Reconciled",
-                    subtitle = "All accounts verified & synchronized with ledger"
+                    title = str(R.string.sync_overlay_title),
+                    subtitle = str(R.string.vm_accounts_reconciled)
                 )
             }
         }
@@ -4269,7 +4277,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             if (snap != null) {
                 _undoBannerEvent.value = UndoBannerEvent(
                     message = res.message,
-                    actionLabel = "Undo",
+                    actionLabel = str(R.string.action_undo),
                     onUndo = { undoCatalogOperation(snap) }
                 )
             } else {
@@ -5002,7 +5010,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     linkedGoalId = linkedGoalId
                 )
             )
-            showMessage("Entry saved to records")
+            showMessageRes(R.string.vm_saved)
         }
     }
 
@@ -5221,21 +5229,23 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     // Currency Actions
     fun setBaseCurrency(curr: String) {
         CurrencyService.setBaseCurrency(curr)
-        showMessage("Base currency changed to $curr")
+        showMessageRes(R.string.vm_currency_updated, curr)
         refreshAiReport()
     }
 
     // Language Actions
     fun setAppLanguage(lang: AppLanguage) {
-        LanguageService.setLanguage(getApplication(), lang)
+        val app = getApplication<Application>()
+        LanguageService.setLanguage(app, lang)
         launchSafe(Dispatchers.IO) {
             starterSetupManager.applyLanguageToStarterAccounts(lang)
             bumpCatalogVersion()
+            runCatching { QuickEntryWidgetProvider.updateAllWidgets(getApplication()) }
         }
         val msg = if (lang == AppLanguage.SWAHILI) {
-            "Lugha imebadilishwa kuwa Kiswahili kwa mafanikio!"
+            LanguageService.getLocalizedString(app, R.string.lang_changed_sw_toast, language = lang)
         } else {
-            "Language changed to ${lang.title}"
+            LanguageService.getLocalizedString(app, R.string.lang_changed_toast, lang.title, language = lang)
         }
         showMessage(msg)
     }
@@ -5256,7 +5266,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     message = message
                 )
             )
-            showMessage("Feedback submitted. Thank you for making GFinance better!")
+            showMessageRes(R.string.vm_feedback_thanks)
         }
     }
 
@@ -6103,7 +6113,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             if (savedTx != null) {
                 _undoBannerEvent.value = UndoBannerEvent(
                     message = "Saved '${draft.title}' (${CurrencyService.format(draft.amount, draft.currency)})",
-                    actionLabel = "Undo",
+                    actionLabel = str(R.string.action_undo),
                     onUndo = { deleteTransaction(savedTx) }
                 )
             }

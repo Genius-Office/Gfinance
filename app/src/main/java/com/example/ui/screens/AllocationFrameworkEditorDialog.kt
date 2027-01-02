@@ -22,15 +22,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.domain.AllocationSegment
 import com.example.domain.AllocationStrategyFramework
+import com.example.domain.LanguageService
 import com.example.ui.theme.*
 import java.util.Locale
 import java.util.UUID
@@ -61,10 +66,12 @@ fun AllocationFrameworkEditorDialog(
     onDismiss: () -> Unit,
     onSave: (AllocationStrategyFramework) -> Unit
 ) {
+    val context = LocalContext.current
     val isEditing = initialFramework != null
+    val defaultNewTitle = stringResource(R.string.fw_editor_new_title)
 
     var frameworkName by remember {
-        mutableStateOf(initialFramework?.name ?: "Custom Allocation Plan")
+        mutableStateOf(initialFramework?.name ?: defaultNewTitle)
     }
     var frameworkDescription by remember {
         mutableStateOf(initialFramework?.description ?: "")
@@ -164,19 +171,21 @@ fun AllocationFrameworkEditorDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isEditing) "Customize Framework" else "New Allocation Framework",
+                            text = if (isEditing) stringResource(R.string.fw_editor_customize_title) else stringResource(R.string.fw_editor_new_title),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Customize rules (e.g. 50/30/20 to 50/25/25, or add 4th pillar 50/20/20/10) with custom descriptions.",
+                            text = stringResource(R.string.fw_editor_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
@@ -202,8 +211,8 @@ fun AllocationFrameworkEditorDialog(
                                     frameworkName = it
                                     errorMessage = null
                                 },
-                                label = { Text("Framework Name *") },
-                                placeholder = { Text("e.g. 50/25/25 Rule or 50/20/20/10 Four-Pillar") },
+                                label = { Text(stringResource(R.string.fw_editor_name_label)) },
+                                placeholder = { Text(stringResource(R.string.fw_editor_name_hint)) },
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -213,8 +222,8 @@ fun AllocationFrameworkEditorDialog(
                             OutlinedTextField(
                                 value = frameworkDescription,
                                 onValueChange = { frameworkDescription = it },
-                                label = { Text("Overall Framework Summary (Optional)") },
-                                placeholder = { Text("Brief purpose or target goals for this allocation strategy") },
+                                label = { Text(stringResource(R.string.fw_editor_summary_label)) },
+                                placeholder = { Text(stringResource(R.string.fw_editor_summary_hint)) },
                                 maxLines = 2,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -253,7 +262,7 @@ fun AllocationFrameworkEditorDialog(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Strategy Target Gauge",
+                                        text = stringResource(R.string.fw_editor_target_gauge),
                                         fontWeight = FontWeight.SemiBold,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -284,9 +293,15 @@ fun AllocationFrameworkEditorDialog(
 
                             Text(
                                 text = when {
-                                    isBalanced -> "Allocations perfectly sum to 100%."
-                                    totalPercentage < 100.0 -> String.format(Locale.US, "%.1f%% unallocated. Add or increase segments to reach 100%%.", 100.0 - totalPercentage)
-                                    else -> String.format(Locale.US, "Exceeds 100%% by %.1f%%. Adjust segments to balance.", totalPercentage - 100.0)
+                                    isBalanced -> stringResource(R.string.fw_editor_sum_100)
+                                    totalPercentage < 100.0 -> stringResource(
+                                        R.string.fw_editor_unallocated,
+                                        String.format(Locale.US, "%.1f", 100.0 - totalPercentage)
+                                    )
+                                    else -> stringResource(
+                                        R.string.fw_editor_exceeds,
+                                        String.format(Locale.US, "%.1f", totalPercentage - 100.0)
+                                    )
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (isBalanced) financeColors.positive else if (totalPercentage < 100.0) MaterialTheme.colorScheme.onSurfaceVariant else financeColors.expense
@@ -301,7 +316,7 @@ fun AllocationFrameworkEditorDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "ALLOCATION SEGMENTS (${segments.size})",
+                            text = stringResource(R.string.fw_editor_segments_header, segments.size),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
@@ -350,7 +365,7 @@ fun AllocationFrameworkEditorDialog(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "Segment #${index + 1}",
+                                            text = stringResource(R.string.fw_editor_segment_num, index + 1),
                                             fontWeight = FontWeight.Bold,
                                             style = MaterialTheme.typography.bodyMedium
                                         )
@@ -366,7 +381,7 @@ fun AllocationFrameworkEditorDialog(
                                         ) {
                                             Icon(
                                                 Icons.Default.DeleteOutline,
-                                                contentDescription = "Remove Segment",
+                                                contentDescription = stringResource(R.string.fw_editor_remove_segment_cd),
                                                 tint = ExpenseRed,
                                                 modifier = Modifier.size(20.dp)
                                             )
@@ -385,8 +400,8 @@ fun AllocationFrameworkEditorDialog(
                                             segments[index] = seg.copy(name = it)
                                             errorMessage = null
                                         },
-                                        label = { Text("Segment Name *") },
-                                        placeholder = { Text("e.g. Needs, Wants, Savings") },
+                                        label = { Text(stringResource(R.string.fw_editor_seg_name_label)) },
+                                        placeholder = { Text(stringResource(R.string.fw_editor_seg_name_hint)) },
                                         singleLine = true,
                                         modifier = Modifier.weight(2f)
                                     )
@@ -405,7 +420,7 @@ fun AllocationFrameworkEditorDialog(
                                             segments[index] = seg.copy(percentageStr = sanitized)
                                             errorMessage = null
                                         },
-                                        label = { Text("Share") },
+                                        label = { Text(stringResource(R.string.fw_editor_share)) },
                                         suffix = { Text("%", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -419,8 +434,8 @@ fun AllocationFrameworkEditorDialog(
                                     onValueChange = {
                                         segments[index] = seg.copy(description = it)
                                     },
-                                    label = { Text("Allocation Description / Purpose") },
-                                    placeholder = { Text("e.g. Housing, groceries, utility bills, transit & essentials") },
+                                    label = { Text(stringResource(R.string.fw_editor_desc_label)) },
+                                    placeholder = { Text(stringResource(R.string.fw_editor_desc_hint)) },
                                     maxLines = 2,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -434,7 +449,7 @@ fun AllocationFrameworkEditorDialog(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = "Color:",
+                                        text = stringResource(R.string.fw_editor_color),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -484,16 +499,12 @@ fun AllocationFrameworkEditorDialog(
                             } else "10"
                             val nextColor = ALLOCATION_COLOR_PALETTE.getOrElse(segments.size % ALLOCATION_COLOR_PALETTE.size) { "#7C3AED" }
                             val newIndex = segments.size + 1
-                            val suggestedName = when (newIndex) {
-                                4 -> "Giving, Education & Growth"
-                                5 -> "Personal Investment"
-                                else -> "Segment $newIndex"
-                            }
+                            val suggestedName = LanguageService.getLocalizedString(context, R.string.fw_editor_segment_num, newIndex)
                             segments.add(
                                 SegmentDraft(
                                     name = suggestedName,
                                     percentageStr = defaultPctStr,
-                                    description = "Purpose & notes for this allocation share",
+                                    description = "",
                                     colorHex = nextColor
                                 )
                             )
@@ -510,8 +521,10 @@ fun AllocationFrameworkEditorDialog(
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Add Segment (e.g. Expand to ${segments.size + 1} Pillars)",
-                            fontWeight = FontWeight.SemiBold
+                            text = stringResource(R.string.fw_editor_add_segment, segments.size + 1),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -547,36 +560,36 @@ fun AllocationFrameworkEditorDialog(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Cancel")
+                        Text(stringResource(R.string.action_cancel), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
 
                     Button(
                         onClick = {
                             if (frameworkName.isBlank()) {
-                                errorMessage = "Please enter a framework name."
+                                errorMessage = LanguageService.getLocalizedString(context, R.string.fw_editor_err_name)
                                 return@Button
                             }
                             if (segments.isEmpty()) {
-                                errorMessage = "At least one allocation segment is required."
+                                errorMessage = LanguageService.getLocalizedString(context, R.string.fw_editor_err_min_seg)
                                 return@Button
                             }
                             for ((idx, seg) in segments.withIndex()) {
                                 if (seg.name.isBlank()) {
-                                    errorMessage = "Segment #${idx + 1} must have a name."
+                                    errorMessage = LanguageService.getLocalizedString(context, R.string.fw_editor_err_seg_name, idx + 1)
                                     return@Button
                                 }
                                 val p = seg.percentageStr.toDoubleOrNull()
                                 if (p == null || p <= 0) {
-                                    errorMessage = "Segment '${seg.name}' must have a valid positive percentage."
+                                    errorMessage = LanguageService.getLocalizedString(context, R.string.fw_editor_err_seg_pct, seg.name)
                                     return@Button
                                 }
                             }
 
                             if (!isBalanced) {
-                                errorMessage = String.format(
-                                    Locale.US,
-                                    "Total allocation is %.1f%%. Please adjust percentages to equal 100%%.",
-                                    totalPercentage
+                                errorMessage = LanguageService.getLocalizedString(
+                                    context,
+                                    R.string.fw_editor_err_total,
+                                    String.format(Locale.US, "%.1f", totalPercentage)
                                 )
                                 return@Button
                             }
@@ -610,7 +623,7 @@ fun AllocationFrameworkEditorDialog(
                     ) {
                         Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Save & Apply Strategy")
+                        Text(stringResource(R.string.fw_editor_save_apply), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

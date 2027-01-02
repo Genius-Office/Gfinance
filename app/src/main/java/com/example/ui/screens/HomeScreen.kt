@@ -28,15 +28,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.domain.AppMode
 import com.example.domain.BudgetEvaluator
 import com.example.domain.CurrencyService
 import com.example.domain.DashboardItemId
 import com.example.domain.DateCountdownUtil
+import com.example.domain.LanguageService
 import com.example.domain.LocalAppMode
 import com.example.ui.DashboardPreferences
 import com.example.ui.FinanceViewModel
@@ -45,9 +48,7 @@ import com.example.ui.components.MilestoneGoalCard
 import com.example.ui.components.SimpleDonutChart
 import com.example.ui.screens.settings.DashboardCustomizerContent
 import com.example.ui.theme.*
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,6 +72,7 @@ fun HomeScreen(
     val accounts by viewModel.accounts.collectAsState()
     val notes by viewModel.notes.collectAsState()
     val baseCurrency by viewModel.baseCurrency.collectAsState()
+    val currentLanguage by viewModel.currentLanguage.collectAsState()
     val dashboardPrefs by viewModel.dashboardPrefs.collectAsState()
     val appearanceLayoutConfig by viewModel.appearanceLayoutConfig.collectAsState()
     val allocationPlan by viewModel.allocationPlan.collectAsState()
@@ -94,7 +96,6 @@ fun HomeScreen(
     }
     val selYear = selectedMonthCal.get(Calendar.YEAR)
     val selMonth = selectedMonthCal.get(Calendar.MONTH)
-    val monthFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.US) }
     val isCurrentMonth = remember(selYear, selMonth) {
         val nowCal = Calendar.getInstance()
         nowCal.get(Calendar.YEAR) == selYear && nowCal.get(Calendar.MONTH) == selMonth
@@ -161,8 +162,11 @@ fun HomeScreen(
 
     var homeChartTypeToggle by remember { mutableStateOf("EXPENSE") }
 
+    val otherRevenueLabel = stringResource(R.string.home_other_revenue)
+    val otherExpenseLabel = stringResource(R.string.home_other_expense)
+
     // Category breakdown for chart calculated from selected month entries
-    val categorySpending = remember(monthTransactions, baseCurrency, homeChartTypeToggle) {
+    val categorySpending = remember(monthTransactions, baseCurrency, homeChartTypeToggle, otherRevenueLabel, otherExpenseLabel) {
         val filtered = if (homeChartTypeToggle == "INCOME") {
             monthTransactions.filter { it.type.equals("INCOME", ignoreCase = true) }
         } else {
@@ -171,7 +175,7 @@ fun HomeScreen(
                         (!it.type.equals("INCOME", ignoreCase = true) && !it.type.equals("TRANSFER", ignoreCase = true))
             }
         }
-        filtered.groupBy { it.category.ifBlank { if (homeChartTypeToggle == "INCOME") "Other Revenue" else "Other Expense" } }
+        filtered.groupBy { it.category.ifBlank { if (homeChartTypeToggle == "INCOME") otherRevenueLabel else otherExpenseLabel } }
             .mapValues { entry ->
                 entry.value.sumOf { CurrencyService.convert(it.amount, it.currency, baseCurrency) }
             }
@@ -195,7 +199,7 @@ fun HomeScreen(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 4.dp)) {
                     Text(
-                        text = "GFinance",
+                        text = stringResource(R.string.app_name),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -203,10 +207,10 @@ fun HomeScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Unified Wealth & Lifestyle Mastery",
+                        text = stringResource(R.string.home_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -220,7 +224,7 @@ fun HomeScreen(
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Filled.EventNote,
-                                contentDescription = "Planner",
+                                contentDescription = stringResource(R.string.nav_planner),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -232,7 +236,7 @@ fun HomeScreen(
                         ) {
                             Icon(
                                 Icons.Default.AutoAwesome,
-                                contentDescription = "AI Advisory",
+                                contentDescription = stringResource(R.string.nav_advisory),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -245,7 +249,7 @@ fun HomeScreen(
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Filled.HelpOutline,
-                                contentDescription = "Help & User Guide",
+                                contentDescription = stringResource(R.string.cd_help_guide),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -258,7 +262,7 @@ fun HomeScreen(
                     ) {
                         Icon(
                             Icons.Default.Tune,
-                            contentDescription = "Customize Dashboard",
+                            contentDescription = stringResource(R.string.home_customize_dashboard),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -290,13 +294,13 @@ fun HomeScreen(
                             modifier = Modifier.size(36.dp)
                         )
                         Text(
-                            text = "Your dashboard is empty",
+                            text = stringResource(R.string.home_empty_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "All cards and shortcuts are hidden. Your data is safe and unchanged.",
+                            text = stringResource(R.string.home_empty_body),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -308,7 +312,7 @@ fun HomeScreen(
                         ) {
                             Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Customize Dashboard", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.home_customize_dashboard), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -360,14 +364,14 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                    contentDescription = "Previous Month",
+                                    contentDescription = stringResource(R.string.home_prev_month),
                                     tint = SlateGrey300,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
 
                             Text(
-                                text = monthFormat.format(selectedMonthCal.time),
+                                text = LanguageService.formatLocalizedDate(selectedMonthCal.timeInMillis, "MMMM yyyy", currentLanguage),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = PureWhite,
@@ -389,7 +393,7 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = "Next Month",
+                                    contentDescription = stringResource(R.string.home_next_month),
                                     tint = SlateGrey300,
                                     modifier = Modifier.size(22.dp)
                                 )
@@ -411,7 +415,7 @@ fun HomeScreen(
                                     .testTag("dashboard_current_month_button")
                             ) {
                                 Text(
-                                    text = "Current",
+                                    text = stringResource(R.string.home_current_month),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MintAccent,
@@ -437,7 +441,7 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "MONTHLY SURPLUS",
+                            text = stringResource(R.string.home_monthly_surplus),
                             style = MaterialTheme.typography.labelMedium,
                             color = SlateGrey300,
                             letterSpacing = 1.sp
@@ -447,7 +451,7 @@ fun HomeScreen(
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
-                                text = if (totalIncome > 0) "$savingsRate% SAVINGS RATE" else "0% SAVINGS RATE",
+                                text = stringResource(R.string.home_savings_rate, if (totalIncome > 0) savingsRate else 0),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = savingsPillColor.contrastingInk(),
@@ -486,7 +490,7 @@ fun HomeScreen(
                                     Box(modifier = Modifier.size(8.dp).background(IncomeBlueDarkSurface, CircleShape))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Total Income",
+                                        text = stringResource(R.string.home_total_income),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = IncomeBlueDarkSurface
@@ -516,7 +520,7 @@ fun HomeScreen(
                                     Box(modifier = Modifier.size(8.dp).background(ExpenseRedDarkSurface, CircleShape))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Total Expense",
+                                        text = stringResource(R.string.home_total_expense),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = ExpenseRedDarkSurface
@@ -565,7 +569,7 @@ fun HomeScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Budget Alerts (${budgetAlerts.size} Categories Active)",
+                                    text = stringResource(R.string.home_budget_alerts_title, budgetAlerts.size),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onErrorContainer
@@ -577,7 +581,7 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     Icons.Default.VisibilityOff,
-                                    contentDescription = "Hide Budget Alerts",
+                                    contentDescription = stringResource(R.string.home_hide_budget_alerts),
                                     tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -670,10 +674,13 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${if (homeChartTypeToggle == "INCOME") "Income" else "Expense"} Distribution",
+                                text = stringResource(
+                                    R.string.home_distribution_title,
+                                    stringResource(if (homeChartTypeToggle == "INCOME") R.string.type_income else R.string.type_expenses)
+                                ),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f).padding(end = 6.dp)
                             )
@@ -681,7 +688,7 @@ fun HomeScreen(
                                 onClick = onNavigateToTransactions,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Text("View All", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                                Text(stringResource(R.string.action_view_all), fontSize = 12.sp, maxLines = 1, softWrap = false)
                             }
                         }
                         Row(
@@ -697,7 +704,7 @@ fun HomeScreen(
                                     .clickable { homeChartTypeToggle = "EXPENSE" }
                             ) {
                                 Text(
-                                    text = "Expenses",
+                                    text = stringResource(R.string.type_expenses),
                                     fontSize = 11.5.sp,
                                     fontWeight = if (homeChartTypeToggle == "EXPENSE") FontWeight.Bold else FontWeight.Medium,
                                     color = if (homeChartTypeToggle == "EXPENSE") financeColors.expense else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -712,7 +719,7 @@ fun HomeScreen(
                                     .clickable { homeChartTypeToggle = "INCOME" }
                             ) {
                                 Text(
-                                    text = "Income",
+                                    text = stringResource(R.string.type_income),
                                     fontSize = 11.5.sp,
                                     fontWeight = if (homeChartTypeToggle == "INCOME") FontWeight.Bold else FontWeight.Medium,
                                     color = if (homeChartTypeToggle == "INCOME") financeColors.positive else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -762,11 +769,11 @@ fun HomeScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Income Allocation Evaluator",
+                                    text = stringResource(R.string.home_income_allocation_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -776,7 +783,7 @@ fun HomeScreen(
                                 modifier = Modifier.testTag("dashboard_income_allocation_button")
                             ) {
                                 Text(
-                                    "Full Tool",
+                                    stringResource(R.string.home_full_tool),
                                     fontSize = 12.sp,
                                     maxLines = 1,
                                     softWrap = false,
@@ -786,7 +793,11 @@ fun HomeScreen(
                         }
                         if (LocalAppMode.current == AppMode.LEARNER) {
                             Text(
-                                text = "Evaluate any newly received revenue: e.g. $currencySymbol${String.format(Locale.US, "%,.0f", allocationPlan.totalIncome)} under ${allocationPlan.ruleName}",
+                                text = stringResource(
+                                    R.string.home_evaluate_hint,
+                                    "$currencySymbol${String.format(Locale.US, "%,.0f", allocationPlan.totalIncome)}",
+                                    allocationPlan.ruleName
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.80f)
                             )
@@ -888,7 +899,7 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Habit & Lifestyle Streaks",
+                                text = stringResource(R.string.home_habits_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
@@ -901,7 +912,7 @@ fun HomeScreen(
                                 onClick = onNavigateToHabitsPortal,
                                 modifier = Modifier.testTag("dashboard_habits_portal_button")
                             ) {
-                                Text("Habits Portal", fontSize = 12.sp)
+                                Text(stringResource(R.string.home_habits_portal), fontSize = 12.sp)
                             }
                         }
 
@@ -917,10 +928,10 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Build daily wealth & lifestyle streaks",
+                                    text = stringResource(R.string.home_habits_empty_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f).padding(end = 8.dp)
                                 )
@@ -933,7 +944,7 @@ fun HomeScreen(
                                 ) {
                                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Create Habit", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                                    Text(stringResource(R.string.home_create_habit), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                                 }
                             }
                         } else {
@@ -955,7 +966,7 @@ fun HomeScreen(
                                     ) {
                                         Icon(
                                             imageVector = if (habit.currentStreak > 0) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                                            contentDescription = "Toggle",
+                                            contentDescription = stringResource(R.string.home_toggle_habit),
                                             tint = if (habit.currentStreak > 0) financeColors.positive else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -1006,14 +1017,14 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Milestones & Life Goals",
+                                text = stringResource(R.string.home_milestones_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             TextButton(onClick = onNavigateToGoals) {
                                 Text(
-                                    "All Goals (${goals.size})",
+                                    stringResource(R.string.home_all_goals, goals.size),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
@@ -1059,7 +1070,7 @@ fun HomeScreen(
                                     Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = WarningAmber)
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Upcoming Expense Reminders",
+                                        text = stringResource(R.string.home_reminders_title),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White
@@ -1078,7 +1089,7 @@ fun HomeScreen(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     ) {
                                         Text(
-                                            text = "Planner Portal",
+                                            text = stringResource(R.string.home_planner_portal),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = MintAccent
@@ -1086,7 +1097,7 @@ fun HomeScreen(
                                         Spacer(modifier = Modifier.width(2.dp))
                                         Icon(
                                             imageVector = Icons.Default.ChevronRight,
-                                            contentDescription = "Open Planner Portal",
+                                            contentDescription = stringResource(R.string.home_open_planner),
                                             tint = MintAccent,
                                             modifier = Modifier.size(14.dp)
                                         )
@@ -1130,14 +1141,14 @@ fun HomeScreen(
                                                 Box(contentAlignment = Alignment.Center) {
                                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                                         Text(
-                                                            text = "${daysRemaining}d",
+                                                            text = stringResource(R.string.home_days_short, daysRemaining),
                                                             color = if (isDueOrOverdue) ExpenseRed else Color.Black,
                                                             fontWeight = FontWeight.ExtraBold,
                                                             fontSize = 11.sp,
                                                             lineHeight = 12.sp
                                                         )
                                                         Text(
-                                                            text = if (isDueOrOverdue) "DUE" else "LEFT",
+                                                            text = stringResource(if (isDueOrOverdue) R.string.home_due_badge else R.string.home_left_badge),
                                                             color = if (isDueOrOverdue) ExpenseRed else Color.Black,
                                                             fontWeight = FontWeight.Bold,
                                                             fontSize = 6.5.sp,
@@ -1165,7 +1176,11 @@ fun HomeScreen(
                                             )
                                             if (rem.dueDateMillis != null) {
                                                 Text(
-                                                    text = "Deadline: ${DateCountdownUtil.formatDeadline(rem.dueDateMillis)} (${DateCountdownUtil.formatCountdownLabel(rem.dueDateMillis)})",
+                                                    text = stringResource(
+                                                        R.string.home_deadline_label,
+                                                        DateCountdownUtil.formatDeadline(rem.dueDateMillis),
+                                                        DateCountdownUtil.formatCountdownLabel(rem.dueDateMillis)
+                                                    ),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = Color.White,
                                                     fontWeight = FontWeight.Bold
@@ -1194,8 +1209,8 @@ fun HomeScreen(
 
                 DashboardItemId.SHORTCUT_PLANNER -> item(key = "shortcut_planner") {
                     DashboardShortcutCard(
-                        title = "Planner & Reminders",
-                        subtitle = "Bills, notes and scheduled money events",
+                        title = stringResource(R.string.home_shortcut_planner_title),
+                        subtitle = stringResource(R.string.home_shortcut_planner_sub),
                         icon = Icons.AutoMirrored.Filled.EventNote,
                         onClick = onNavigateToJournalReminders,
                         testTag = "dashboard_shortcut_planner"
@@ -1203,8 +1218,8 @@ fun HomeScreen(
                 }
                 DashboardItemId.SHORTCUT_ADVISORY -> item(key = "shortcut_advisory") {
                     DashboardShortcutCard(
-                        title = "AI Advisory",
-                        subtitle = "Insights and spending guidance",
+                        title = stringResource(R.string.home_shortcut_advisory_title),
+                        subtitle = stringResource(R.string.home_shortcut_advisory_sub),
                         icon = Icons.Default.AutoAwesome,
                         onClick = onNavigateToAdvisory,
                         testTag = "dashboard_shortcut_advisory"
@@ -1212,8 +1227,8 @@ fun HomeScreen(
                 }
                 DashboardItemId.SHORTCUT_RECORDS -> item(key = "shortcut_records") {
                     DashboardShortcutCard(
-                        title = "Transaction Records",
-                        subtitle = "Browse, edit and search entries",
+                        title = stringResource(R.string.home_shortcut_records_title),
+                        subtitle = stringResource(R.string.home_shortcut_records_sub),
                         icon = Icons.AutoMirrored.Filled.ReceiptLong,
                         onClick = onNavigateToTransactions,
                         testTag = "dashboard_shortcut_records"
@@ -1221,8 +1236,8 @@ fun HomeScreen(
                 }
                 DashboardItemId.SHORTCUT_BUDGETS -> item(key = "shortcut_budgets") {
                     DashboardShortcutCard(
-                        title = "Monthly Budgets",
-                        subtitle = "Category limits and progress",
+                        title = stringResource(R.string.home_shortcut_budgets_title),
+                        subtitle = stringResource(R.string.home_shortcut_budgets_sub),
                         icon = Icons.Default.TrackChanges,
                         onClick = onNavigateToBudgets,
                         testTag = "dashboard_shortcut_budgets"
@@ -1241,7 +1256,7 @@ fun HomeScreen(
     if (showCustomizeDialog) {
         AlertDialog(
             onDismissRequest = { showCustomizeDialog = false },
-            title = { Text("Customize Dashboard", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.home_customize_dashboard), fontWeight = FontWeight.Bold) },
             text = {
                 Column(
                     modifier = Modifier
@@ -1251,7 +1266,7 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        "Show, hide, or drag cards and shortcuts into any order. Hiding never deletes your data.",
+                        stringResource(R.string.home_customize_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1271,7 +1286,7 @@ fun HomeScreen(
             },
             confirmButton = {
                 Button(onClick = { showCustomizeDialog = false }) {
-                    Text("Done")
+                    Text(stringResource(R.string.action_done))
                 }
             }
         )
@@ -1338,7 +1353,7 @@ private fun DashboardShortcutCard(
             }
             Icon(
                 imageVector = Icons.Default.ChevronRight,
-                contentDescription = "Open $title",
+                contentDescription = stringResource(R.string.home_open_shortcut, title),
                 tint = colorScheme.onSurfaceVariant
             )
         }
